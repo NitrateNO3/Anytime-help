@@ -1,10 +1,13 @@
-// Static (UI-only) Home sections: offers, sponsored ads and
-// local businesses. Data here is placeholder content until the backend exists.
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, ActivityIndicator, Image, Modal, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as SecureStore from 'expo-secure-store';
+import axios from 'axios';
 import Toast from 'react-native-toast-message';
+
+const API_URL = 'https://api.anytimehelp.co.in/api';
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const comingSoon = () =>
   Toast.show({ type: 'info', text1: 'Coming soon', text2: 'This feature will be live shortly.', position: 'bottom', visibilityTime: 2000 });
@@ -267,15 +270,87 @@ export const BUSINESSES = [
   { name: 'FixIt Home Services', cat: 'Services', meta: 'Electrician · Plumber · AC · Same-day visits', offer: 'Visit charge waived', km: '1.4 km', rating: '4.5', icon: 'build-outline', bg: '#E2E8F0', fg: '#1E293B' },
 ] as const;
 
-export function LocalBusinesses() {
+const CATEGORY_MAP: Record<string, { icon: string; bg: string; fg: string }> = {
+  Grocery: { icon: 'basket-outline', bg: '#FEF3C7', fg: '#92400E' },
+  Pharmacy: { icon: 'medical-outline', bg: '#DCFCE7', fg: '#166534' },
+  Food: { icon: 'restaurant-outline', bg: '#FFE4E6', fg: '#9F1239' },
+  Salon: { icon: 'cut-outline', bg: '#FCE7F3', fg: '#9D174D' },
+  Services: { icon: 'construct-outline', bg: '#DBEAFE', fg: '#1E3A8A' },
+  Other: { icon: 'storefront-outline', bg: '#F1F5F9', fg: '#334155' },
+};
+
+export function LocalBusinesses({ areaId }: { areaId?: string }) {
   const [filter, setFilter] = useState<string>('All');
-  const list = filter === 'All' ? BUSINESSES : BUSINESSES.filter(b => b.cat === filter);
+  const [businesses, setBusinesses] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedBiz, setSelectedBiz] = useState<any | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchBusinesses = async () => {
+      try {
+        let targetArea = areaId;
+        if (!targetArea) {
+          const userStr = await SecureStore.getItemAsync('userData');
+          if (userStr) {
+            const u = JSON.parse(userStr);
+            targetArea = u.area?._id || u.area;
+          }
+        }
+
+        const url = targetArea ? `${API_URL}/businesses?areaId=${targetArea}` : `${API_URL}/businesses`;
+        const res = await axios.get(url, { timeout: 7000 });
+        if (isMounted && Array.isArray(res.data) && res.data.length > 0) {
+          setBusinesses(res.data);
+        } else if (isMounted) {
+          setBusinesses(BUSINESSES as any);
+        }
+      } catch {
+        if (isMounted) {
+          setBusinesses(BUSINESSES as any);
+        }
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    fetchBusinesses();
+    return () => { isMounted = false; };
+  }, [areaId]);
+
+  const dynamicFilters = React.useMemo(() => {
+    const categoriesSet = new Set<string>();
+    businesses.forEach(b => {
+      const c = b.category || b.cat;
+      if (c && typeof c === 'string' && c.trim()) {
+        categoriesSet.add(c.trim());
+      }
+    });
+
+    const items: { key: string; icon: string }[] = [{ key: 'All', icon: 'grid-outline' }];
+    categoriesSet.forEach(cat => {
+      items.push({
+        key: cat,
+        icon: CATEGORY_MAP[cat]?.icon || 'storefront-outline'
+      });
+    });
+
+    return items;
+  }, [businesses]);
+
+  const list = filter === 'All' 
+    ? businesses 
+    : businesses.filter(b => (b.category || b.cat) === filter);
+
+  const handleCardPress = (b: any) => {
+    setSelectedBiz(b);
+  };
 
   return (
     <View style={s.section}>
       <SectionHead eyebrow="EXPLORE" title="Local businesses near you" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.hScroll, { gap: 8 }]} style={{ marginBottom: 14 }}>
-        {FILTERS.map(f => {
+        {dynamicFilters.map(f => {
           const on = filter === f.key;
           return (
             <TouchableOpacity key={f.key} style={[s.chip, on && s.chipOn]} activeOpacity={0.8} onPress={() => setFilter(f.key)}>
@@ -286,30 +361,156 @@ export function LocalBusinesses() {
         })}
       </ScrollView>
 
-      {list.map(b => (
-        <TouchableOpacity key={b.name} style={s.biz} activeOpacity={0.9} onPress={comingSoon}>
-          <View style={[s.bizTop, { backgroundColor: b.bg }]}>
-            <View style={s.bizCircle} />
-            <View style={s.verified}>
-              <Ionicons name="checkmark" size={12} color="#0F172A" />
-              <Text style={s.verifiedText}>Verified</Text>
+      {loading && businesses.length === 0 ? (
+        <View style={{ padding: 24, alignItems: 'center' }}>
+          <ActivityIndicator size="small" color="#1D4ED8" />
+        </View>
+      ) : list.length === 0 ? (
+        <View style={{ padding: 24, alignItems: 'center', backgroundColor: '#F8FAFC', borderRadius: 16, marginHorizontal: 4 }}>
+          <Text style={{ fontSize: 13, color: '#64748B', fontWeight: '500' }}>No businesses found in this category nearby.</Text>
+        </View>
+      ) : (
+        list.map((b, idx) => {
+          const cat = b.category || b.cat || 'Services';
+          const theme = CATEGORY_MAP[cat] || CATEGORY_MAP.Other;
+          const bg = b.bg || theme.bg;
+          const fg = b.fg || theme.fg;
+          const icon = b.icon || theme.icon;
+          const verifiedBadge = b.area?.name ? `${b.area.name} verified` : (b.isUniversal ? 'Verified Partner' : 'SLERWA verified');
+          const photoUrl = b.image || (Array.isArray(b.images) && b.images.length > 0 ? b.images[0] : null);
+          const totalPhotos = Array.isArray(b.images) && b.images.length > 0 ? b.images.length : (b.image ? 1 : 0);
+
+          return (
+            <TouchableOpacity key={b._id || b.name || idx} style={s.biz} activeOpacity={0.9} onPress={() => handleCardPress(b)}>
+              <View style={[s.bizTop, { backgroundColor: bg }]}>
+                {photoUrl ? (
+                  <Image source={{ uri: photoUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                ) : (
+                  <>
+                    <View style={s.bizCircle} />
+                    <Ionicons name={icon as any} size={46} color={fg} />
+                  </>
+                )}
+                <View style={s.verified}>
+                  <Ionicons name="checkmark" size={12} color="#0F172A" />
+                  <Text style={s.verifiedText}>{verifiedBadge}</Text>
+                </View>
+                {!!b.km && (
+                  <View style={s.kmTag}><Text style={s.kmText}>{b.km}</Text></View>
+                )}
+                {totalPhotos > 1 && (
+                  <View style={s.photoBadge}>
+                    <Ionicons name="images" size={11} color="#FFFFFF" />
+                    <Text style={s.photoBadgeText}>{totalPhotos}</Text>
+                  </View>
+                )}
+                {!!b.offer && (
+                  <LinearGradient colors={['transparent', 'rgba(15,23,42,0.75)']} style={s.bizShade}>
+                    <Ionicons name="pricetag-outline" size={14} color="#FFFFFF" />
+                    <Text style={s.bizOffer} numberOfLines={1}>{b.offer}</Text>
+                  </LinearGradient>
+                )}
+              </View>
+              <View style={s.bizBody}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={s.bizName} numberOfLines={1}>{b.name}</Text>
+                  <Text style={s.bizMeta} numberOfLines={1}>{b.meta || `${cat} · Verified Shop`}</Text>
+                </View>
+                {!!b.rating && (
+                  <View style={s.rating}>
+                    <Text style={s.ratingText}>{b.rating}</Text>
+                    <Ionicons name="star" size={10} color="#FFFFFF" />
+                  </View>
+                )}
+              </View>
+            </TouchableOpacity>
+          );
+        })
+      )}
+
+      {/* Business Details Modal */}
+      <Modal
+        visible={!!selectedBiz}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedBiz(null)}
+      >
+        <View style={s.modalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setSelectedBiz(null)}
+          />
+          <View style={s.modalContent}>
+            <View style={s.modalHeader}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={s.modalTitle} numberOfLines={1}>{selectedBiz?.name}</Text>
+                <Text style={s.modalSub}>
+                  {selectedBiz?.category || selectedBiz?.cat} · {selectedBiz?.area?.name ? `${selectedBiz.area.name} Verified` : (selectedBiz?.isUniversal ? 'Verified Partner' : 'SLERWA verified')}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedBiz(null)} style={s.modalCloseBtn}>
+                <Ionicons name="close" size={20} color="#64748B" />
+              </TouchableOpacity>
             </View>
-            <View style={s.kmTag}><Text style={s.kmText}>{b.km}</Text></View>
-            <Ionicons name={b.icon as any} size={46} color={b.fg} />
-            <LinearGradient colors={['transparent', 'rgba(15,23,42,0.55)']} style={s.bizShade}>
-              <Ionicons name="pricetag-outline" size={14} color="#FFFFFF" />
-              <Text style={s.bizOffer} numberOfLines={1}>{b.offer}</Text>
-            </LinearGradient>
-          </View>
-          <View style={s.bizBody}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={s.bizName} numberOfLines={1}>{b.name}</Text>
-              <Text style={s.bizMeta} numberOfLines={1}>{b.meta}</Text>
+
+            {/* Gallery if images exist */}
+            {Array.isArray(selectedBiz?.images) && selectedBiz.images.length > 0 ? (
+              <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={s.modalGallery}>
+                {selectedBiz.images.map((img: string, i: number) => (
+                  <Image key={i} source={{ uri: img }} style={s.modalGalleryImg} resizeMode="cover" />
+                ))}
+              </ScrollView>
+            ) : selectedBiz?.image ? (
+              <Image source={{ uri: selectedBiz.image }} style={s.modalBannerImg} resizeMode="cover" />
+            ) : null}
+
+            {/* Offer Banner if present */}
+            {!!selectedBiz?.offer && (
+              <View style={s.modalOffer}>
+                <Ionicons name="pricetag" size={16} color="#B45309" />
+                <Text style={s.modalOfferText}>{selectedBiz.offer}</Text>
+              </View>
+            )}
+
+            {/* Meta details */}
+            {!!selectedBiz?.meta && (
+              <Text style={s.modalDesc}>{selectedBiz.meta}</Text>
+            )}
+
+            {/* Action buttons */}
+            <View style={s.modalActions}>
+              {selectedBiz?.phone ? (
+                <TouchableOpacity
+                  style={[s.modalBtn, { backgroundColor: '#2563EB' }]}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    const clean = String(selectedBiz.phone).replace(/\s+/g, '');
+                    Linking.openURL(`tel:${clean}`).catch(() => comingSoon());
+                  }}
+                >
+                  <Ionicons name="call" size={18} color="#FFFFFF" />
+                  <Text style={s.modalBtnText}>Call Shop</Text>
+                </TouchableOpacity>
+              ) : null}
+
+              {selectedBiz?.whatsapp || selectedBiz?.phone ? (
+                <TouchableOpacity
+                  style={[s.modalBtn, { backgroundColor: '#16A34A' }]}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    const num = String(selectedBiz.whatsapp || selectedBiz.phone).replace(/\D+/g, '');
+                    Linking.openURL(`https://wa.me/${num.length === 10 ? '91' + num : num}`).catch(() => comingSoon());
+                  }}
+                >
+                  <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+                  <Text style={s.modalBtnText}>WhatsApp</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
-            <View style={s.rating}><Text style={s.ratingText}>{b.rating}</Text><Ionicons name="star" size={10} color="#FFFFFF" /></View>
           </View>
-        </TouchableOpacity>
-      ))}
+        </View>
+      </Modal>
 
       <TouchableOpacity style={s.listCta} activeOpacity={0.8} onPress={comingSoon}>
         <Text style={s.listCtaText}>Own a business nearby? List it on Anytime Help</Text>
@@ -385,6 +586,24 @@ const s = StyleSheet.create({
   bizBody: { flexDirection: 'row', alignItems: 'center', padding: 14 },
   bizName: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   bizMeta: { fontSize: 12.5, color: '#64748B', marginTop: 3 },
+  photoBadge: { position: 'absolute', bottom: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(15,23,42,0.75)', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
+  photoBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '85%' },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  modalTitle: { fontSize: 20, fontWeight: '900', color: '#0F172A' },
+  modalSub: { fontSize: 13, color: '#64748B', marginTop: 2, fontWeight: '500' },
+  modalCloseBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  modalGallery: { height: 180, marginBottom: 14, borderRadius: 16 },
+  modalGalleryImg: { width: SCREEN_WIDTH - 40, height: 180, borderRadius: 16, marginRight: 10 },
+  modalBannerImg: { width: '100%', height: 180, borderRadius: 16, marginBottom: 14 },
+  modalOffer: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEF3C7', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, marginBottom: 12 },
+  modalOfferText: { color: '#92400E', fontWeight: '800', fontSize: 13.5 },
+  modalDesc: { fontSize: 14, color: '#334155', lineHeight: 20, marginBottom: 16 },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  modalBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 14 },
+  modalBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   listCta: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#93C5FD', backgroundColor: '#F8FAFF', borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 2 },
   listCtaText: { color: '#1E40AF', fontWeight: '800', fontSize: 13.5 },
 

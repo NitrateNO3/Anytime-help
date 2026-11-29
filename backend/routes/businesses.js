@@ -1,0 +1,211 @@
+const express = require('express');
+const router = express.Router();
+require('../models/Area');
+const Business = require('../models/Business');
+const auth = require('../middleware/auth');
+const { runUnscoped } = require('../utils/areaContext');
+const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+
+// Helper to upload a list of images to S3 (no limit)
+async function processImages(imagesList) {
+  if (!Array.isArray(imagesList)) return [];
+  const processed = [];
+  for (const item of imagesList) {
+    if (typeof item === 'string' && item.startsWith('data:image')) {
+      try {
+        const s3Res = await uploadToS3(item, 'businesses');
+        processed.push(s3Res.secure_url);
+      } catch (err) {
+        console.error('Error uploading business image to S3:', err);
+      }
+    } else if (typeof item === 'string' && item.trim()) {
+      // Existing S3 or CDN URL
+      processed.push(item.trim());
+    }
+  }
+  return processed;
+}
+
+// @route   GET api/businesses
+// @desc    Get businesses (filtered for app user's area, or all for admin)
+// @access  Public
+router.get('/', async (req, res) => {
+  try {
+    const { areaId, category, all } = req.query;
+
+    return await runUnscoped(async () => {
+      let query = {};
+
+      if (all === 'true') {
+        // Super admin fetching all businesses
+        if (category && category !== 'All') {
+          query.category = category;
+        }
+      } else {
+        // App user fetching active businesses
+        query.isActive = true;
+
+        if (areaId) {
+          query.$or = [
+            { isUniversal: true },
+            { area: areaId }
+          ];
+        } else {
+          // If no area specified, return universal only
+          query.isUniversal = true;
+        }
+
+        if (category && category !== 'All') {
+          query.category = category;
+        }
+      }
+
+      const businesses = await Business.find(query)
+        .populate('area', 'name city')
+        .sort({ sortOrder: 1, createdAt: -1 })
+        .lean();
+
+      res.json(businesses);
+    });
+  } catch (err) {
+    console.error('Error fetching businesses:', err);
+    res.status(500).json({ message: 'Server error fetching businesses' });
+  }
+});
+
+// @route   POST api/businesses
+// @desc    Create a new business (Super Admin only)
+// @access  Private (Super Admin)
+router.post('/', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'Admin') {
+      return res.status(403).json({ message: 'Access denied: Only Super Admin can manage local businesses' });
+    }
+
+    const { name, category, meta, offer, km, rating, phone, whatsapp, area, isUniversal, sortOrder, images, image } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ message: 'Business name is required' });
+    }
+
+    const universal = isUniversal === true || isUniversal === 'true' || !area;
+    const rawImages = Array.isArray(images) ? images : (image ? [image] : []);
+    const uploadedImages = await processImages(rawImages);
+
+    const business = new Business({
+      name: name.trim(),
+      category: category || 'Services',
+      meta: (meta || '').trim(),
+      offer: (offer || '').trim(),
+      km: (km || '').trim(),
+      rating: (rating || '4.5').trim(),
+      phone: (phone || '').trim(),
+      whatsapp: (whatsapp || '').trim(),
+      image: uploadedImages[0] || '',
+      images: uploadedImages,
+      area: universal ? null : area,
+      isUniversal: universal,
+      isActive: true,
+      sortOrder: Number(sortOrder) || 0,
+    });
+
+    const saved = await business.save();
+    const populated = await Business.findById(saved._id).populate('area', 'name city').lean();
+
+    res.status(201).json(populated);
+  } catch (err) {
+    console.error('Error creating business:', err);
+    res.status(500).json({ message: 'Server error creating business' });
+  }
+});
+
+// @route   PUT api/businesses/:id
+// @desc    Update a business (Super Admin only)
+// @access  Private (Super Admin)
+router.put('/:id', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'Admin') {
+      return res.status(403).json({ message: 'Access denied: Only Super Admin can manage local businesses' });
+    }
+
+    const { name, category, meta, offer, km, rating, phone, whatsapp, area, isUniversal, isActive, sortOrder, images, image } = req.body;
+
+    const business = await Business.findById(req.params.id);
+    if (!business) {
+      return res.status(404).json({ message: 'Business not found' });
+    }
+
+    if (name !== undefined) business.name = name.trim();
+    if (category !== undefined) business.category = category;
+    if (meta !== undefined) business.meta = meta.trim();
+    if (offer !== undefined) business.offer = offer.trim();
+    if (km !== undefined) business.km = km.trim();
+    if (rating !== undefined) business.rating = rating.trim();
+    if (phone !== undefined) business.phone = phone.trim();
+    if (whatsapp !== undefined) business.whatsapp = whatsapp.trim();
+    if (isActive !== undefined) business.isActive = Boolean(isActive);
+    if (sortOrder !== undefined) business.sortOrder = Number(sortOrder) || 0;
+
+    if (images !== undefined) {
+      const uploadedImages = await processImages(images);
+      business.images = uploadedImages;
+      business.image = uploadedImages[0] || '';
+    } else if (image !== undefined) {
+      const uploaded = await processImages([image]);
+      business.image = uploaded[0] || '';
+      if (uploaded[0] && !business.images.includes(uploaded[0])) {
+        business.images.unshift(uploaded[0]);
+      }
+    }
+
+    if (isUniversal !== undefined || area !== undefined) {
+      const universal = isUniversal === true || isUniversal === 'true' || !area;
+      business.isUniversal = universal;
+      business.area = universal ? null : area;
+    }
+
+    await business.save();
+    const populated = await Business.findById(business._id).populate('area', 'name city').lean();
+
+    res.json(populated);
+  } catch (err) {
+    console.error('Error updating business:', err);
+    res.status(500).json({ message: 'Server error updating business' });
+  }
+});
+
+// @route   DELETE api/businesses/:id
+// @desc    Delete a business (Super Admin only)
+// @access  Private (Super Admin)
+router.delete('/:id', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'Admin') {
+      return res.status(403).json({ message: 'Access denied: Only Super Admin can manage local businesses' });
+    }
+
+    const business = await Business.findById(req.params.id);
+    if (!business) {
+      return res.status(404).json({ message: 'Business not found' });
+    }
+
+    // Clean up S3 images if any
+    if (Array.isArray(business.images)) {
+      for (const imgUrl of business.images) {
+        try {
+          await deleteFromS3(imgUrl);
+        } catch (e) {
+          // ignore safe delete
+        }
+      }
+    }
+
+    await Business.findByIdAndDelete(req.params.id);
+
+    res.json({ message: 'Business deleted successfully', id: req.params.id });
+  } catch (err) {
+    console.error('Error deleting business:', err);
+    res.status(500).json({ message: 'Server error deleting business' });
+  }
+});
+
+module.exports = router;

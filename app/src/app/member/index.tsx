@@ -766,7 +766,7 @@ export default function MemberHome() {
         <PartnerPromoCard promos={partnerPromos} />
         <WhyResidentsLove data={homePerks} />
         <SponsoredAds ads={sponsoredAds} configured={sponsoredConfigured} />
-        <LocalBusinesses />
+        <LocalBusinesses areaId={user?.area?._id || user?.area} />
         <HomeFooter />
 
         {/* Room for the floating tab bar */}

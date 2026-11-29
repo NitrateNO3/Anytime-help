@@ -141,6 +141,7 @@ app.use('/api/home-perks', require('./routes/homePerks'));
 app.use('/api/sponsored-ads', require('./routes/sponsoredAds'));
 app.use('/api/stories', require('./routes/stories'));
 app.use('/api/officials', require('./routes/officials'));
+app.use('/api/businesses', require('./routes/businesses'));
 
 const PORT = process.env.PORT || 5000;
 

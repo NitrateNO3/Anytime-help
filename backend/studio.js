@@ -22,7 +22,8 @@ const models = {
   Official: require('./models/Official'),
   OfficialPost: require('./models/OfficialPost'),
   Department: require('./models/Department'),
-  Directory: require('./models/Directory')
+  Directory: require('./models/Directory'),
+  Business: require('./models/Business')
 };
 
 const app = express();

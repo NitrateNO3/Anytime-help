@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon } from 'lucide-react';
+import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store } from 'lucide-react';
 import { API_URL, getSelectedArea, setSelectedArea } from '../lib/area';
 import logoImg from '../assets/logo.png';
 
@@ -34,8 +34,8 @@ export default function AdminLayout() {
   }, [isPlatformAdmin]);
 
   // Area-specific screens need an area picked first (see the prompt below)
-  // (Areas and Officials are Super Admin screens and work without an area.)
-  const needsArea = isPlatformAdmin && !selectedArea && !['/areas', ...SUPER_ADMIN_ONLY].includes(location.pathname);
+  // (Areas, Officials and Businesses are Super Admin screens and work without an area.)
+  const needsArea = isPlatformAdmin && !selectedArea && !['/areas', ...SUPER_ADMIN_ONLY, '/businesses'].includes(location.pathname);
 
   // Platform-wide pages never open inside an area (e.g. via a bookmarked URL)
   const onSuperAdminOnlyPage = SUPER_ADMIN_ONLY.includes(location.pathname);
@@ -134,6 +134,14 @@ export default function AdminLayout() {
             <Link to="/sponsored-ads" className={`nav-link ${location.pathname === '/sponsored-ads' ? 'active' : ''}`}>
               <AdIcon size={20} />
               Sponsored Ads
+            </Link>
+          )}
+
+          {/* Local businesses: Super Admin can manage universally or area-specifically */}
+          {isSuperAdmin && (
+            <Link to="/businesses" className={`nav-link ${location.pathname === '/businesses' ? 'active' : ''}`}>
+              <Store size={20} />
+              Local Businesses
             </Link>
           )}
 
