@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar, ScrollView, BackHandler, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, StatusBar, ScrollView, BackHandler, TextInput, ActivityIndicator } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,6 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useTranslation } from 'react-i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
+import axios from 'axios';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 
@@ -17,6 +18,26 @@ import ProfilePhotoPicker from '../../components/ProfilePhotoPicker';
 
 const API_URL = 'https://api.anytimehelp.co.in';
 const RELATIONS = ['Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Other'];
+// Profile accent (card, buttons)
+const ACCENT = '#1D4ED8';
+const ACCENT_SOFT = '#EFF6FF';
+
+const initialsOf = (name?: string) =>
+  (name || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+
+// '+919876543210' -> '+91 98765 43210'
+const formatPhone = (phone?: string) => {
+  const d = String(phone || '').replace(/\D/g, '').slice(-10);
+  return d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : (phone || '');
+};
+
+// 'D-142, Block D · Sushant Lok' from the saved profile, else the full address
+const addressLine = (u: any, area: string) => {
+  if (!u) return '';
+  const home = [u.house_no, u.block ? `Block ${u.block}` : ''].filter(Boolean).join(', ');
+  const main = home || (u.address || '').replace(/^House\/Flat:\s*/i, '');
+  return [main, area].filter(Boolean).join(' · ');
+};
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -44,6 +65,20 @@ export default function SettingsScreen() {
   const [editCustomRelation, setEditCustomRelation] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [submittingEdit, setSubmittingEdit] = useState(false);
+
+  // Area name for the profile card address line
+  const [areaName, setAreaName] = useState('');
+  useEffect(() => {
+    axios.get(`${API_URL}/api/areas/current`).then(res => setAreaName(res.data?.name || '')).catch(() => {});
+  }, []);
+
+  const openAddFamily = () => {
+    setAddName('');
+    setAddRelation('Spouse');
+    setAddCustomRelation('');
+    setAddPhone('');
+    setShowAddModal(true);
+  };
 
   const toggleLanguage = async () => {
     const newLang = getNextLanguage(i18n.language);
@@ -297,37 +332,35 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="dark-content" />
 
-      {/* Header */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 20, paddingBottom: 14, paddingHorizontal: 20, backgroundColor: '#1D4ED8', zIndex: 1, elevation: 4 }}>
-        <TouchableOpacity 
-          onPress={() => router.replace('/resident')} 
-          style={{ width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', marginRight: 12 }}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={{ fontSize: 20, fontWeight: '700', color: '#FFFFFF' }}>{t('settings.settingsTitle') || 'Settings'}</Text>
-      </View>
+      {/* Profile title (the screen is a tab, so no back bar) */}
+      <ScrollView contentContainerStyle={{ paddingBottom: 120, paddingTop: 12, paddingHorizontal: 16 }} showsVerticalScrollIndicator={false}>
+        <Text style={styles.screenTitle}>{t('settings.profileTitle', { defaultValue: 'Profile' })}</Text>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 120, paddingTop: 20, paddingHorizontal: 16 }} showsVerticalScrollIndicator={false}>
-      
         {/* Profile Card */}
-        <TouchableOpacity style={styles.profileCard} onPress={() => router.push('/resident/edit-profile')}>
-          <View style={{ marginRight: 16 }}>
+        <TouchableOpacity style={[styles.profileCard, { backgroundColor: ACCENT }]} activeOpacity={0.9} onPress={() => router.push('/resident/edit-profile' as any)}>
+          {/* Soft decorative rings */}
+          <View pointerEvents="none" style={[styles.profileRing, { width: 220, height: 220, borderRadius: 110, right: -70, top: -90 }]} />
+          <View pointerEvents="none" style={[styles.profileRing, { width: 150, height: 150, borderRadius: 75, right: -30, bottom: -80 }]} />
+          <View style={{ marginRight: 14 }}>
             <ProfilePhotoPicker
               photoUrl={user?.profile_pic}
               name={user?.name}
-              iconColor="#1D4ED8"
+              size={62}
+              iconColor={ACCENT}
+              backgroundColor="#FFFFFF"
               onChange={(url) => setUser((u: any) => (u ? { ...u, profile_pic: url || undefined } : u))}
             />
           </View>
           <View style={styles.profileInfo}>
-            <Text style={styles.profileName}>{user?.name || 'Resident'}</Text>
-            <Text style={styles.profileEmail}>{user?.phone_number || 'Update your profile'}</Text>
+            <Text style={styles.profileName} numberOfLines={1}>{user?.name || 'Resident'}</Text>
+            {!!user?.phone_number && <Text style={styles.profilePhone} numberOfLines={1}>{formatPhone(user.phone_number)}</Text>}
+            <Text style={styles.profileAddress} numberOfLines={1}>{addressLine(user, areaName) || 'Update your profile'}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={24} color="#9CA3AF" />
+          <View style={styles.profileChevron}>
+            <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+          </View>
         </TouchableOpacity>
 
         {/* Preferences */}
@@ -336,12 +369,12 @@ export default function SettingsScreen() {
           <View style={styles.cardGroup}>
             <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
               <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#E0E7FF' }]}>
-                  <Ionicons name="language-outline" size={20} color="#4338CA" />
+                <View style={[styles.iconContainer, { backgroundColor: '#EEF2FF' }]}>
+                  <Ionicons name="language-outline" size={19} color="#4338CA" />
                 </View>
                 <Text style={styles.settingText}>{t('settings.language') || 'Language'}: {getLanguageDisplayName(i18n.language)}</Text>
               </View>
-              <TouchableOpacity onPress={toggleLanguage} style={styles.changeBtn}>
+              <TouchableOpacity onPress={toggleLanguage} style={[styles.changeBtn, { backgroundColor: ACCENT }]} activeOpacity={0.8}>
                 <Text style={styles.changeBtnText}>{t('settings.change') || 'Change'}</Text>
               </TouchableOpacity>
             </View>
@@ -357,50 +390,37 @@ export default function SettingsScreen() {
           <View style={styles.cardGroup}>
             {loadingFamily ? (
               <View style={{ padding: 24, alignItems: 'center' }}>
-                <ActivityIndicator size="small" color="#1D4ED8" />
+                <ActivityIndicator size="small" color={ACCENT} />
                 <Text style={{ marginTop: 8, color: '#64748B', fontSize: 13 }}>Loading family members...</Text>
               </View>
             ) : familyMembers.length === 0 ? (
-              <View style={{ padding: 24, alignItems: 'center' }}>
-                <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', marginBottom: 12 }}>
-                  <Ionicons name="people-outline" size={26} color="#2563EB" />
-                </View>
-                <Text style={{ fontSize: 16, fontWeight: '700', color: '#1E293B', marginBottom: 4 }}>No Family Members Added</Text>
-                <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 18, marginBottom: 16, paddingHorizontal: 10 }}>
-                  Add family members so they can log in using their own phone number and manage household requests.
+              <View style={{ padding: 18, alignItems: 'center' }}>
+                <Text style={styles.emptyTitle}>No family members added</Text>
+                <Text style={styles.emptySub}>
+                  Family members log in with their own phone number and manage household requests.
                 </Text>
-                <TouchableOpacity 
-                  onPress={() => {
-                    setAddName('');
-                    setAddRelation('Spouse');
-                    setAddCustomRelation('');
-                    setAddPhone('');
-                    setShowAddModal(true);
-                  }}
-                  style={styles.primaryAddBtn}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="add-circle-outline" size={18} color="#FFF" style={{ marginRight: 6 }} />
-                  <Text style={styles.primaryAddBtnText}>Add Family Member</Text>
+                <TouchableOpacity onPress={openAddFamily} style={styles.dashedAddBtn} activeOpacity={0.75}>
+                  <Ionicons name="person-add-outline" size={17} color={ACCENT} style={{ marginRight: 8 }} />
+                  <Text style={[styles.dashedAddText, { color: ACCENT }]}>Add family member</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               <>
                 {familyMembers.map((member, index) => (
                   <View key={member._id || index} style={styles.settingRow}>
-                    <View style={styles.familyAvatar}>
-                      <Ionicons name="person" size={18} color="#2563EB" />
+                    <View style={[styles.familyAvatar, { backgroundColor: ACCENT_SOFT }]}>
+                      <Text style={[styles.familyInitials, { color: ACCENT }]}>{initialsOf(member.name)}</Text>
                     </View>
                     <View style={{ flex: 1, paddingRight: 8 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <Text style={{ fontSize: 15, fontWeight: '700', color: '#1E293B' }}>{member.name}</Text>
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A' }}>{member.name}</Text>
                         <View style={styles.relationBadge}>
                           <Text style={styles.relationBadgeText}>{member.relation || 'Family'}</Text>
                         </View>
                       </View>
-                      <Text style={{ fontSize: 13, color: '#64748B', marginTop: 3 }}>{member.phone_number}</Text>
+                      <Text style={{ fontSize: 13, color: '#64748B', marginTop: 3 }}>{formatPhone(member.phone_number)}</Text>
                     </View>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       onPress={() => {
                         setEditingFamily(member);
                         setEditName(member.name || '');
@@ -408,37 +428,28 @@ export default function SettingsScreen() {
                         setEditRelation(isStandard ? member.relation : 'Other');
                         setEditCustomRelation(isStandard ? '' : (member.relation || ''));
                         setEditPhone((member.phone_number || '').replace('+91', '').trim());
-                      }} 
+                      }}
                       style={styles.actionIconBtn}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
-                      <Ionicons name="pencil" size={18} color="#3B82F6" />
+                      <Ionicons name="pencil" size={17} color="#3B82F6" />
                     </TouchableOpacity>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       onPress={() => confirmRemoveFamilyMember(member)}
                       style={[styles.actionIconBtn, { marginLeft: 8 }]}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
-                      <Ionicons name="trash-outline" size={18} color="#EF4444" />
+                      <Ionicons name="trash-outline" size={17} color="#EF4444" />
                     </TouchableOpacity>
                   </View>
                 ))}
 
-                {/* Add Another Member row when members already exist */}
-                <TouchableOpacity 
-                  onPress={() => {
-                    setAddName('');
-                    setAddRelation('Spouse');
-                    setAddCustomRelation('');
-                    setAddPhone('');
-                    setShowAddModal(true);
-                  }}
-                  style={[styles.settingRow, { borderBottomWidth: 0, justifyContent: 'center' }]}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="add-circle-outline" size={18} color="#2563EB" style={{ marginRight: 6 }} />
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: '#2563EB' }}>+ Add Family Member</Text>
-                </TouchableOpacity>
+                <View style={{ padding: 14 }}>
+                  <TouchableOpacity onPress={openAddFamily} style={styles.dashedAddBtn} activeOpacity={0.75}>
+                    <Ionicons name="person-add-outline" size={17} color={ACCENT} style={{ marginRight: 8 }} />
+                    <Text style={[styles.dashedAddText, { color: ACCENT }]}>Add family member</Text>
+                  </TouchableOpacity>
+                </View>
               </>
             )}
           </View>
@@ -450,45 +461,45 @@ export default function SettingsScreen() {
           <View style={styles.cardGroup}>
             <TouchableOpacity style={styles.settingRow} onPress={async () => {
               await SecureStore.deleteItemAsync('hasViewedResidentTour');
-              router.push({ pathname: '/resident', params: { startTour: Date.now().toString() } });
+              router.push({ pathname: '/resident', params: { startTour: Date.now().toString() } } as any);
             }}>
               <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="play-circle-outline" size={20} color="#4B5563" />
+                <View style={styles.iconOutline}>
+                  <Ionicons name="play-circle-outline" size={19} color="#334155" />
                 </View>
-                <Text style={styles.settingText}>{t('settings.appTutorial', { defaultValue: 'App Tutorial' })}</Text>
+                <Text style={styles.settingText}>{t('settings.appTutorial', { defaultValue: 'App tutorial' })}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/resident/privacy')}>
+            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/resident/privacy' as any)}>
               <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="shield-checkmark-outline" size={20} color="#4B5563" />
+                <View style={styles.iconOutline}>
+                  <Ionicons name="shield-checkmark-outline" size={19} color="#334155" />
                 </View>
-                <Text style={styles.settingText}>{t('settings.privacyPolicy', { defaultValue: 'Privacy Policy' })}</Text>
+                <Text style={styles.settingText}>{t('settings.privacyPolicy', { defaultValue: 'Privacy policy' })}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/resident/about')}>
+            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/resident/support' as any)}>
               <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="information-circle-outline" size={20} color="#4B5563" />
+                <View style={styles.iconOutline}>
+                  <Ionicons name="help-circle-outline" size={19} color="#334155" />
                 </View>
-                <Text style={styles.settingText}>{t('settings.aboutUs', { defaultValue: 'About Us' })}</Text>
+                <Text style={styles.settingText}>{t('settings.helpSupport', { defaultValue: 'Help & support' })}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/resident/support')}>
+            <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/resident/about' as any)}>
               <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#FEF3C7' }]}>
-                  <Ionicons name="help-buoy-outline" size={20} color="#D97706" />
+                <View style={styles.iconOutline}>
+                  <Ionicons name="information-circle-outline" size={19} color="#334155" />
                 </View>
-                <Text style={styles.settingText}>{t('settings.helpSupport', { defaultValue: 'Help & Support' })}</Text>
+                <Text style={styles.settingText}>{t('settings.aboutUs', { defaultValue: 'About us' })}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
           </View>
         </View>
@@ -500,7 +511,7 @@ export default function SettingsScreen() {
             <TouchableOpacity style={styles.settingRow} onPress={handleLogout}>
               <View style={styles.settingRowLeft}>
                 <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>
-                  <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+                  <Ionicons name="log-out-outline" size={19} color="#DC2626" />
                 </View>
                 <Text style={[styles.settingText, { color: '#DC2626', fontWeight: '600' }]}>{t('settings.logout') || 'Logout'}</Text>
               </View>
@@ -509,11 +520,11 @@ export default function SettingsScreen() {
             <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => setShowDeleteModal(true)}>
               <View style={styles.settingRowLeft}>
                 <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>
-                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                  <Ionicons name="trash-outline" size={19} color="#DC2626" />
                 </View>
                 <Text style={[styles.settingText, { color: '#DC2626', fontWeight: '600' }]}>{t('settings.deleteAccount') || 'Delete Account'}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </TouchableOpacity>
           </View>
         </View>
@@ -720,70 +731,63 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F3F4F6' },
-  profileCard: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    backgroundColor: '#FFFFFF', 
-    padding: 20, 
-    borderRadius: 20, 
-    marginBottom: 24,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2
+  safeArea: { flex: 1, backgroundColor: '#F4F6FA' },
+  screenTitle: { fontSize: 30, fontWeight: '800', color: '#0F172A', letterSpacing: -0.5, marginBottom: 16, marginLeft: 2 },
+  profileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 18,
+    borderRadius: 22,
+    marginBottom: 22,
+    overflow: 'hidden',
+    shadowColor: '#1D4ED8', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.18, shadowRadius: 16, elevation: 5
   },
-  avatarBox: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', marginRight: 16 },
-  profileInfo: { flex: 1 },
-  profileName: { fontSize: 20, fontWeight: '700', color: '#111827', marginBottom: 4 },
-  profileEmail: { fontSize: 14, color: '#6B7280' },
-  settingsGroup: { marginBottom: 24 },
-  groupTitle: { fontSize: 13, fontWeight: '700', color: '#6B7280', letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 8, marginLeft: 16 },
+  profileRing: { position: 'absolute', borderWidth: 22, borderColor: 'rgba(255,255,255,0.07)' },
+  profileInfo: { flex: 1, paddingRight: 8 },
+  profileName: { fontSize: 19, fontWeight: '800', color: '#FFFFFF', marginBottom: 3 },
+  profilePhone: { fontSize: 13, color: 'rgba(255,255,255,0.9)', fontWeight: '600', marginBottom: 2 },
+  profileAddress: { fontSize: 12, color: 'rgba(255,255,255,0.78)' },
+  profileChevron: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  settingsGroup: { marginBottom: 22 },
+  groupTitle: { fontSize: 12, fontWeight: '700', color: '#64748B', letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
   cardGroup: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderRadius: 18,
     overflow: 'hidden',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 1
+    borderWidth: 1,
+    borderColor: '#EEF2F7'
   },
-  settingRow: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between', 
-    paddingVertical: 16, 
-    paddingHorizontal: 20,
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6'
+    borderBottomColor: '#F1F5F9'
   },
   settingRowLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, paddingRight: 12 },
   iconContainer: { width: 36, height: 36, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginRight: 14 },
-  settingText: { fontSize: 16, fontWeight: '500', color: '#1F2937', flex: 1 }, 
-  changeBtn: { backgroundColor: '#1D4ED8', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
-  changeBtnText: { color: 'white', fontWeight: '600', fontSize: 13 },
-  addMemberBtn: {
+  iconOutline: { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: '#CBD5E1', justifyContent: 'center', alignItems: 'center', marginRight: 14 },
+  settingText: { fontSize: 15, fontWeight: '600', color: '#0F172A', flex: 1 },
+  changeBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
+  changeBtnText: { color: 'white', fontWeight: '700', fontSize: 13 },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A', marginBottom: 4 },
+  emptySub: { fontSize: 12.5, color: '#64748B', textAlign: 'center', lineHeight: 18, marginBottom: 14, paddingHorizontal: 8 },
+  dashedAddBtn: {
+    alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#BFDBFE'
+    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#BFDBFE',
+    backgroundColor: '#F5F8FF'
   },
-  addMemberBtnText: {
-    color: '#1D4ED8',
-    fontSize: 12,
-    fontWeight: '700'
-  },
-  primaryAddBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 12
-  },
-  primaryAddBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700'
-  },
+  dashedAddText: { fontSize: 14, fontWeight: '700' },
+  familyInitials: { fontSize: 13, fontWeight: '800' },
   familyAvatar: {
     width: 38,
     height: 38,

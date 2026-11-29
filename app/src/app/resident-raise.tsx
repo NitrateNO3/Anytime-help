@@ -13,6 +13,7 @@ import { getLocalizedCategoryTitle, getLocalizedSubCategoryTitle } from '../util
 import { io } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
 import ComplaintSuccess, { ComplaintSuccessData } from '../components/ComplaintSuccess';
+import FeaturedBanners from '../components/FeaturedBanners';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -385,6 +386,9 @@ export default function ResidentRaiseComplaint() {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
+            {/* Home "Featured updates" banners, same as on the Home screen */}
+            <FeaturedBanners target="Resident" style={{ marginBottom: 16 }} />
+
             {/* Address / Location Section */}
             <View style={styles.formSection}>
               <View style={styles.formSectionHeader}>
