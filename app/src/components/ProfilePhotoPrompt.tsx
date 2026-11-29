@@ -14,8 +14,10 @@ import { useCopilot } from 'react-native-copilot';
 const FIRST_DELAY = 2500;
 const RETURN_DELAY = 450;
 
-const HERO_TOP = '#0D3346';
-const HERO_BOTTOM = '#1C6A66';
+// App blues (tab bar, buttons, avatars)
+const HERO_TOP = '#1E3A8A';
+const HERO_BOTTOM = '#2563EB';
+const BLUE = '#2563EB';
 
 type Props = {
   user: any;
@@ -162,7 +164,7 @@ function Point({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: str
   return (
     <View style={s.point}>
       <View style={s.pointIcon}>
-        <Ionicons name={icon} size={15} color={HERO_BOTTOM} />
+        <Ionicons name={icon} size={15} color={BLUE} />
       </View>
       <Text style={s.pointText}>{text}</Text>
     </View>
@@ -171,7 +173,7 @@ function Point({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: str
 
 const s = StyleSheet.create({
   root: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
-  backdrop: { backgroundColor: 'rgba(8,20,30,0.6)' },
+  backdrop: { backgroundColor: 'rgba(15,23,42,0.6)' },
   card: {
     width: '100%', maxWidth: 380, backgroundColor: '#FFFFFF', borderRadius: 26, overflow: 'hidden',
     elevation: 16, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.25, shadowRadius: 24,
@@ -179,25 +181,25 @@ const s = StyleSheet.create({
   hero: { height: 150, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   heroRing: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.08)' },
   avatarWrap: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  pulseRing: { position: 'absolute', width: 92, height: 92, borderRadius: 46, borderWidth: 2, borderColor: '#5EE9C9' },
+  pulseRing: { position: 'absolute', width: 92, height: 92, borderRadius: 46, borderWidth: 2, borderColor: '#93C5FD' },
   avatar: {
     width: 84, height: 84, borderRadius: 42, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
     borderWidth: 3, borderColor: 'rgba(255,255,255,0.35)',
   },
-  avatarText: { color: HERO_TOP, fontSize: 28, fontWeight: '900', letterSpacing: 0.5 },
+  avatarText: { color: '#1D4ED8', fontSize: 28, fontWeight: '900', letterSpacing: 0.5 },
   cameraBadge: {
-    position: 'absolute', right: 2, bottom: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: '#1C8A7F',
+    position: 'absolute', right: 2, bottom: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: BLUE,
     alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: '#FFFFFF',
   },
   body: { paddingHorizontal: 22, paddingTop: 20, paddingBottom: 14 },
   title: { fontSize: 20, fontWeight: '800', color: '#0F172A', textAlign: 'center', letterSpacing: -0.3 },
   message: { fontSize: 14, lineHeight: 20, color: '#64748B', textAlign: 'center', marginTop: 8 },
-  points: { marginTop: 16, gap: 10, backgroundColor: '#F8FAFC', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#EEF2F6' },
+  points: { marginTop: 16, gap: 10, backgroundColor: '#F8FAFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#DBEAFE' },
   point: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  pointIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#E6F4F2', alignItems: 'center', justifyContent: 'center' },
+  pointIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
   pointText: { flex: 1, fontSize: 13, color: '#334155', fontWeight: '600' },
   primary: {
-    marginTop: 18, height: 50, borderRadius: 25, backgroundColor: HERO_TOP, flexDirection: 'row',
+    marginTop: 18, height: 50, borderRadius: 25, backgroundColor: BLUE, flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   primaryText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '800' },
