@@ -161,8 +161,8 @@ router.post('/groups', auth, async (req, res) => {
     });
 
     await newGroup.save();
-    await newGroup.populate('members', 'name phone_number designation member_id role');
-    await newGroup.populate('view_only_members', 'name phone_number designation member_id role');
+    await newGroup.populate('members', 'name phone_number designation member_id role profile_pic');
+    await newGroup.populate('view_only_members', 'name phone_number designation member_id role profile_pic');
 
     // Emit live event to real-time clients
     const io = req.app.get('io');
@@ -292,8 +292,8 @@ router.get('/groups', auth, async (req, res) => {
       .sort({ 'last_message.timestamp': -1, updatedAt: -1 });
     if (!lite) {
       groupsQuery = groupsQuery
-        .populate('members', 'name phone_number designation member_id role')
-        .populate('view_only_members', 'name phone_number designation member_id role');
+        .populate('members', 'name phone_number designation member_id role profile_pic')
+        .populate('view_only_members', 'name phone_number designation member_id role profile_pic');
     }
     const groups = await groupsQuery;
 
@@ -344,8 +344,8 @@ router.get('/groups', auth, async (req, res) => {
 router.get('/groups/:id', auth, async (req, res) => {
   try {
     const group = await ChatGroup.findById(req.params.id)
-      .populate('members', 'name phone_number designation member_id role')
-      .populate('view_only_members', 'name phone_number designation member_id role')
+      .populate('members', 'name phone_number designation member_id role profile_pic')
+      .populate('view_only_members', 'name phone_number designation member_id role profile_pic')
       .populate('created_by', 'name role');
 
     if (!group || !group.is_active) {
@@ -410,8 +410,8 @@ router.put('/groups/:id', auth, async (req, res) => {
     }
 
     await group.save();
-    await group.populate('members', 'name phone_number designation member_id role');
-    await group.populate('view_only_members', 'name phone_number designation member_id role');
+    await group.populate('members', 'name phone_number designation member_id role profile_pic');
+    await group.populate('view_only_members', 'name phone_number designation member_id role profile_pic');
 
     const io = req.app.get('io');
     if (io) {
@@ -503,7 +503,7 @@ router.get('/groups/:id/messages', auth, async (req, res) => {
     // reply_to already stores the quoted sender and text, so it needs no populate
     const fetched = await ChatMessage.find(msgQuery)
       .select('-edit_history -read_by')
-      .populate('sender', 'name designation role member_id')
+      .populate('sender', 'name designation role member_id profile_pic')
       .sort(sortNewestFirst ? { _id: -1 } : { updatedAt: 1 })
       .limit(limit + 1)
       .lean();
@@ -608,7 +608,7 @@ router.post('/groups/:id/messages', auth, async (req, res) => {
     });
 
     await newMsg.save();
-    await newMsg.populate('sender', 'name designation role member_id');
+    await newMsg.populate('sender', 'name designation role member_id profile_pic');
 
     // Update last_message in group for fast preview
     group.last_message = {

@@ -8,6 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import { getLocalizedAddress } from '../../utils/localization';
+import ProfileAvatar from '../../components/ProfileAvatar';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -128,9 +129,13 @@ export default function ResidentsScreen() {
 
   const renderItem = ({ item: contact }: { item: any }) => (
     <View style={styles.card}>
-      <View style={styles.iconBox}>
-        <Text style={styles.initialsText}>{getInitials(contact.name)}</Text>
-      </View>
+      <ProfileAvatar
+        uri={contact.profile_pic}
+        size={46}
+        name={contact.name}
+        style={styles.iconBox}
+        fallback={<Text style={styles.initialsText}>{getInitials(contact.name)}</Text>}
+      />
       <View style={styles.info}>
         <Text style={styles.name}>{contact.name}</Text>
         {Boolean(contact.address) && (

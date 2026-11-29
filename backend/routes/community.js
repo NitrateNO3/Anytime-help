@@ -123,7 +123,7 @@ router.get('/', auth, async (req, res) => {
       community_id: { $in: communityIds },
       is_active: true
     })
-      .populate('assigned_members', 'name phone_number designation member_id role')
+      .populate('assigned_members', 'name phone_number designation member_id role profile_pic')
       .sort({ createdAt: 1 });
 
     // Format output with sections count & user status
@@ -227,7 +227,7 @@ router.get('/:id', auth, async (req, res) => {
       community_id: community._id,
       is_active: true
     })
-      .populate('assigned_members', 'name phone_number designation member_id role')
+      .populate('assigned_members', 'name phone_number designation member_id role profile_pic')
       .sort({ createdAt: 1 });
 
     const formattedSections = sections.map(s => {
@@ -357,7 +357,7 @@ router.post('/:id/sections', auth, async (req, res) => {
     });
 
     await newSection.save();
-    await newSection.populate('assigned_members', 'name phone_number designation member_id role');
+    await newSection.populate('assigned_members', 'name phone_number designation member_id role profile_pic');
 
     const io = req.app.get('io');
     if (io) {
@@ -385,7 +385,7 @@ router.get('/:id/sections', auth, async (req, res) => {
       community_id: community._id,
       is_active: true
     })
-      .populate('assigned_members', 'name phone_number designation member_id role')
+      .populate('assigned_members', 'name phone_number designation member_id role profile_pic')
       .sort({ createdAt: 1 });
 
     const formatted = sections.map(s => {
@@ -413,7 +413,7 @@ router.get('/sections/:sectionId', auth, async (req, res) => {
   try {
     const section = await CommunitySection.findById(req.params.sectionId)
       .populate('community_id', 'name icon color target_roles')
-      .populate('assigned_members', 'name phone_number designation member_id role');
+      .populate('assigned_members', 'name phone_number designation member_id role profile_pic');
 
     if (!section || !section.is_active) {
       return res.status(404).json({ msg: 'Section not found' });
@@ -469,7 +469,7 @@ router.put('/sections/:sectionId', auth, async (req, res) => {
     }
 
     await section.save();
-    await section.populate('assigned_members', 'name phone_number designation member_id role');
+    await section.populate('assigned_members', 'name phone_number designation member_id role profile_pic');
 
     const io = req.app.get('io');
     if (io) {
@@ -642,7 +642,7 @@ router.get('/sections/:sectionId/messages', auth, async (req, res) => {
     }
 
     const messages = await CommunityMessage.find(msgQuery)
-      .populate('sender', 'name designation role member_id')
+      .populate('sender', 'name designation role member_id profile_pic')
       .populate('reply_to.message_id', 'text sender_name is_deleted')
       .sort({ createdAt: -1 })
       .limit(limit);
@@ -741,7 +741,7 @@ router.post('/sections/:sectionId/messages', auth, async (req, res) => {
     });
 
     await newMsg.save();
-    await newMsg.populate('sender', 'name designation role member_id');
+    await newMsg.populate('sender', 'name designation role member_id profile_pic');
 
     // Update section last_message
     section.last_message = {

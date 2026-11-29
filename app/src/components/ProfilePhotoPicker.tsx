@@ -9,6 +9,10 @@ import ProfileAvatar from './ProfileAvatar';
 
 const API_URL = 'https://api.anytimehelp.co.in';
 
+// Largest profile photo a user can upload (the backend allows the same)
+export const MAX_PHOTO_MB = 5;
+const MAX_PHOTO_BYTES = MAX_PHOTO_MB * 1024 * 1024;
+
 // Lets other parts of the app (the required-photo popup) react at once when
 // the photo is added or removed
 type PhotoListener = (url: string | null) => void;
@@ -56,6 +60,16 @@ export default function ProfilePhotoPicker({
   };
 
   const upload = async (base64: string) => {
+    // base64 is about 4/3 of the real file size
+    const bytes = Math.floor((base64.length * 3) / 4);
+    if (bytes > MAX_PHOTO_BYTES) {
+      const sizeMb = (bytes / (1024 * 1024)).toFixed(1);
+      AppAlert.alert(
+        'Photo Too Large',
+        `This photo is ${sizeMb} MB. Profile photos can be up to ${MAX_PHOTO_MB} MB. Please choose a smaller photo or crop it more.`,
+      );
+      return;
+    }
     const token = await SecureStore.getItemAsync('userToken');
     if (!token) return;
     setUploading(true);
@@ -133,7 +147,7 @@ export default function ProfilePhotoPicker({
     ];
     if (photoUrl) buttons.push({ text: 'Remove Photo', onPress: removePhoto });
     buttons.push({ text: 'Cancel', style: 'cancel' });
-    AppAlert.alert('Profile Photo', 'Add or change your profile photo', buttons);
+    AppAlert.alert('Profile Photo', `Add or change your profile photo (max ${MAX_PHOTO_MB} MB)`, buttons);
   };
 
   const badge = Math.max(20, Math.round(size * 0.36));

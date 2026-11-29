@@ -13,6 +13,7 @@ import StoriesBar, { refreshStoriesBar } from './StoriesBar';
 import OfficialProfile from './OfficialProfile';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import VerifiedBadge from './VerifiedBadge';
+import ProfileAvatar from './ProfileAvatar';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -1256,9 +1257,13 @@ function CommunityScreenContent({
                   >
                     <View style={styles.messageHeaderRow}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <View style={[styles.msgAvatarCircle, { backgroundColor: avatarColor.bg }]}>
-                          <Text style={[styles.msgAvatarText, { color: avatarColor.text }]}>{initials}</Text>
-                        </View>
+                        <ProfileAvatar
+                          uri={typeof item.sender === 'object' ? item.sender?.profile_pic : null}
+                          size={28}
+                          name={senderName}
+                          style={[styles.msgAvatarCircle, { backgroundColor: avatarColor.bg }]}
+                          fallback={<Text style={[styles.msgAvatarText, { color: avatarColor.text }]}>{initials}</Text>}
+                        />
                         <View style={styles.senderPill}>
                           <Ionicons 
                             name={isAdmin ? "shield-checkmark" : "person"} 

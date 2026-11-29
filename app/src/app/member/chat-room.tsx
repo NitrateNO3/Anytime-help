@@ -10,6 +10,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator, StatusBar, Keyboard, Animated, Easing, BackHandler, AppState, Modal, LayoutAnimation, Linking, PanResponder, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
+import ProfileAvatar from '../../components/ProfileAvatar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -813,7 +814,9 @@ export default function MemberChatRoomScreen() {
     const designation = rawDesignation && rawDesignation.trim().toLowerCase() !== 'member' ? rawDesignation.trim() : null;
     const fullName = isAdmin ? label : (senderObj?.name || matched?.name || item.sender_name || label);
 
-    return { senderId, isAdmin, label, designation, fullName, color: colorForName(fullName, isAdmin) };
+    const photo: string | null = senderObj?.profile_pic || matched?.profile_pic || null;
+
+    return { senderId, isAdmin, label, designation, fullName, photo, color: colorForName(fullName, isAdmin) };
   };
 
   function displayNameFor(item: ChatMessageItem) {
@@ -906,9 +909,13 @@ export default function MemberChatRoomScreen() {
         {!isMe && (
           <View style={styles.avatarSlot}>
             {item.firstOfGroup && (
-              <View style={[styles.avatar, { backgroundColor: info.color }]}>
-                <Text style={[styles.avatarText, info.isAdmin && { color: '#FBBF24' }]}>{getSenderInitials(info.fullName)}</Text>
-              </View>
+              <ProfileAvatar
+                uri={info.photo}
+                size={30}
+                name={info.fullName}
+                style={{ backgroundColor: info.color }}
+                fallback={<Text style={[styles.avatarText, info.isAdmin && { color: '#FBBF24' }]}>{getSenderInitials(info.fullName)}</Text>}
+              />
             )}
           </View>
         )}
