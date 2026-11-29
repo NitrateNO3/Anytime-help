@@ -5,9 +5,10 @@
 // - announcements
 // - residents (Member portal only)
 // - local businesses shown on home
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Linking, BackHandler, Keyboard,
+  Animated, Easing,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -90,6 +91,32 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
   const [remoteLoading, setRemoteLoading] = useState(false);
 
   const shortcuts = useMemo(() => shortcutsFor(portal), [portal]);
+
+  // Opening feel: the search bar settles into place and the content rises in,
+  // then the keyboard opens (focusing during the transition makes it stutter)
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const barIn = useRef(new Animated.Value(0)).current;
+  const bodyIn = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(barIn, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(bodyIn, { toValue: 1, duration: 320, delay: 70, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]).start();
+    const t = setTimeout(() => inputRef.current?.focus(), 220);
+    return () => clearTimeout(t);
+  }, []);
+  const barStyle = {
+    opacity: barIn.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }),
+    transform: [
+      { translateY: barIn.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+      { scaleX: barIn.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
+    ],
+  };
+  const bodyStyle = {
+    flex: 1,
+    opacity: bodyIn,
+    transform: [{ translateY: bodyIn.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
+  };
   const home = `/${portal}`;
 
   useFocusEffect(
@@ -180,9 +207,10 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
         <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace(home as any))} style={st.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="arrow-back" size={22} color="#0F172A" />
         </TouchableOpacity>
-        <View style={st.box}>
+        <Animated.View style={[st.box, barStyle]}>
           <Ionicons name="search" size={18} color="#64748B" style={{ marginRight: 8 }} />
           <TextInput
+            ref={inputRef}
             style={st.input}
             placeholder="Search doctor, grocery, complaint, contact..."
             placeholderTextColor="#94A3B8"
@@ -190,16 +218,16 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
             onChangeText={setQuery}
             autoCorrect={false}
             returnKeyType="search"
-            autoFocus
           />
           {query.length > 0 && (
             <TouchableOpacity style={st.clear} onPress={() => setQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="close-circle" size={18} color="#94A3B8" />
             </TouchableOpacity>
           )}
-        </View>
+        </Animated.View>
       </View>
 
+      <Animated.View style={bodyStyle}>
       <ScrollView contentContainerStyle={st.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!res ? (
           <>
@@ -313,6 +341,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
           </>
         )}
       </ScrollView>
+      </Animated.View>
     </SafeAreaView>
   );
 }

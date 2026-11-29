@@ -339,7 +339,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <CopilotProvider overlay="svg" animated={true} backdropColor="rgba(0, 0, 0, 0.7)">
-          <Stack id={undefined} screenOptions={{ headerShown: false, gestureEnabled: false }} />
+          <Stack id={undefined} screenOptions={{ headerShown: false, gestureEnabled: false }}>
+            {/* Home search opens in place (quick fade), not like a new page sliding in */}
+            <Stack.Screen name="member-search" options={{ animation: 'fade', animationDuration: 180 }} />
+            <Stack.Screen name="resident-search" options={{ animation: 'fade', animationDuration: 180 }} />
+          </Stack>
         </CopilotProvider>
         <Toast />
         
