@@ -336,7 +336,6 @@ export default function MemberLayout() {
     <ProfilePhotoPrompt
       user={userData}
       editProfilePath="/member/edit-profile"
-      tourKey="hasViewedMemberTour"
       blocked={showBlockModal}
     />
 

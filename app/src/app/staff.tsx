@@ -1696,7 +1696,7 @@ export default function StaffScreen() {
         </View>
       </Modal>
 
-      <ProfilePhotoPrompt user={user} editProfilePath="/staff-edit-profile" tourKey="hasViewedStaffTour" />
+      <ProfilePhotoPrompt user={user} editProfilePath="/staff-edit-profile" />
     </SafeAreaView>
   );
 }

@@ -334,7 +334,6 @@ export default function ResidentLayout() {
       <ProfilePhotoPrompt
         user={userData}
         editProfilePath="/resident/edit-profile"
-        tourKey="hasViewedResidentTour"
         blocked={showBlockModal}
       />
 

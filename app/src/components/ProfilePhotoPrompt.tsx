@@ -1,31 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Pressable, BackHandler } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, StyleSheet, Animated, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
+import { useCopilot } from 'react-native-copilot';
 
-// Invites users without a profile photo to add one.
-// - Waits a few seconds after the home screen opens, at most once per app launch
-// - "Maybe later" hides it for SNOOZE_DAYS
-// - Never shows during the first-run app tour or while another popup (block update) is open
+// Required profile photo: users without a photo see this popup and cannot
+// dismiss it. "Add photo" opens Edit Profile; on coming back the popup returns
+// until a photo is saved (ProfilePhotoPicker writes it to the stored userData).
+// It waits while the app tour or another popup (block update) is on screen.
 
-const SNOOZE_KEY = 'profilePhotoPromptSnoozedAt';
-const SNOOZE_DAYS = 3;
-const SHOW_DELAY = 2500;
+const FIRST_DELAY = 2500;
+const RETURN_DELAY = 450;
 
 const HERO_TOP = '#0D3346';
 const HERO_BOTTOM = '#1C6A66';
-
-// One prompt per app launch, shared by every screen that mounts it
-let shownThisLaunch = false;
 
 type Props = {
   user: any;
   // Where "Add photo" goes, e.g. '/member/edit-profile'
   editProfilePath: string;
-  // SecureStore key set once the first-run tour has played
-  tourKey: string;
   // Hold the prompt while another popup is on screen
   blocked?: boolean;
 };
@@ -33,40 +28,47 @@ type Props = {
 const initialsOf = (name?: string) =>
   (name || 'U').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
-export default function ProfilePhotoPrompt({ user, editProfilePath, tourKey, blocked = false }: Props) {
+const hasId = (u: any) => !!(u && (u._id || u.id));
+
+export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = false }: Props) {
+  const pathname = usePathname();
+  const { visible: tourVisible } = useCopilot();
   const [visible, setVisible] = useState(false);
-  const tourSeenAtStart = useRef<boolean | null>(null);
-  const latest = useRef({ user, blocked });
-  latest.current = { user, blocked };
+  // Latest user from the stored copy, so a photo added in Edit Profile is seen at once
+  const [stored, setStored] = useState<any>(null);
+  const firstCheck = useRef(true);
+
+  const onEditScreen = pathname === editProfilePath;
+
+  // Re-read the saved user whenever the screen changes (e.g. back from Edit Profile)
+  useEffect(() => {
+    let alive = true;
+    SecureStore.getItemAsync('userData')
+      .then(v => { if (alive) setStored(v ? JSON.parse(v) : null); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [pathname, user?.profile_pic]);
+
+  const current = hasId(stored) ? stored : user;
+  const needsPhoto = hasId(current) && !current.profile_pic && !(user && user.profile_pic);
+  const canShow = needsPhoto && !blocked && !tourVisible && !onEditScreen;
 
   const backdrop = useRef(new Animated.Value(0)).current;
   const card = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
 
-  // Read the tour flag before the home screen sets it, so a brand new user
-  // gets the tour first and this prompt on a later launch
   useEffect(() => {
-    SecureStore.getItemAsync(tourKey).then(v => { tourSeenAtStart.current = !!v; }).catch(() => { tourSeenAtStart.current = false; });
-  }, [tourKey]);
-
-  const hasUser = !!(user && (user._id || user.id));
-  const hasPhoto = !!user?.profile_pic;
-
-  useEffect(() => {
-    if (shownThisLaunch || !hasUser || hasPhoto || blocked) return;
-    const t = setTimeout(async () => {
-      const { user: u, blocked: b } = latest.current;
-      if (shownThisLaunch || b || !u || u.profile_pic || !tourSeenAtStart.current) return;
-      try {
-        const at = Number(await SecureStore.getItemAsync(SNOOZE_KEY));
-        if (at && Date.now() - at < SNOOZE_DAYS * 24 * 60 * 60 * 1000) return;
-      } catch {}
-      if (shownThisLaunch || latest.current.blocked || latest.current.user?.profile_pic) return;
-      shownThisLaunch = true;
+    if (!canShow) {
+      if (visible && !onEditScreen) setVisible(false);
+      return;
+    }
+    if (visible) return;
+    const t = setTimeout(() => {
+      firstCheck.current = false;
       setVisible(true);
-    }, SHOW_DELAY);
+    }, firstCheck.current ? FIRST_DELAY : RETURN_DELAY);
     return () => clearTimeout(t);
-  }, [hasUser, hasPhoto, blocked]);
+  }, [canShow, visible, onEditScreen]);
 
   // Enter animation + soft pulsing ring around the avatar
   useEffect(() => {
@@ -85,29 +87,15 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, tourKey, blo
     return () => loop.stop();
   }, [visible]);
 
-  const close = (then?: () => void) => {
+  const onAdd = () => {
     Animated.parallel([
       Animated.timing(backdrop, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad), useNativeDriver: true }),
       Animated.timing(card, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad), useNativeDriver: true }),
     ]).start(() => {
       setVisible(false);
-      then?.();
+      router.push(editProfilePath as any);
     });
   };
-
-  const snooze = () => {
-    SecureStore.setItemAsync(SNOOZE_KEY, String(Date.now())).catch(() => {});
-  };
-
-  const onLater = () => { snooze(); close(); };
-  const onAdd = () => { snooze(); close(() => router.push(editProfilePath as any)); };
-
-  // Android back button acts like "Maybe later"
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onLater(); return true; });
-    return () => sub.remove();
-  }, [visible]);
 
   if (!visible) return null;
 
@@ -124,20 +112,14 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, tourKey, blo
   };
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onLater}>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => {}}>
       <View style={s.root}>
-        <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, { opacity: backdrop }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onLater} />
-        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, { opacity: backdrop }]} />
 
         <Animated.View style={[s.card, cardStyle]}>
           <LinearGradient colors={[HERO_TOP, HERO_BOTTOM]} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} style={s.hero}>
             <View style={[s.heroRing, { width: 220, height: 220, borderRadius: 110, top: -90, right: -70 }]} />
             <View style={[s.heroRing, { width: 120, height: 120, borderRadius: 60, bottom: -50, left: -30 }]} />
-
-            <TouchableOpacity style={s.closeBtn} onPress={onLater} hitSlop={10} activeOpacity={0.7}>
-              <Ionicons name="close" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
 
             <View style={s.avatarWrap}>
               <Animated.View style={[s.pulseRing, ringStyle]} />
@@ -165,9 +147,10 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, tourKey, blo
               <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
               <Text style={s.primaryText}>Add photo</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={s.secondary} onPress={onLater} activeOpacity={0.7}>
-              <Text style={s.secondaryText}>Maybe later</Text>
-            </TouchableOpacity>
+            <View style={s.note}>
+              <Ionicons name="lock-closed-outline" size={13} color="#94A3B8" />
+              <Text style={s.noteText}>A profile photo is required to continue</Text>
+            </View>
           </View>
         </Animated.View>
       </View>
@@ -188,17 +171,13 @@ function Point({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: str
 
 const s = StyleSheet.create({
   root: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
-  backdrop: { backgroundColor: 'rgba(8,20,30,0.55)' },
+  backdrop: { backgroundColor: 'rgba(8,20,30,0.6)' },
   card: {
     width: '100%', maxWidth: 380, backgroundColor: '#FFFFFF', borderRadius: 26, overflow: 'hidden',
     elevation: 16, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.25, shadowRadius: 24,
   },
   hero: { height: 150, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   heroRing: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.08)' },
-  closeBtn: {
-    position: 'absolute', top: 12, right: 12, width: 32, height: 32, borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center',
-  },
   avatarWrap: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   pulseRing: { position: 'absolute', width: 92, height: 92, borderRadius: 46, borderWidth: 2, borderColor: '#5EE9C9' },
   avatar: {
@@ -222,6 +201,6 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   primaryText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '800' },
-  secondary: { height: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  secondaryText: { color: '#64748B', fontSize: 14, fontWeight: '700' },
+  note: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 40, marginTop: 4 },
+  noteText: { color: '#94A3B8', fontSize: 12.5, fontWeight: '600' },
 });
