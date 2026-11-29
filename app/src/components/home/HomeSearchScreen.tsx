@@ -140,7 +140,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
       ];
       if (portal === 'member') {
         jobs.push(
-          axios.get(`${API_URL}/users/residents`, { headers, params: { page: 1, limit: 5, search: debounced } })
+          axios.get(`${API_URL}/users/residents`, { headers, params: { page: 1, limit: 5, search: debounced, role: 'Resident' } })
             .then(r => { if (alive) setResidents(r.data?.residents || []); })
             .catch(() => { if (alive) setResidents([]); })
         );

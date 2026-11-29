@@ -361,8 +361,11 @@ router.get('/residents', auth, async (req, res) => {
     let roleQuery = { $in: ['Resident', 'Member'] };
     if (role === 'Resident') roleQuery = 'Resident';
     else if (role === 'Member') roleQuery = 'Member';
+    // The member app's Residents list shows residents only (never members, or the member themself)
+    if (req.user.role === 'Member') roleQuery = 'Resident';
     
     let query = { role: roleQuery };
+    if (req.user.role === 'Member') query._id = { $ne: req.user._id };
     const andConditions = [];
 
     if (phase && phase !== 'All Groups (Show Everything)') {

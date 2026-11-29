@@ -54,6 +54,7 @@ export default function ResidentsScreen() {
         params: {
           page: pageNum,
           limit: 20,
+          role: 'Resident',
           search: search || undefined
         }
       });
