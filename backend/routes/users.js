@@ -98,8 +98,8 @@ router.put('/me/photo', auth, async (req, res) => {
     if (!image || typeof image !== 'string' || !image.startsWith('data:image')) {
       return res.status(400).json({ message: 'A valid image is required' });
     }
-    // Max 5 MB photo (base64 is about 4/3 of the real size)
-    const MAX_PHOTO_MB = 5;
+    // Max 2 MB photo (base64 is about 4/3 of the real size)
+    const MAX_PHOTO_MB = 2;
     const base64Part = image.slice(image.indexOf(',') + 1);
     if ((base64Part.length * 3) / 4 > MAX_PHOTO_MB * 1024 * 1024) {
       return res.status(413).json({ message: `Photo is too large. Profile photos can be up to ${MAX_PHOTO_MB} MB.` });

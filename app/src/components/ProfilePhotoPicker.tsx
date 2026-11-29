@@ -10,7 +10,7 @@ import ProfileAvatar from './ProfileAvatar';
 const API_URL = 'https://api.anytimehelp.co.in';
 
 // Largest profile photo a user can upload (the backend allows the same)
-export const MAX_PHOTO_MB = 5;
+export const MAX_PHOTO_MB = 2;
 const MAX_PHOTO_BYTES = MAX_PHOTO_MB * 1024 * 1024;
 
 // Lets other parts of the app (the required-photo popup) react at once when
