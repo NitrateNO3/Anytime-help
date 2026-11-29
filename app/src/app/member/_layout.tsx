@@ -13,6 +13,7 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 import { useChatUnread, refreshChatUnread, refreshChatUnreadSoon } from '../../utils/chatUnread';
 import ForceBlockUpdateModal, { isProfileBlockUpdateRequired } from '../../components/ForceBlockUpdateModal';
+import ProfilePhotoPrompt from '../../components/ProfilePhotoPrompt';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -331,6 +332,13 @@ export default function MemberLayout() {
         <Tabs.Screen name="complaint-details" options={{ tabBarStyle: { display: 'none' } }} />
         <Tabs.Screen name="chat-room" options={{ tabBarStyle: { display: 'none' } }} />
       </Tabs>
+
+    <ProfilePhotoPrompt
+      user={userData}
+      editProfilePath="/member/edit-profile"
+      tourKey="hasViewedMemberTour"
+      blocked={showBlockModal}
+    />
 
     <ForceBlockUpdateModal
       visible={showBlockModal}

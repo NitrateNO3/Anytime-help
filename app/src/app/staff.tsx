@@ -25,6 +25,7 @@ const SOCKET_URL = 'https://api.anytimehelp.co.in';
 
 import { getNextLanguage, getLanguageDisplayName } from '../utils/localization';
 import { walkthroughable, CopilotStep, useCopilot } from 'react-native-copilot';
+import ProfilePhotoPrompt from '../components/ProfilePhotoPrompt';
 
 const WalkthroughableView = walkthroughable(View);
 
@@ -1694,6 +1695,8 @@ export default function StaffScreen() {
           </View>
         </View>
       </Modal>
+
+      <ProfilePhotoPrompt user={user} editProfilePath="/staff-edit-profile" tourKey="hasViewedStaffTour" />
     </SafeAreaView>
   );
 }
