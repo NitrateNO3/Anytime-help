@@ -165,7 +165,7 @@
     "noNotifications": "No community channels available",
     "follow": "Follow",
     "following": "Following",
-    "readOnlyNotice": "You are following this channel with read-only access",
+    "readOnlyNotice": "Only channel admins can post in this channel",
     "followToRead": "Follow this channel to view live updates and messages",
     "channels": "Channels",
     "status": "Status",

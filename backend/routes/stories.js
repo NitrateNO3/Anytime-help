@@ -85,7 +85,7 @@ const canPostIn = (perm, category) =>
 
 const Official = require('../models/Official');
 const { runUnscoped } = require('../utils/areaContext');
-const { isSuperAdmin, isOwnOfficial, isInStatusArea } = require('../utils/officialAccess');
+const { isSuperAdmin, isOwnOfficial, isInStatusArea, userPhotosFor, officialPhoto } = require('../utils/officialAccess');
 
 // NOTE: run area-unscoped queries with .exec() INSIDE runUnscoped. Returning the bare
 // query would execute it later, outside the unscoped context, still area-filtered.
@@ -100,7 +100,7 @@ const emitChange = (req, payload, global = false) => {
 
 // Officials the caller may post stories as (their login number matches the official's phone)
 const getOwnOfficials = async (req) => {
-  const list = await Official.find({ phone: { $nin: ['', null] } }).select('name phone verified').lean();
+  const list = await Official.find({ phone: { $nin: ['', null] } }).select('name phone verified photo').lean();
   return list.filter(o => isOwnOfficial(req, o));
 };
 
@@ -196,12 +196,13 @@ router.get('/', auth, async (req, res) => {
 
     // Official stories: only officials this user follows whose status areas include
     // the user's area, plus the user's own official page. These cross areas, so read unscoped.
-    const followed = await Official.find({ is_active: true, followers: req.user._id }).select('name verified all_areas areas is_active phone').lean();
+    const followed = await Official.find({ is_active: true, followers: req.user._id }).select('name verified all_areas areas is_active phone photo').lean();
     const officialMap = new Map();
     // Status only in the areas the official was created for
     for (const o of followed) if (isInStatusArea(req, o)) officialMap.set(String(o._id), o);
     for (const o of ownOfficials) officialMap.set(String(o._id), o);
     if (officialMap.size) {
+      const officialPhotos = await userPhotosFor([...officialMap.values()]).catch(() => ({}));
       const offStories = await runUnscoped(async () => Story.find({
         expiresAt: { $gt: now },
         official: { $in: [...officialMap.keys()] },
@@ -210,7 +211,7 @@ router.get('/', auth, async (req, res) => {
         const o = officialMap.get(String(s.official));
         const key = `official:${s.official}`;
         if (!groups.has(key)) {
-          groups.set(key, { key, kind: 'official', official_id: String(s.official), category: o.name, verified: o.verified !== false, image: '', stories: [] });
+          groups.set(key, { key, kind: 'official', official_id: String(s.official), category: o.name, verified: o.verified !== false, image: officialPhoto(o, officialPhotos), stories: [] });
         }
         groups.get(key).stories.push(shapeStory(s, me));
       }
@@ -220,7 +221,7 @@ router.get('/', auth, async (req, res) => {
     // staff), no follow needed. Never across areas: filter on the caller's area
     // explicitly, and show none when the request has no area.
     const visibleSections = req.areaId
-      ? await CommunitySection.find({ is_active: true, area: req.areaId }).select('name verified section_type assigned_members').lean()
+      ? await CommunitySection.find({ is_active: true, area: req.areaId }).select('name verified section_type assigned_members logo').lean()
       : [];
     const sectionMap = new Map(visibleSections.map(sec => [String(sec._id), sec]));
     if (sectionMap.size) {
@@ -233,7 +234,7 @@ router.get('/', auth, async (req, res) => {
         const sec = sectionMap.get(String(st.section));
         const key = `channel:${st.section}`;
         if (!groups.has(key)) {
-          groups.set(key, { key, kind: 'channel', section_id: String(st.section), category: sec.name, verified: sectionVerified(sec), image: '', stories: [] });
+          groups.set(key, { key, kind: 'channel', section_id: String(st.section), category: sec.name, verified: sectionVerified(sec), image: sec.logo || '', stories: [] });
         }
         groups.get(key).stories.push(shapeStory(st, me));
       }
@@ -563,12 +564,12 @@ router.get('/:id/viewers', auth, async (req, res) => {
       const likedBy = new Set((story.likes || []).map(String));
       const ids = (story.viewers || []).filter(id => String(id) !== String(story.author));
       // Viewers can be from any area (official stories), so look users up unscoped
-      const users = await User.find({ _id: { $in: ids } }).select('name role house_no block phase').lean().exec();
+      const users = await User.find({ _id: { $in: ids } }).select('name role house_no block phase profile_pic').lean().exec();
       const byId = new Map(users.map(u => [String(u._id), u]));
       const list = ids.map(id => {
         const u = byId.get(String(id));
         const place = u ? [u.block ? `Block ${u.block}` : '', u.house_no || ''].filter(Boolean).join(', ') : '';
-        return { _id: id, name: u?.name || 'Resident', role: u?.role || '', place, at: atByUser.get(String(id)) || null, liked: likedBy.has(String(id)) };
+        return { _id: id, name: u?.name || 'Resident', role: u?.role || '', profile_pic: u?.profile_pic || '', place, at: atByUser.get(String(id)) || null, liked: likedBy.has(String(id)) };
       });
       // Newest first; views recorded before times were saved go last
       list.sort((a, b) => (b.at ? new Date(b.at).getTime() : 0) - (a.at ? new Date(a.at).getTime() : 0));

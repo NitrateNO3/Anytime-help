@@ -17,6 +17,11 @@ const communitySectionSchema = new mongoose.Schema({
     trim: true, 
     default: '' 
   },
+  // Channel logo (S3 URL) shown as the channel's round avatar in the app; '' = initials
+  logo: {
+    type: String,
+    default: ''
+  },
   icon: { 
     type: String, 
     default: 'megaphone' 
@@ -39,7 +44,8 @@ const communitySectionSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
-  // Everyone who can see the community can read this channel without following it.
+  // No longer set from the admin panel: every channel is readable by everyone in its area.
+  // Kept so older channels' saved value still loads.
   open_to_all: {
     type: Boolean,
     default: false

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, Modal, Platform, StatusBar, Animated, Linking, TextInput, KeyboardAvoidingView, Share, RefreshControl } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
 import ZoomableImage from '../../components/ZoomableImage';
+import ProfileAvatar from '../../components/ProfileAvatar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useGlobalSearchParams, useFocusEffect } from 'expo-router';
@@ -764,11 +765,17 @@ export default function ComplaintDetails() {
               <View style={styles.reporterCard}>
                 <View style={styles.reporterCardHeader}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                    <View style={[styles.avatarCircle, { backgroundColor: isReporterMember ? '#4F46E5' : '#2563EB' }]}>
-                      <Text style={styles.avatarText}>
-                        {(complaint.user.name || 'U').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
+                    <ProfileAvatar
+                      uri={complaint.user.profile_pic}
+                      size={38}
+                      name={complaint.user.name}
+                      style={[styles.avatarCircle, { backgroundColor: isReporterMember ? '#4F46E5' : '#2563EB' }]}
+                      fallback={
+                        <Text style={styles.avatarText}>
+                          {(complaint.user.name || 'U').charAt(0).toUpperCase()}
+                        </Text>
+                      }
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.reporterCardLabel}>Reported By</Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

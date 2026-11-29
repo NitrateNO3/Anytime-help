@@ -4,6 +4,7 @@ import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store } from 'lucide-react';
 import { API_URL, getSelectedArea, setSelectedArea } from '../lib/area';
 import logoImg from '../assets/logo.png';
+import AdminProfileCard from '../components/AdminProfileCard';
 
 // Platform-wide pages: only in the Super Admin view, never inside an area
 const SUPER_ADMIN_ONLY = ['/officials', '/maintenance', '/partner-promos', '/home-perks', '/sponsored-ads'];
@@ -237,7 +238,13 @@ export default function AdminLayout() {
           )}
         </nav>
 
-        <div className="nav-link" onClick={handleLogout} style={{ color: 'var(--danger)', marginTop: 'auto' }}>
+        <AdminProfileCard
+          name={adminUser.name}
+          roleLabel={isPlatformAdmin ? 'Super Admin' : adminUser.role === 'SubAdmin' ? 'Sub Admin' : 'Admin'}
+          initialPhoto={adminUser.profile_pic}
+        />
+
+        <div className="nav-link" onClick={handleLogout} style={{ color: 'var(--danger)' }}>
           <LogOut size={20} />
           Sign Out
         </div>

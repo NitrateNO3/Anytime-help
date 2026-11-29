@@ -5,7 +5,7 @@ import {
   Plus, Edit2, Trash2, Search, X, Eye, 
   Send, Users, RefreshCw, Check, ArrowLeft,
   Megaphone, Zap, Shield, Droplets, Home,
-  MessageCircle, Building2, Layers, CheckCircle2, BadgeCheck, CircleDashed
+  MessageCircle, Building2, Layers, CheckCircle2, BadgeCheck, CircleDashed, ImagePlus
 } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
 import { socketAuth } from '../lib/area';
@@ -36,11 +36,11 @@ interface CommunitySectionItem {
   name: string;
   description: string;
   icon: string;
+  logo?: string;
   section_type: 'announcement' | 'discussion';
   followers_can_post?: boolean;
   verified?: boolean;
   staff_only_posting?: boolean;
-  open_to_all?: boolean;
   assigned_members: UserItem[];
   followers: string[];
   followers_count?: number;
@@ -202,7 +202,8 @@ export default function Communities() {
   const [secIcon, setSecIcon] = useState('megaphone');
   const [secVerified, setSecVerified] = useState(true);
   const [secStaffOnly, setSecStaffOnly] = useState(false);
-  const [secOpenToAll, setSecOpenToAll] = useState(true);
+  // Channel logo: '' none, an S3 URL (saved), or a data URI (new pick, uploaded on save)
+  const [secLogo, setSecLogo] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -470,8 +471,8 @@ export default function Communities() {
     setSecFollowersCanPost(false);
     setSecVerified(true);
     setSecStaffOnly(false);
-    setSecOpenToAll(true);
     setSecIcon('megaphone');
+    setSecLogo('');
     setIsSectionModalOpen(true);
   };
 
@@ -482,9 +483,28 @@ export default function Communities() {
     setSecFollowersCanPost(!!sec.followers_can_post);
     setSecVerified(isSectionVerified(sec));
     setSecStaffOnly(!!sec.staff_only_posting);
-    setSecOpenToAll(!!sec.open_to_all);
     setSecIcon(sec.icon || 'megaphone');
+    setSecLogo(sec.logo || '');
     setIsSectionModalOpen(true);
+  };
+
+  const handleLogoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please choose an image file');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Logo must be 2 MB or smaller');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') setSecLogo(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   // Save Section
@@ -503,9 +523,9 @@ export default function Communities() {
         section_type: secFollowersCanPost && !secStaffOnly ? 'discussion' : 'announcement',
         followers_can_post: secFollowersCanPost && !secStaffOnly,
         staff_only_posting: secStaffOnly,
-        open_to_all: secOpenToAll,
         verified: secVerified,
-        icon: secIcon
+        icon: secIcon,
+        logo: secLogo
       };
 
       if (editingSection) {
@@ -990,8 +1010,12 @@ export default function Communities() {
                 <div key={sec._id} className="section-card">
                   <div>
                     <div className="section-card-header">
-                      <div className="section-icon-box" style={{ background: '#EFF6FF' }}>
-                        <Megaphone size={20} color="#2563EB" />
+                      <div className="section-icon-box" style={{ background: '#EFF6FF', overflow: 'hidden', borderRadius: '50%' }}>
+                        {sec.logo ? (
+                          <img src={sec.logo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <Megaphone size={20} color="#2563EB" />
+                        )}
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <h4 className="section-name" style={{ margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1254,6 +1278,37 @@ export default function Communities() {
                   />
                 </div>
 
+                <div style={{ marginBottom: 16 }}>
+                  <label className="form-label" style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, display: 'block' }}>
+                    Channel Logo
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <div style={{ width: 64, height: 64, borderRadius: '50%', overflow: 'hidden', background: '#EFF6FF', border: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      {secLogo ? (
+                        <img src={secLogo} alt="Channel logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <span style={{ fontWeight: 800, fontSize: 20, color: '#2563EB' }}>
+                          {(secName.trim().charAt(0) || 'C').toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <label className="btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', padding: '7px 12px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13, fontWeight: 600 }}>
+                          <ImagePlus size={15} /> {secLogo ? 'Change logo' : 'Upload logo'}
+                          <input type="file" accept="image/*" onChange={handleLogoPick} style={{ display: 'none' }} />
+                        </label>
+                        {secLogo && (
+                          <button type="button" onClick={() => setSecLogo('')} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #FECACA', background: '#FEF2F2', color: '#DC2626', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <span style={{ fontSize: 12, color: '#64748B' }}>Square image, up to 2 MB. Shown as the channel photo in the app.</span>
+                    </div>
+                  </div>
+                </div>
+
                 <label
                   style={{
                     display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', padding: '10px 12px', marginBottom: 10,
@@ -1312,17 +1367,12 @@ export default function Communities() {
                 )}
 
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: '8px 0 4px', fontSize: 13, fontWeight: 600, color: '#0F172A' }}>
-                  <input type="checkbox" style={{ width: 'auto' }} checked={secOpenToAll} onChange={e => setSecOpenToAll(e.target.checked)} />
-                  Everyone can read without following
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: '8px 0 4px', fontSize: 13, fontWeight: 600, color: '#0F172A' }}>
                   <input type="checkbox" style={{ width: 'auto' }} checked={secVerified} onChange={e => setSecVerified(e.target.checked)} />
                   <BadgeCheck size={16} color="#2563EB" /> Verified badge (blue tick)
                 </label>
 
                 <div style={{ marginTop: 8, padding: '12px 16px', background: '#EFF6FF', borderRadius: 8, fontSize: 12, color: '#1E40AF', border: '1px solid #DBEAFE' }}>
-                  <strong>How it works:</strong> {secOpenToAll ? 'Everyone in the selected roles can read it right away.' : 'Residents follow the channel to read it.'} After creating it, use <strong>Channel Admins</strong> on the channel card to choose members or staff who can send messages. Members also get to add stories; staff need the Post Stories permission for that. These rights apply in this channel only.
+                  <strong>How it works:</strong> Everyone in this area (in the selected roles) can read the channel right away, no follow needed. After creating it, use <strong>Channel Admins</strong> on the channel card to choose members or staff who can send messages. Members also get to add stories; staff need the Post Stories permission for that. These rights apply in this channel only.
                 </div>
               </div>
 

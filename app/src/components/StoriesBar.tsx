@@ -654,7 +654,7 @@ function StoryViewer({ groups, startGroup, catLabel, onSeen, onLiked, onCounts, 
 
 /* ------------------------------ "Viewed by" sheet (author only) ------------------------------ */
 
-interface StoryViewerRow { _id: string; name: string; role: string; place: string; at: string | null; liked?: boolean }
+interface StoryViewerRow { _id: string; name: string; role: string; profile_pic?: string; place: string; at: string | null; liked?: boolean }
 
 const formatViewTime = (iso: string | null) => {
   if (!iso) return 'Earlier';
@@ -749,8 +749,12 @@ function ViewersSheet({ storyId, onCount, onClose }: {
               const initials = (r.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
               return (
                 <View key={r._id} style={styles.viewerRow}>
-                  <View style={[styles.viewerAvatar, { backgroundColor: pal.bg }]}>
-                    <Text style={{ color: pal.fg, fontWeight: '800', fontSize: 14 }}>{initials || '?'}</Text>
+                  <View style={[styles.viewerAvatar, { backgroundColor: pal.bg, overflow: 'hidden' }]}>
+                    {r.profile_pic ? (
+                      <Image source={{ uri: r.profile_pic }} style={{ width: 42, height: 42 }} />
+                    ) : (
+                      <Text style={{ color: pal.fg, fontWeight: '800', fontSize: 14 }}>{initials || '?'}</Text>
+                    )}
                   </View>
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.viewerName} numberOfLines={1}>{r.name}</Text>

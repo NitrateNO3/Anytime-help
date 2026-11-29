@@ -3,6 +3,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, StatusBar, ActivityIndicator, Modal, Platform, Linking, TextInput, Share, KeyboardAvoidingView } from 'react-native';
 import { AppAlert } from '../components/AppAlert';
 import ZoomableImage from '../components/ZoomableImage';
+import ProfileAvatar from '../components/ProfileAvatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useGlobalSearchParams } from 'expo-router';
 import axios from 'axios';
@@ -465,9 +466,18 @@ export default function TaskDetailsScreen() {
           {complaint.user && (
             <View style={styles.block}>
               <Text style={styles.label}>Reported By</Text>
-              <View style={{ gap: 2 }}>
-                <Text style={styles.reporterName}>{complaint.user.name}</Text>
-                {complaint.user.address ? <Text style={styles.reporterAddr}>{complaint.user.address}</Text> : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <ProfileAvatar
+                  uri={complaint.user.profile_pic}
+                  size={40}
+                  name={complaint.user.name}
+                  style={{ backgroundColor: C.primary }}
+                  fallback={<Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>{(complaint.user.name || 'U').trim().charAt(0).toUpperCase()}</Text>}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.reporterName}>{complaint.user.name}</Text>
+                  {complaint.user.address ? <Text style={styles.reporterAddr}>{complaint.user.address}</Text> : null}
+                </View>
               </View>
               {phone ? (
                 <View style={styles.phoneRow}>

@@ -4,7 +4,7 @@ const auth = require('../middleware/auth');
 const Official = require('../models/Official');
 require('../models/Area'); // registered for populate('areas'), whatever order routes load in
 
-const { isSuperAdmin, isOwnOfficial, canPostAs, isVisibleTo, normalizePhone } = require('../utils/officialAccess');
+const { isSuperAdmin, isOwnOfficial, canPostAs, isVisibleTo, normalizePhone, userPhotosFor, officialPhoto } = require('../utils/officialAccess');
 
 // The official's app login mobile is mandatory: a valid 10-digit Indian number,
 // not already used by another official. Returns an error message or null.
@@ -68,7 +68,11 @@ router.get('/', auth, async (req, res) => {
     let q = Official.find(query).sort({ order: 1, createdAt: 1 });
     if (isSuperAdmin(req)) q = q.populate({ path: 'areas', select: 'name' });
     const list = await q.lean();
-    res.json(list.map(o => toPublic(o, req)));
+    // App users see the official's own profile photo when none was set here. The Super
+    // Admin gets the saved photo as is, so the edit form never copies it in by mistake.
+    if (isSuperAdmin(req)) return res.json(list.map(o => toPublic(o, req)));
+    const byPhone = await userPhotosFor(list).catch(() => ({}));
+    res.json(list.map(o => ({ ...toPublic(o, req), photo: officialPhoto(o, byPhone) })));
   } catch (err) {
     console.error('Error fetching officials:', err);
     res.status(500).json({ msg: 'Server Error' });

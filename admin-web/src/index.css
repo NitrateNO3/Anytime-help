@@ -463,3 +463,7 @@ textarea {
   background: #F1F5F9;
   color: var(--text-main);
 }
+/* Loading spinner (lucide Loader2 with animation: spin) */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

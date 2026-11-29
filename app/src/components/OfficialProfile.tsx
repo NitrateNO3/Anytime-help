@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import * as ImagePicker from 'expo-image-picker';
 import VerifiedBadge from './VerifiedBadge';
+import ProfileAvatar from './ProfileAvatar';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -31,6 +32,7 @@ export interface OfficialProfileData {
   verified: boolean;
   followers_count: number;
   is_following: boolean;
+  photo?: string;
 }
 
 interface Props {
@@ -409,9 +411,13 @@ export default function OfficialProfile({
         <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="chevron-back" size={22} color="#0F172A" />
         </TouchableOpacity>
-        <View style={[styles.avatar, { backgroundColor: avatarBg }]}>
-          <Text style={[styles.avatarText, { color: avatarFg }]}>{initials}</Text>
-        </View>
+        <ProfileAvatar
+          uri={official.photo}
+          size={40}
+          name={official.name}
+          style={{ backgroundColor: avatarBg }}
+          fallback={<Text style={[styles.avatarText, { color: avatarFg }]}>{initials}</Text>}
+        />
         <View style={{ flex: 1, marginHorizontal: 10 }}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>{official.name}</Text>

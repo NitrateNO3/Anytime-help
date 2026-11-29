@@ -908,14 +908,8 @@ export default function StaffScreen() {
     }, [isCommunity, fetchStaffChat])
   );
 
-  // The chat opens on top of the Community tab (tab bar stays), like an official's page
+  // The chat opens on top of the Community tab; the bottom tab bar hides while it is open
   const [staffChatOpen, setStaffChatOpen] = useState(false);
-  const [keyboardUp, setKeyboardUp] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardUp(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardUp(false));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
 
   const openStaffChat = () => {
     setStaffChatUnread(false);
@@ -1419,16 +1413,14 @@ export default function StaffScreen() {
             active={isCommunity && staffChatOpen}
             backRoute="/staff"
             headerThemeColor={C.hero}
-            hasTabBar
             embeddedStaffChat
-            tabBarSpace={tabBarBottom + 68 + 8}
             onExit={closeStaffChat}
           />
         </View>
       )}
 
       {/* Floating bottom tab bar (hidden while typing in the chat) */}
-      <View style={[styles.tabBar, { bottom: tabBarBottom }, isCommunity && staffChatOpen && keyboardUp && { display: 'none' }]}>
+      <View style={[styles.tabBar, { bottom: tabBarBottom }, isCommunity && staffChatOpen && { display: 'none' }]}>
         {tabItems.map((tb) => (
           <CopilotStep key={tb.key} text={tb.step.text} order={tb.step.order} name={tb.step.name}>
             <WalkthroughableView style={{ flex: 1 }}>

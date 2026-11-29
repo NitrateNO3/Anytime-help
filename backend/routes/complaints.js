@@ -596,7 +596,7 @@ router.get('/', auth, async (req, res) => {
     // server out of memory. The list only needs the reply count and roles.
     let complaintsQuery = Complaint.find(query)
       .select('-__v -replies.image')
-      .populate('user', 'name phone_number address room_number phase relation role designation member_id')
+      .populate('user', 'name phone_number address room_number phase relation role designation member_id profile_pic')
       .populate('assigned_staff', 'name phone_number address room_number phase')
       .populate('resolved_by', 'name phone_number role phase')
       .populate('escalated_by', 'name phone_number phone role')
@@ -705,7 +705,7 @@ router.get('/:id', auth, async (req, res) => {
   try {
     const complaint = await Complaint.findById(req.params.id)
       .select('-__v')
-      .populate('user', 'name phone_number address room_number phase relation role designation member_id')
+      .populate('user', 'name phone_number address room_number phase relation role designation member_id profile_pic')
       .populate('assigned_staff', 'name phone_number address room_number phase')
       .populate('resolved_by', 'name phone_number role phase')
       .populate('escalated_by', 'name phone_number phone role')
@@ -911,7 +911,7 @@ router.post('/:id/escalate', auth, async (req, res) => {
 
     const populatedComplaint = await Complaint.findById(complaint._id)
       .select('-__v')
-      .populate('user', 'name phone_number address room_number phase relation')
+      .populate('user', 'name phone_number address room_number phase relation profile_pic')
       .populate('assigned_staff', 'name phone_number address room_number phase')
       .populate('escalated_by', 'name phone_number phone role')
       .populate('replies.user', 'name role')
@@ -1014,7 +1014,7 @@ router.post('/:id/reply', auth, async (req, res) => {
     await complaint.save();
     
     const populatedComplaint = await Complaint.findById(complaint._id)
-      .populate('user', 'name phone_number phase room_number role designation')
+      .populate('user', 'name phone_number phase room_number role designation profile_pic')
       .populate('assigned_staff', 'name role')
       .populate('replies.user', 'name role designation phone_number');
     
@@ -1119,7 +1119,7 @@ router.delete('/:id/reply/:replyId', auth, async (req, res) => {
     await complaint.save();
     
     const populatedComplaint = await Complaint.findById(complaint._id)
-      .populate('user', 'name phone_number phase room_number role')
+      .populate('user', 'name phone_number phase room_number role profile_pic')
       .populate('assigned_staff', 'name role')
       .populate('replies.user', 'name role');
     
@@ -1194,7 +1194,7 @@ router.patch('/:id', auth, async (req, res) => {
 
     const populatedComplaint = await Complaint.findById(complaint._id)
       .select('-__v')
-      .populate('user', 'name phone_number address room_number phase relation')
+      .populate('user', 'name phone_number address room_number phase relation profile_pic')
       .populate('assigned_staff', 'name phone_number address room_number phase')
       .populate('resolved_by', 'name phone_number role phase')
       .populate('escalated_by', 'name phone_number phone role')

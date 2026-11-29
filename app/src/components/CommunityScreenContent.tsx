@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, StyleSheet, ScrollView, Platform, ActivityIndicator, StatusBar, TouchableOpacity, RefreshControl, BackHandler, TextInput, FlatList, KeyboardAvoidingView, Animated, Easing, Keyboard } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Platform, ActivityIndicator, StatusBar, TouchableOpacity, RefreshControl, BackHandler, TextInput, FlatList, KeyboardAvoidingView, Animated, Easing } from 'react-native';
 import { AppAlert } from './AppAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { io, Socket } from 'socket.io-client';
@@ -14,6 +14,7 @@ import OfficialProfile from './OfficialProfile';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
+import { Image as ExpoImage } from 'expo-image';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -24,6 +25,8 @@ interface CommunitySectionItem {
   name: string;
   description: string;
   icon: string;
+  // Channel logo set by the admin; initials when empty
+  logo?: string;
   section_type: 'announcement' | 'discussion';
   verified?: boolean;
   followers_count?: number;
@@ -79,14 +82,10 @@ interface CommunityScreenContentProps {
   // leaving the chat calls onExit instead of navigating away
   embeddedStaffChat?: boolean;
   onExit?: () => void;
-  // Space kept under the chat box for the host screen's own floating tab bar
-  tabBarSpace?: number;
   // Embedded only: false while the host keeps this mounted but hidden (back press ignored)
   active?: boolean;
 }
 
-// Height kept free at the bottom for the app's floating tab bar
-const TAB_BAR_SPACE = 92;
 
 // Avatar Initials & Color Helpers
 const AVATAR_PALETTES = [
@@ -151,6 +150,7 @@ interface OfficialItem {
   followers_count: number;
   is_following: boolean;
   is_mine?: boolean; // the logged-in user is this official (can post on the page)
+  photo?: string;
 }
 
 const OFFICIAL_PASTELS = [
@@ -295,7 +295,6 @@ function CommunityScreenContent({
   hasTabBar = true,
   embeddedStaffChat = false,
   onExit,
-  tabBarSpace = TAB_BAR_SPACE,
   active = true,
 }: CommunityScreenContentProps) {
   const activeRef = useRef(active);
@@ -303,13 +302,7 @@ function CommunityScreenContent({
   const router = useRouter();
   const { t } = useTranslation();
 
-  // The floating tab bar hides while the keyboard is open (tabBarHideOnKeyboard)
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardOpen(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardOpen(false));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
+  const navigation = useNavigation();
 
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
   const communitiesLoadedRef = useRef(false);
@@ -436,6 +429,14 @@ function CommunityScreenContent({
 
   // Until the chat opens, show a loader instead of flashing the channel list
   const directChatPending = directChat && !activeSection && !directChatMissing && !openedSectionParamRef.current;
+
+  // Inside a channel or an official's page the floating tab bar hides (like WhatsApp);
+  // it comes back on the list. The host screen (staff home) hides its own bar.
+  const insideView = !!activeSection || !!activeOfficial || directChatPending;
+  useEffect(() => {
+    if (!hasTabBar || embeddedStaffChat) return;
+    navigation.setOptions({ tabBarStyle: insideView ? { display: 'none' } : undefined } as any);
+  }, [insideView, hasTabBar, embeddedStaffChat, navigation]);
 
   // Leave this screen: back to where it was opened from (staff home has no tab bar)
   const leaveScreen = () => {
@@ -920,7 +921,7 @@ function CommunityScreenContent({
     || (o.ward || '').toLowerCase().includes(q));
 
   return (
-    <SafeAreaView edges={embeddedStaffChat ? [] : undefined} style={[styles.safeArea, !activeSection && { backgroundColor: '#F4F6FA' }]}>
+    <SafeAreaView edges={embeddedStaffChat ? ['bottom'] : undefined} style={[styles.safeArea, !activeSection && { backgroundColor: '#F4F6FA' }]}>
       {!embeddedStaffChat && <StatusBar barStyle={activeSection ? 'light-content' : 'dark-content'} />}
 
       {/* HEADER (only inside a channel; the list view has its own light header) */}
@@ -935,12 +936,16 @@ function CommunityScreenContent({
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
 
+        {!!activeSection.logo && (
+          <ProfileAvatar uri={activeSection.logo} size={34} name={activeSection.name} style={{ marginLeft: 6, backgroundColor: '#FFFFFF' }} />
+        )}
+
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle} numberOfLines={1}>{activeSection.name}</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {isStaffChat
               ? t('community.staffChatMembers', { defaultValue: 'Staff & residents' })
-              : `${activeParentComm?.name || 'Community'} • ${activeSection.followers_count || 0} followers`}
+              : (areaName || activeParentComm?.name || 'Community')}
           </Text>
         </View>
 
@@ -957,7 +962,7 @@ function CommunityScreenContent({
           avatarFg={officialPalette(activeOfficial.name).fg}
           metaText={officialMeta(activeOfficial)}
           followLoading={officialActionId === activeOfficial._id}
-          hasTabBar={hasTabBar}
+          hasTabBar={false}
           refreshTick={officialPostTick}
           liveReaction={liveReaction}
           onBack={() => setActiveOfficialId(null)}
@@ -1035,9 +1040,6 @@ function CommunityScreenContent({
           {/* CHANNELS */}
           <View style={styles.lvSectionHead}>
             <Text style={styles.lvSectionTitle}>{t('community.channels', { defaultValue: 'Channels' })}</Text>
-            {channelRows.length > 0 && (
-              <Text style={styles.lvSectionHint}>{channelRows.filter(r => r.sec.user_access?.is_following).length} following</Text>
-            )}
           </View>
 
           {loading ? (
@@ -1049,10 +1051,8 @@ function CommunityScreenContent({
           ) : (
             <View style={styles.lvCard}>
               {channelRows.map(({ sec, comm }, idx) => {
-                const isFollowing = !!sec.user_access?.is_following;
-                const canRead = isFollowing || !!sec.user_access?.can_view;
                 const ts = sec.last_message?.timestamp;
-                const unread = canRead && !!ts && new Date(ts).getTime() > (lastSeen[sec._id] || 0);
+                const unread = !!ts && new Date(ts).getTime() > (lastSeen[sec._id] || 0);
                 const tint = comm.color || '#2563EB';
                 return (
                   <TouchableOpacity
@@ -1061,8 +1061,12 @@ function CommunityScreenContent({
                     activeOpacity={0.7}
                     onPress={() => openSection(sec, comm)}
                   >
-                    <View style={[styles.chAvatar, { backgroundColor: tint }]}>
-                      <Text style={styles.chAvatarText}>{getSenderInitials(sec.name, 'C')}</Text>
+                    <View style={[styles.chAvatar, { backgroundColor: tint, overflow: 'hidden' }]}>
+                      {sec.logo ? (
+                        <ExpoImage source={{ uri: sec.logo }} style={{ width: 46, height: 46 }} contentFit="cover" transition={150} cachePolicy="memory-disk" />
+                      ) : (
+                        <Text style={styles.chAvatarText}>{getSenderInitials(sec.name, 'C')}</Text>
+                      )}
                     </View>
                     <View style={{ flex: 1, marginLeft: 12 }}>
                       <View style={styles.nameRow}>
@@ -1070,16 +1074,14 @@ function CommunityScreenContent({
                         {(sec.verified ?? sec.section_type === 'announcement') && <VerifiedBadge size={15} style={{ marginLeft: 4 }} />}
                       </View>
                       <Text style={styles.chPreview} numberOfLines={1}>
-                        {!canRead
-                          ? 'Tap to follow this channel'
-                          : sec.last_message?.text
+                        {sec.last_message?.text
                             ? `${sec.last_message.sender_name ? sec.last_message.sender_name + ': ' : ''}${sec.last_message.text}`
                             : (sec.description || comm.name)}
                       </Text>
                     </View>
                     <View style={styles.chMeta}>
                       {!!ts && <Text style={[styles.chTime, unread && { color: '#2563EB', fontWeight: '700' }]}>{formatMessageTime(ts)}</Text>}
-                      {unread ? <View style={styles.unreadDot} /> : !canRead ? <Ionicons name="add-circle-outline" size={18} color="#94A3B8" /> : null}
+                      {unread ? <View style={styles.unreadDot} /> : null}
                     </View>
                   </TouchableOpacity>
                 );
@@ -1112,9 +1114,13 @@ function CommunityScreenContent({
                   return (
                     <View key={o._id} style={[styles.ofRow, idx > 0 && styles.rowDivider]}>
                       <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }} activeOpacity={0.7} onPress={() => setActiveOfficialId(o._id)}>
-                        <View style={[styles.ofAvatar, { backgroundColor: pal.bg }]}>
-                          <Text style={[styles.ofAvatarText, { color: pal.fg }]}>{getSenderInitials(o.name, 'O')}</Text>
-                        </View>
+                        <ProfileAvatar
+                          uri={o.photo}
+                          size={42}
+                          name={o.name}
+                          style={[styles.ofAvatar, { backgroundColor: pal.bg }]}
+                          fallback={<Text style={[styles.ofAvatarText, { color: pal.fg }]}>{getSenderInitials(o.name, 'O')}</Text>}
+                        />
                         <View style={{ flex: 1, marginLeft: 12, marginRight: 8 }}>
                           <View style={styles.nameRow}>
                             <Text style={styles.ofName} numberOfLines={1}>{o.name}</Text>
@@ -1157,8 +1163,8 @@ function CommunityScreenContent({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
         >
-          {/* Channel Banner Info (the staff chat skips it when nobody needs to follow) */}
-          {!(isStaffChat && (activeSection.open_to_all || activeSection.user_access?.is_assigned)) && (
+          {/* Channel Banner Info (not on the staff chat) */}
+          {!isStaffChat && (
           <View style={styles.channelHeaderBar}>
             <View style={{ flex: 1, marginRight: 12 }}>
               <Text style={styles.channelNameText}>{activeSection.name}</Text>
@@ -1167,26 +1173,6 @@ function CommunityScreenContent({
               </Text>
             </View>
 
-            {/* Follow Toggle (hidden for Channel Admins: they always have access) */}
-            {!activeSection.user_access?.is_assigned && (
-            <TouchableOpacity 
-              style={[
-                styles.channelHeaderFollowBtn,
-                activeSection.user_access?.is_following ? styles.channelHeaderFollowing : styles.channelHeaderNotFollowing
-              ]}
-              onPress={() => activeParentComm && handleToggleFollow(activeSection, activeParentComm)}
-              disabled={followingActionId === activeSection._id}
-            >
-              <Ionicons 
-                name={activeSection.user_access?.is_following ? "checkmark" : "add"} 
-                size={14} 
-                color={activeSection.user_access?.is_following ? "#16A34A" : "#2563EB"} 
-              />
-              <Text style={[styles.channelHeaderFollowBtnText, { color: activeSection.user_access?.is_following ? "#16A34A" : "#2563EB" }]}>
-                {activeSection.user_access?.is_following ? 'Following' : 'Follow'}
-              </Text>
-            </TouchableOpacity>
-            )}
           </View>
           )}
 
@@ -1195,7 +1181,7 @@ function CommunityScreenContent({
             <View style={styles.loadingFeed}>
               <ActivityIndicator size="large" color={headerThemeColor} />
             </View>
-          ) : requiresFollow && !activeSection.user_access?.is_following ? (
+          ) : requiresFollow ? (
             /* Follow Required Screen */
             <View style={styles.followGateBox}>
               <View style={styles.lockIconCircle}>
@@ -1297,10 +1283,8 @@ function CommunityScreenContent({
             />
           )}
 
-          {/* Bottom Bar: Read-only Notice OR Post Input.
-              Lifted above the floating tab bar; the tab bar hides while typing, so
-              the extra space goes away when the keyboard is open. */}
-          <View style={{ marginBottom: hasTabBar && !keyboardOpen ? tabBarSpace : 0 }}>
+          {/* Bottom Bar: Read-only Notice OR Post Input (the tab bar is hidden inside a channel) */}
+          <View>
           {(userAccess?.can_send ?? activeSection.user_access?.can_send) ? (
             /* Message Input for Assigned Members / Admin */
             <View style={styles.inputContainer}>
@@ -1329,7 +1313,7 @@ function CommunityScreenContent({
                   ? (currentUser?.role === 'Staff'
                     ? t('community.staffChatNoAccess', { defaultValue: 'You can read this chat. Ask your RWA admin to let you send messages.' })
                     : t('community.staffChatReadOnly', { defaultValue: 'Only staff picked by the RWA admin can send messages' }))
-                  : (t('community.readOnlyNotice') || 'You are following this channel with read-only access')}
+                  : (t('community.readOnlyNotice') || 'Only channel admins can post in this channel')}
               </Text>
             </View>
           )}

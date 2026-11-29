@@ -6,6 +6,7 @@ const CommunitySection = require('../models/CommunitySection');
 const CommunityMessage = require('../models/CommunityMessage');
 const User = require('../models/User');
 const Area = require('../models/Area');
+const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 
 /**
  * Check if a user can access/view a community based on role
@@ -19,7 +20,7 @@ const canUserAccessCommunity = (community, user) => {
 
 /**
  * Helper to determine a user's permissions on a specific community section
- * Followers get read-only access ("just for visible read access nothing else").
+ * Everyone in the area reads every channel; no follow step.
  * Assigned members are scoped strictly to their particular section.
  */
 const getSectionUserAccess = (section, user) => {
@@ -41,11 +42,6 @@ const getSectionUserAccess = (section, user) => {
     m => (m._id || m).toString() === userIdStr
   );
 
-  // Check if user is following this section
-  const isFollowing = (section.followers || []).some(
-    f => (f._id || f).toString() === userIdStr
-  );
-
   if (isAssigned) {
     return {
       can_view: true,
@@ -56,28 +52,55 @@ const getSectionUserAccess = (section, user) => {
     };
   }
 
-  if (isFollowing) {
-    // Followers read only, unless the admin turned on discussion (followers_can_post).
-    return {
-      can_view: true,
-      can_send: !!section.followers_can_post,
-      is_assigned: false,
-      is_following: true,
-      is_admin: false
-    };
-  }
-
-  // Not following and not assigned: open channels can still be read
+  // Channels are made per area, so everyone who can see the channel reads it.
+  // No follow step: is_following stays true so older app builds skip the follow gate.
+  // Posting stays with Channel Admins, unless the admin turned on discussion (followers_can_post).
   return {
-    can_view: !!section.open_to_all,
-    can_send: false,
+    can_view: true,
+    can_send: !!section.followers_can_post,
     is_assigned: false,
-    is_following: false,
+    is_following: true,
     is_admin: false
   };
 };
 
+// With no follow step, reading a channel is limited to the roles its community targets
+// (same rule as the channel list). Admins and the channel's own Channel Admins always pass.
+const canReachSection = async (section, user, access) => {
+  if (access.is_admin || access.is_assigned) return true;
+  const community = await Community.findById(section.community_id).select('target_roles is_active').lean();
+  return !!community && community.is_active !== false && canUserAccessCommunity(community, user);
+};
+
 const STAFF_ROLES = ['Staff'];
+
+// Channel logo from the admin form: a new image arrives as a data URI and is uploaded
+// to S3; '' removes the logo; an existing URL is kept. Returns the URL to save
+// (undefined = leave as is). Throws a 400-style error for bad input.
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const resolveLogo = async (input, currentUrl) => {
+  if (input === undefined || input === null) return undefined;
+  const value = String(input).trim();
+  if (!value) {
+    if (currentUrl) deleteFromS3(currentUrl).catch(() => {});
+    return '';
+  }
+  if (value.startsWith('data:image/')) {
+    const base64 = value.slice(value.indexOf(',') + 1);
+    if (Buffer.byteLength(base64, 'base64') > LOGO_MAX_BYTES) {
+      const err = new Error('Channel logo must be 2 MB or smaller');
+      err.status = 400;
+      throw err;
+    }
+    const uploaded = await uploadToS3(value, 'channel_logos');
+    if (currentUrl) deleteFromS3(currentUrl).catch(() => {});
+    return uploaded.secure_url;
+  }
+  if (value === currentUrl) return undefined;
+  const err = new Error('Invalid channel logo');
+  err.status = 400;
+  throw err;
+};
 
 // Keeps only real users; for staff channels only Staff can be Channel Admins.
 const validateAssigned = async (ids, staffOnly) => {
@@ -333,7 +356,7 @@ router.post('/:id/sections', auth, async (req, res) => {
       return res.status(404).json({ msg: 'Community not found' });
     }
 
-    const { name, description, icon, section_type, assigned_members, followers_can_post, verified, staff_only_posting, open_to_all } = req.body;
+    const { name, description, icon, section_type, assigned_members, followers_can_post, verified, staff_only_posting, logo } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ msg: 'Section name is required' });
     }
@@ -341,8 +364,11 @@ router.post('/:id/sections', auth, async (req, res) => {
     const staffOnly = staff_only_posting === true || staff_only_posting === 'true';
     const validatedMemberIds = await validateAssigned(assigned_members, staffOnly);
 
+    const logoUrl = await resolveLogo(logo, '');
+
     const newSection = new CommunitySection({
       community_id: community._id,
+      logo: logoUrl || '',
       name: name.trim(),
       description: (description || '').trim(),
       icon: icon || (section_type === 'discussion' ? 'chatbubbles' : 'megaphone'),
@@ -350,7 +376,6 @@ router.post('/:id/sections', auth, async (req, res) => {
       // A staff channel is read only for followers
       followers_can_post: !staffOnly && (followers_can_post === true || followers_can_post === 'true'),
       staff_only_posting: staffOnly,
-      open_to_all: open_to_all === true || open_to_all === 'true',
       verified: verified === undefined ? true : (verified === true || verified === 'true'),
       assigned_members: validatedMemberIds,
       followers: [] // Empty initial followers, members follow for read access
@@ -366,6 +391,7 @@ router.post('/:id/sections', auth, async (req, res) => {
 
     res.status(201).json({ success: true, section: newSection });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ msg: err.message });
     console.error('Error creating community section:', err);
     res.status(500).json({ msg: 'Server error creating community section' });
   }
@@ -442,19 +468,20 @@ router.put('/sections/:sectionId', auth, async (req, res) => {
       return res.status(403).json({ msg: 'Access denied: Only Admins can modify community sections' });
     }
 
-    const { name, description, icon, section_type, assigned_members, is_active, followers_can_post, verified, staff_only_posting, open_to_all } = req.body;
+    const { name, description, icon, section_type, assigned_members, is_active, followers_can_post, verified, staff_only_posting, logo } = req.body;
     const section = await CommunitySection.findById(req.params.sectionId);
     if (!section) return res.status(404).json({ msg: 'Section not found' });
 
     if (name !== undefined) section.name = name.trim();
     if (description !== undefined) section.description = description.trim();
     if (icon !== undefined) section.icon = icon;
+    const logoUrl = await resolveLogo(logo, section.logo || '');
+    if (logoUrl !== undefined) section.logo = logoUrl;
     if (section_type !== undefined) section.section_type = section_type;
     if (is_active !== undefined) section.is_active = !!is_active;
     if (followers_can_post !== undefined) section.followers_can_post = followers_can_post === true || followers_can_post === 'true';
     if (verified !== undefined) section.verified = verified === true || verified === 'true';
     if (staff_only_posting !== undefined) section.staff_only_posting = staff_only_posting === true || staff_only_posting === 'true';
-    if (open_to_all !== undefined) section.open_to_all = open_to_all === true || open_to_all === 'true';
 
     if (section.staff_only_posting) {
       // Staff channel: followers read only, and members lose Channel Admin rights
@@ -478,6 +505,7 @@ router.put('/sections/:sectionId', auth, async (req, res) => {
 
     res.json({ success: true, section });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ msg: err.message });
     console.error('Error updating community section:', err);
     res.status(500).json({ msg: 'Server error updating section' });
   }
@@ -618,6 +646,9 @@ router.get('/sections/:sectionId/messages', auth, async (req, res) => {
     }
 
     const access = getSectionUserAccess(section, req.user);
+    if (!(await canReachSection(section, req.user, access))) {
+      return res.status(403).json({ msg: 'This channel is not available for your account' });
+    }
 
     // If user cannot view because they haven't followed yet:
     if (!access.can_view) {
@@ -685,10 +716,13 @@ router.post('/sections/:sectionId/messages', auth, async (req, res) => {
     }
 
     const access = getSectionUserAccess(section, req.user);
+    if (!(await canReachSection(section, req.user, access))) {
+      return res.status(403).json({ msg: 'This channel is not available for your account' });
+    }
 
     if (!access.can_send) {
       return res.status(403).json({
-        msg: 'Read-only access: Followers are only permitted to view updates. Only Admins and Channel Admins can post in this channel.'
+        msg: 'Read-only access: only Admins and Channel Admins can post in this channel.'
       });
     }
 

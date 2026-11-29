@@ -119,7 +119,7 @@
     "noNotifications": "Koi community channel available nahi hai",
     "follow": "Follow karein",
     "following": "Following",
-    "readOnlyNotice": "Aap read-only access ke saath is channel ko follow kar rahe hain",
+    "readOnlyNotice": "Is channel mein sirf channel admin post kar sakte hain",
     "followToRead": "Updates aur messages dekhne ke liye follow karein",
     "channels": "Channels",
     "status": "Status",
