@@ -5,10 +5,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, usePathname } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useCopilot } from 'react-native-copilot';
+import { onStoredPhotoChange } from './ProfilePhotoPicker';
 
 // Required profile photo: users without a photo see this popup and cannot
 // dismiss it. "Add photo" opens Edit Profile; on coming back the popup returns
 // until a photo is saved (ProfilePhotoPicker writes it to the stored userData).
+// Removing the photo later brings the popup back.
 // It waits while the app tour or another popup (block update) is on screen.
 
 const FIRST_DELAY = 2500;
@@ -51,8 +53,21 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = fa
     return () => { alive = false; };
   }, [pathname, user?.profile_pic]);
 
+  // Photo added or removed anywhere (Edit Profile, Settings): update at once
+  useEffect(() => onStoredPhotoChange(url => {
+    setStored((prev: any) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      if (url) next.profile_pic = url;
+      else delete next.profile_pic;
+      return next;
+    });
+  }), []);
+
+  // The saved copy is always the freshest (updated on every fetch and photo change),
+  // so a removed photo brings the popup back even if the screen's user is older
   const current = hasId(stored) ? stored : user;
-  const needsPhoto = hasId(current) && !current.profile_pic && !(user && user.profile_pic);
+  const needsPhoto = hasId(current) && !current.profile_pic;
   const canShow = needsPhoto && !blocked && !tourVisible && !onEditScreen;
 
   const backdrop = useRef(new Animated.Value(0)).current;

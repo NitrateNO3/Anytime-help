@@ -9,6 +9,15 @@ import ProfileAvatar from './ProfileAvatar';
 
 const API_URL = 'https://api.anytimehelp.co.in';
 
+// Lets other parts of the app (the required-photo popup) react at once when
+// the photo is added or removed
+type PhotoListener = (url: string | null) => void;
+const photoListeners = new Set<PhotoListener>();
+export function onStoredPhotoChange(fn: PhotoListener) {
+  photoListeners.add(fn);
+  return () => { photoListeners.delete(fn); };
+}
+
 type Props = {
   photoUrl?: string | null;
   size?: number;
@@ -43,6 +52,7 @@ export default function ProfilePhotoPicker({
     } catch (e) {
       console.log('Could not update stored user photo', e);
     }
+    photoListeners.forEach(fn => { try { fn(url); } catch {} });
   };
 
   const upload = async (base64: string) => {
