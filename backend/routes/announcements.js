@@ -247,7 +247,7 @@ router.get('/', auth, async (req, res) => {
         },
         { createdBy: req.user.id }
       ];
-    } else if (req.user.role === 'Admin') {
+    } else if (req.user.role === 'Admin' || req.user.role === 'SubAdmin') {
       const { phase } = req.query;
       if (phase && phase !== 'All Groups (Show Everything)') {
         if (phase === 'Universal (Sent to Everyone)') {

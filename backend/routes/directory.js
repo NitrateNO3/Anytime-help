@@ -4,6 +4,14 @@ const Directory = require('../models/Directory');
 const User = require('../models/User');
 const auth = require('../middleware/auth');
 
+// Changing the directory: the area Admin (a Super Admin counts as Admin inside the
+// area it picked), or a SubAdmin given the 'Directory' section. Reading stays open.
+const canManageDirectory = (req, res, next) => {
+  const u = req.user;
+  if (u && (u.role === 'Admin' || (u.role === 'SubAdmin' && (u.permissions || []).includes('Directory')))) return next();
+  return res.status(403).json({ msg: 'Only the area admin can change the directory' });
+};
+
 // @route   GET /api/directory
 // @desc    Get all directory contacts
 router.get('/', auth, async (req, res) => {
@@ -22,7 +30,7 @@ router.get('/', auth, async (req, res) => {
       if (user && user.phase) {
         query.phases = { $in: [user.phase, 'All'] };
       }
-    } else if (req.user.role === 'Admin') {
+    } else if (req.user.role === 'Admin' || req.user.role === 'SubAdmin') {
       const { phase } = req.query;
       if (phase && phase !== 'All Groups (Show Everything)') {
         if (phase === 'Universal (Sent to Everyone)') {
@@ -61,7 +69,7 @@ router.get('/', auth, async (req, res) => {
 
 // @route   POST /api/directory
 // @desc    Create a directory contact
-router.post('/', auth, async (req, res) => {
+router.post('/', auth, canManageDirectory, async (req, res) => {
   const { name, role, phone, icon, order, phases } = req.body;
 
   try {
@@ -90,7 +98,7 @@ router.post('/', auth, async (req, res) => {
 
 // @route   PUT /api/directory/:id
 // @desc    Update a directory contact
-router.put('/:id', auth, async (req, res) => {
+router.put('/:id', auth, canManageDirectory, async (req, res) => {
   const { name, role, phone, icon, order, phases } = req.body;
 
   try {
@@ -120,7 +128,7 @@ router.put('/:id', auth, async (req, res) => {
 
 // @route   DELETE /api/directory/:id
 // @desc    Delete a directory contact
-router.delete('/:id', auth, async (req, res) => {
+router.delete('/:id', auth, canManageDirectory, async (req, res) => {
   try {
     let directory = await Directory.findById(req.params.id);
     if (!directory) return res.status(404).json({ msg: 'Contact not found' });

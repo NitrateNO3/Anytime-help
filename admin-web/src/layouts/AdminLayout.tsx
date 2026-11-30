@@ -205,7 +205,7 @@ export default function AdminLayout() {
             </Link>
           )}
           
-          {isSuperAdmin && (
+          {hasAccess('Sub-Admins') && (
             <Link to="/subadmins" className={`nav-link ${location.pathname === '/subadmins' ? 'active' : ''}`}>
               <Users size={20} />
               Sub-Admins

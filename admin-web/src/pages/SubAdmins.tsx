@@ -25,6 +25,8 @@ export default function SubAdmins() {
   const adminUserStr = localStorage.getItem('adminUser');
   const adminUser = adminUserStr ? JSON.parse(adminUserStr) : null;
   const isSubAdmin = adminUser?.role === 'SubAdmin';
+  // A Sub-Admin given the 'Sub-Admins' section manages Sub-Admins like the area Admin
+  const canManage = !isSubAdmin || (adminUser?.permissions || []).includes('Sub-Admins');
 
   // Filter States
   const [search, setSearch] = useState('');
@@ -46,7 +48,7 @@ export default function SubAdmins() {
   // Form State
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [permissions, setPermissions] = useState<string[]>(['Residents', 'Staff Team']);
+  const [permissions, setPermissions] = useState<string[]>(['Residents', 'Staff Team'].filter(p => !isSubAdmin || (adminUser?.permissions || []).includes(p)));
   const [isCreating, setIsCreating] = useState(false);
   
   // Edit State
@@ -54,7 +56,9 @@ export default function SubAdmins() {
   
   // Every area section of the admin panel a Sub-Admin can be given
   // (Officials, Partner Promo, Businesses etc. are platform-wide: Super Admin only)
-  const availablePermissions = ['Overview', 'Residents', 'Staff Team', 'Categories', 'Committee Members', 'Chat Groups', 'Community', 'Announcements', 'Banners', 'Staff Banner', 'Area Story', 'Directory'];
+  // A Sub-Admin can only hand out the sections it has itself (the server checks this too)
+  const allPermissions = ['Overview', 'Residents', 'Staff Team', 'Categories', 'Committee Members', 'Chat Groups', 'Community', 'Announcements', 'Banners', 'Staff Banner', 'Area Story', 'Directory', 'Sub-Admins'];
+  const availablePermissions = isSubAdmin ? allPermissions.filter(p => (adminUser?.permissions || []).includes(p)) : allPermissions;
   const allSelected = (list: string[]) => availablePermissions.every(p => list.includes(p));
   const toggleAll = (list: string[]) => allSelected(list)
     ? list.filter(p => !availablePermissions.includes(p))
@@ -131,7 +135,7 @@ export default function SubAdmins() {
       // Reset form
       setName('');
       setPhone('');
-      setPermissions(['Residents', 'Staff Team']);
+      setPermissions(['Residents', 'Staff Team'].filter(p => availablePermissions.includes(p)));
       
       // Auto switch back to list
       setActiveTab('list');
@@ -234,7 +238,7 @@ export default function SubAdmins() {
         >
           <Users size={18} /> <span>Active Sub-Admins</span>
         </button>
-        {!isSubAdmin && (
+        {canManage && (
           <button 
             onClick={() => setActiveTab('create')}
             style={{ 
@@ -352,7 +356,7 @@ export default function SubAdmins() {
                     <th>Name</th>
                     <th>Email</th>
                     <th>Permissions</th>
-                    {!isSubAdmin && <th style={{ width: 100, textAlign: 'center' }}>Actions</th>}
+                    {canManage && <th style={{ width: 100, textAlign: 'center' }}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -371,7 +375,7 @@ export default function SubAdmins() {
                           )}
                         </div>
                       </td>
-                      {!isSubAdmin && (
+                      {canManage && (
                         <td style={{ textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                             <button 

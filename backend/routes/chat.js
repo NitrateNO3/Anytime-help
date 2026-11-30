@@ -430,8 +430,10 @@ router.put('/groups/:id', auth, async (req, res) => {
 // @access  Private (Admin only)
 router.delete('/groups/:id', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ msg: 'Only Super Admins can delete groups' });
+    const subAdminCanDelete = req.user.role === 'SubAdmin'
+      && (req.user.permissions || []).some((p) => ['Chat Groups', 'Committee Members'].includes(p));
+    if (req.user.role !== 'Admin' && !subAdminCanDelete) {
+      return res.status(403).json({ msg: 'Only Admins can delete groups' });
     }
 
     const group = await ChatGroup.findById(req.params.id);

@@ -18,6 +18,19 @@ const phoneTakenBy = (phone, exceptId) => runUnscoped(() => User.findOne({
   ...(exceptId ? { _id: { $ne: exceptId } } : {}),
 }).select('name').lean().exec());
 
+// The area Admin, or a SubAdmin given the 'Sub-Admins' section, manages Sub-Admins
+const canManage = (u) => !!u && (u.role === 'Admin' || (u.role === 'SubAdmin' && (u.permissions || []).includes('Sub-Admins')));
+
+// A SubAdmin can only hand out sections it holds itself, and keeps whatever
+// sections it doesn't hold that the target already had (so it can't escalate
+// anyone, itself included, nor strip what it can't grant)
+const allowedPermissions = (actor, requested, existing = []) => {
+  const req = Array.isArray(requested) ? requested : [];
+  if (actor.role === 'Admin') return req;
+  const own = actor.permissions || [];
+  return Array.from(new Set([...req.filter((p) => own.includes(p)), ...existing.filter((p) => !own.includes(p))]));
+};
+
 const publicSubAdmin = (u) => ({ _id: u._id, email: u.email, phone_number: u.phone_number, name: u.name, role: u.role, permissions: u.permissions });
 
 // @route   POST api/subadmins
@@ -25,8 +38,8 @@ const publicSubAdmin = (u) => ({ _id: u._id, email: u.email, phone_number: u.pho
 // @access  Private (Super Admin only)
 router.post('/', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ message: 'Access denied: Only Super Admin can create Sub-Admins' });
+    if (!canManage(req.user)) {
+      return res.status(403).json({ message: 'Access denied: You cannot create Sub-Admins' });
     }
 
     const { name, phone_number, permissions } = req.body;
@@ -44,7 +57,7 @@ router.post('/', auth, async (req, res) => {
       name: name || 'Sub-Admin',
       phone_number: phone,
       role: 'SubAdmin',
-      permissions: permissions || []
+      permissions: allowedPermissions(req.user, permissions)
     });
 
     await user.save();
@@ -60,7 +73,7 @@ router.post('/', auth, async (req, res) => {
 // @access  Private (Super Admin only)
 router.get('/', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
+    if (!canManage(req.user)) {
       return res.status(403).json({ message: 'Access denied' });
     }
 
@@ -77,7 +90,7 @@ router.get('/', auth, async (req, res) => {
 // @access  Private (Super Admin only)
 router.delete('/:id', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
+    if (!canManage(req.user)) {
       return res.status(403).json({ message: 'Access denied' });
     }
 
@@ -103,7 +116,7 @@ router.delete('/:id', auth, async (req, res) => {
 // @access  Private (Super Admin only)
 router.put('/:id', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
+    if (!canManage(req.user)) {
       return res.status(403).json({ message: 'Access denied' });
     }
 
@@ -127,7 +140,7 @@ router.put('/:id', auth, async (req, res) => {
     }
 
     user.name = name || user.name;
-    user.permissions = permissions || user.permissions;
+    if (permissions) user.permissions = allowedPermissions(req.user, permissions, user.permissions || []);
 
     await user.save();
     res.json({ message: 'Sub-Admin updated successfully', user: publicSubAdmin(user) });

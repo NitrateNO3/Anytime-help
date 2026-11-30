@@ -83,6 +83,7 @@ function IndexRedirect() {
     if (perms.includes('Staff Banner') || perms.includes('Staff Banners')) return <Navigate to="/banners?cat=top" replace />;
     if (perms.includes('Area Story')) return <Navigate to="/area-story" replace />;
     if (perms.includes('Directory')) return <Navigate to="/directory" replace />;
+    if (perms.includes('Sub-Admins')) return <Navigate to="/subadmins" replace />;
     return <Navigate to="/residents" replace />;
   }
   return <Navigate to="/login" replace />;

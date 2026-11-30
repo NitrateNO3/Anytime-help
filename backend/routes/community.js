@@ -18,6 +18,10 @@ const canUserAccessCommunity = (community, user) => {
   return community.target_roles.includes(user.role);
 };
 
+// The area Admin, or a SubAdmin given the Channels ('Community') section, may delete
+const canDeleteChannels = (user) => user.role === 'Admin'
+  || (user.role === 'SubAdmin' && (user.permissions || []).some((p) => ['Community', 'Communities'].includes(p)));
+
 /**
  * Helper to determine a user's permissions on a specific community section
  * Everyone in the area reads every channel; no follow step.
@@ -313,8 +317,8 @@ router.put('/:id', auth, async (req, res) => {
 // @access  Private (Admin only)
 router.delete('/:id', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ msg: 'Only Super Admins can delete communities' });
+    if (!canDeleteChannels(req.user)) {
+      return res.status(403).json({ msg: 'Only Admins can delete communities' });
     }
 
     const community = await Community.findById(req.params.id);
@@ -516,8 +520,8 @@ router.put('/sections/:sectionId', auth, async (req, res) => {
 // @access  Private (Admin only)
 router.delete('/sections/:sectionId', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ msg: 'Only Super Admins can delete sections' });
+    if (!canDeleteChannels(req.user)) {
+      return res.status(403).json({ msg: 'Only Admins can delete sections' });
     }
 
     const section = await CommunitySection.findById(req.params.sectionId);
