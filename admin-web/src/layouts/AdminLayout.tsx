@@ -6,8 +6,10 @@ import { API_URL, getSelectedArea, setSelectedArea } from '../lib/area';
 import logoImg from '../assets/logo.png';
 import AdminProfileCard from '../components/AdminProfileCard';
 
-// Platform-wide pages: only in the Super Admin view, never inside an area
-const SUPER_ADMIN_ONLY = ['/officials', '/maintenance', '/partner-promos', '/home-perks', '/sponsored-ads', '/businesses'];
+// Platform-wide pages: only in the Super Admin view, never inside an area.
+// '/areas' lists every area and its admins, so it is hidden inside an area too
+// (the Super Admin goes back with the "Super Admin" option in the area switcher).
+const SUPER_ADMIN_ONLY = ['/areas', '/officials', '/maintenance', '/partner-promos', '/home-perks', '/sponsored-ads', '/businesses'];
 
 export default function AdminLayout() {
   const navigate = useNavigate();
@@ -99,7 +101,7 @@ export default function AdminLayout() {
         )}
 
         <nav style={{ flex: 1 }}>
-          {isPlatformAdmin && (
+          {isPlatformAdmin && !selectedArea && (
             <Link to="/areas" className={`nav-link ${location.pathname === '/areas' ? 'active' : ''}`}>
               <MapPin size={20} />
               Areas

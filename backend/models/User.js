@@ -60,6 +60,32 @@ userSchema.pre('save', function () {
   if (this.role === 'SuperAdmin') this.area = undefined;
 });
 
+// One admin login number = one admin account. The admin portal signs a number
+// in as the SuperAdmin when it is on both a SuperAdmin and an area Admin, so a
+// shared number would hand an area admin every area. Refuse to save a
+// SuperAdmin / Admin whose phone_number or login_phones is already on another
+// SuperAdmin / Admin. Checked only when the number or role changes, so existing
+// accounts keep working. Uses the raw collection so no area scoping applies.
+const ADMIN_ROLES = ['SuperAdmin', 'Admin'];
+const phoneForms = (p) => {
+  const d = String(p || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+  return d.length === 10 ? [`+91${d}`, d] : [];
+};
+userSchema.pre('save', async function () {
+  if (!ADMIN_ROLES.includes(this.role)) return;
+  if (!this.isNew && !this.isModified('phone_number') && !this.isModified('login_phones') && !this.isModified('role')) return;
+  const forms = [this.phone_number, ...(this.login_phones || [])].flatMap(phoneForms);
+  if (!forms.length) return;
+  const taken = await this.constructor.collection.findOne({
+    _id: { $ne: this._id },
+    role: { $in: ADMIN_ROLES },
+    $or: [{ phone_number: { $in: forms } }, { login_phones: { $in: forms } }],
+  }, { projection: { name: 1, role: 1 } });
+  if (taken) {
+    throw Object.assign(new Error(`This number is already used by ${taken.role === 'SuperAdmin' ? 'the Super Admin' : `admin "${taken.name || 'Admin'}"`}`), { status: 400 });
+  }
+});
+
 const User = mongoose.model('User', userSchema);
 
 // Attempt to drop the unique indexes on startup so MongoDB doesn't block duplicates
