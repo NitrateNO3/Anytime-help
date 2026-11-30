@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { MapPin, Plus, Pencil, Trash2, UserPlus, X, ArrowRight, Users } from 'lucide-react';
+import { MapPin, Plus, Pencil, Trash2, UserPlus, X, ArrowRight, Users, Search, Layers, Eye, Briefcase } from 'lucide-react';
+import '../styles/glass.css';
+import { initials, avatarColors } from '../lib/avatar';
 import { API_URL, isPlatformSuperAdmin, getSelectedArea, setSelectedArea } from '../lib/area';
 import { confirmDialog } from '../components/ConfirmDialog';
 
@@ -13,6 +15,7 @@ type AreaAdmin = { _id: string; name: string; email?: string; phone_number?: str
 // '+919810922338' -> '9810922338'
 const local10 = (p?: string) => (p || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10);
 const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 10);
+
 type Area = {
   _id: string;
   name: string;
@@ -228,98 +231,192 @@ export default function Areas() {
 
   const selected = getSelectedArea();
 
+  // Summary + search / filter for the list
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'live' | 'hidden'>('all');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const totals = areas.reduce((t, a) => ({
+    residents: t.residents + (a.stats?.Resident || 0),
+    staff: t.staff + (a.stats?.Staff || 0),
+    live: t.live + (a.is_active ? 1 : 0),
+  }), { residents: 0, staff: 0, live: 0 });
+  const q = query.trim().toLowerCase();
+  const shown = areas.filter((a) => {
+    if (filter === 'live' && !a.is_active) return false;
+    if (filter === 'hidden' && a.is_active) return false;
+    if (!q) return true;
+    return [a.name, a.city, ...a.phases.map((p) => p.name), ...a.admins.map((ad) => ad.name)]
+      .some((v) => (v || '').toLowerCase().includes(q));
+  });
+
+  const summary = [
+    { label: 'Total areas', value: areas.length, icon: <Layers size={20} />, tint: 'rgba(37, 99, 235, 0.12)', color: '#1D4ED8' },
+    { label: 'Live on registration', value: totals.live, icon: <Eye size={20} />, tint: 'rgba(16, 185, 129, 0.14)', color: '#047857' },
+    { label: 'Residents', value: totals.residents, icon: <Users size={20} />, tint: 'rgba(124, 58, 237, 0.12)', color: '#6D28D9' },
+    { label: 'Staff', value: totals.staff, icon: <Briefcase size={20} />, tint: 'rgba(245, 158, 11, 0.15)', color: '#B45309' },
+  ];
+
   return (
-    <div>
-      <div className="page-header">
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      <div className="ar-header">
         <div>
-          <h1 className="page-title">Areas</h1>
-          <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-            Each area is a separate client. Active areas show up on the app's registration screen.
-          </p>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Areas</h1>
+          <p className="ar-subtitle">Each area is a separate client. Live areas show up on the app's registration screen.</p>
         </div>
-        <button className="btn btn-primary" onClick={openCreate} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <button className="ar-add-btn" onClick={openCreate}>
           <Plus size={18} /> Add Area
         </button>
       </div>
 
-      {loading ? (
-        <p style={{ color: 'var(--text-muted)' }}>Loading areas…</p>
-      ) : areas.length === 0 ? (
-        <p style={{ color: 'var(--text-muted)' }}>No areas yet. Click "Add Area" to create the first one.</p>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 20 }}>
-          {areas.map((area) => (
-            <div key={area._id} style={{ background: 'white', border: `1px solid ${selected === area._id ? 'var(--primary)' : 'var(--border-color)'}`, borderRadius: 16, padding: 20, display: 'flex', flexDirection: 'column', gap: 14, opacity: area.is_active ? 1 : 0.65 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <MapPin size={18} color="var(--primary)" />
-                    <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, overflowWrap: 'anywhere' }}>{area.name}</h3>
-                  </div>
-                  {area.city && <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 2, marginLeft: 26 }}>{area.city}</div>}
-                </div>
-                <button className="btn-icon" title="Edit area" onClick={() => openEdit(area)}><Pencil size={16} /></button>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-                <span className={`badge ${area.is_active ? 'resolved' : 'pending'}`}>{area.is_active ? 'Visible on registration' : 'Hidden'}</span>
-                <span className="badge progress"><Users size={12} style={{ verticalAlign: -2 }} /> {area.stats?.Resident || 0} residents</span>
-                <span className="badge progress">{area.stats?.Staff || 0} staff</span>
-                {area.type === 'village' && <span className="badge progress">Villages</span>}
-              </div>
-
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>{area.type === 'village' ? `Villages (${area.phases.length})` : 'Phases / Blocks'}</div>
-                {area.phases.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>None set</div>
-                ) : area.phases.map((p) => (
-                  <div key={p.name} style={{ fontSize: 14, marginBottom: 4 }}>
-                    <strong>{p.name}</strong>
-                    {p.blocks.length > 0 && <span style={{ color: 'var(--text-muted)' }}> · {p.blocks.join(', ')}</span>}
-                  </div>
-                ))}
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Admins</span>
-                  <button className="btn-icon" title="Add admin" onClick={() => openAdminModal(area)}><UserPlus size={16} /></button>
-                </div>
-                {area.admins.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--danger)' }}>No admin yet</div>
-                ) : area.admins.map((a) => (
-                  <div key={a._id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: '1px solid var(--border-color)' }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{a.name}</div>
-                      <div style={{ fontSize: 13, color: a.phone_number ? 'var(--text-muted)' : 'var(--danger)', overflowWrap: 'anywhere' }}>{a.phone_number ? `+91 ${local10(a.phone_number)}` : 'No mobile number: cannot sign in'}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                      <button className="btn-icon" title="Edit admin" onClick={() => openAdminModal(area, a)}><Pencil size={15} /></button>
-                      <button className="btn-icon" title="Remove admin" onClick={() => removeAdmin(area, a)} style={{ color: 'var(--danger)' }}><Trash2 size={15} /></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ display: 'flex', gap: 10, marginTop: 'auto' }}>
-                <button className="btn btn-primary" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => openArea(area)}>
-                  Open dashboard <ArrowRight size={16} />
-                </button>
-                <button className="btn btn-secondary" onClick={() => toggleActive(area)}>
-                  {area.is_active ? 'Hide' : 'Show'}
-                </button>
-                <button className="btn-icon" title="Delete area" onClick={() => deleteArea(area)} style={{ color: 'var(--danger)' }}>
-                  <Trash2 size={16} />
-                </button>
-              </div>
+      <div className="ar-summary">
+        {summary.map((s) => (
+          <div key={s.label} className="ar-stat ar-glass">
+            <div className="ar-stat-icon" style={{ background: s.tint, color: s.color }}>{s.icon}</div>
+            <div>
+              <div className="ar-stat-value">{loading ? '–' : s.value.toLocaleString('en-IN')}</div>
+              <div className="ar-stat-label">{s.label}</div>
             </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="ar-toolbar">
+        <label className="ar-search ar-glass">
+          <Search size={18} />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by area, city, phase or admin" />
+          {query && <button className="ar-icon-btn" style={{ width: 26, height: 26, border: 'none' }} onClick={() => setQuery('')} title="Clear search"><X size={14} /></button>}
+        </label>
+        <div className="ar-filters ar-glass">
+          {([['all', 'All'], ['live', 'Live'], ['hidden', 'Hidden']] as const).map(([k, label]) => (
+            <button key={k} className={`ar-filter ${filter === k ? 'active' : ''}`} onClick={() => setFilter(k)}>{label}</button>
           ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="ar-grid">
+          {[0, 1, 2].map((i) => <div key={i} className="ar-skeleton ar-glass" />)}
+        </div>
+      ) : areas.length === 0 ? (
+        <div className="ar-empty ar-glass">
+          <MapPin size={32} color="var(--primary)" />
+          <h3>No areas yet</h3>
+          <p>Click "Add Area" to create the first one.</p>
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="ar-empty ar-glass">
+          <Search size={28} color="var(--text-muted)" />
+          <h3>No matching areas</h3>
+          <p>Try a different search or filter.</p>
+        </div>
+      ) : (
+        <div className="ar-grid">
+          {shown.map((area) => {
+            const isCurrent = selected === area._id;
+            const isVillage = area.type === 'village';
+            const [c1, c2] = avatarColors(area.name);
+            const PREVIEW = 3;
+            const showAll = expanded[area._id] || area.phases.length <= PREVIEW;
+            const phases = showAll ? area.phases : area.phases.slice(0, PREVIEW);
+            return (
+              <div key={area._id} className={`ar-card ar-glass ${isCurrent ? 'is-current' : ''} ${area.is_active ? '' : 'is-hidden'}`}>
+                <div className="ar-card-top">
+                  <div className="ar-avatar" style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}>{initials(area.name)}</div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="ar-name">{area.name}</div>
+                    <div className="ar-meta">
+                      {area.city && <><MapPin size={13} />{area.city}</>}
+                    </div>
+                    <div className="ar-meta" style={{ marginTop: 8 }}>
+                      <span className={`ar-pill ${area.is_active ? 'live' : 'off'}`}><span className="ar-dot" />{area.is_active ? 'Live' : 'Hidden'}</span>
+                      <span className="ar-pill type">{isVillage ? 'Villages' : 'Sectors'}</span>
+                      {isCurrent && <span className="ar-pill current">Currently viewing</span>}
+                    </div>
+                  </div>
+                  <button className="ar-icon-btn" title="Edit area" onClick={() => openEdit(area)}><Pencil size={15} /></button>
+                </div>
+
+                <div className="ar-metrics">
+                  <div className="ar-metric">
+                    <div className="ar-metric-value">{(area.stats?.Resident || 0).toLocaleString('en-IN')}</div>
+                    <div className="ar-metric-label">Residents</div>
+                  </div>
+                  <div className="ar-metric">
+                    <div className="ar-metric-value">{(area.stats?.Staff || 0).toLocaleString('en-IN')}</div>
+                    <div className="ar-metric-label">Staff</div>
+                  </div>
+                  <div className="ar-metric">
+                    <div className="ar-metric-value">{area.phases.length}</div>
+                    <div className="ar-metric-label">{isVillage ? 'Villages' : 'Phases'}</div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="ar-section-label">{isVillage ? 'Villages' : 'Phases / Blocks'}</div>
+                  {area.phases.length === 0 ? (
+                    <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>None set</div>
+                  ) : isVillage ? (
+                    <div className="ar-phase">{phases.map((p) => <span key={p.name} className="ar-chip">{p.name}</span>)}</div>
+                  ) : phases.map((p) => (
+                    <div key={p.name} className="ar-phase">
+                      <span className="ar-phase-name">{p.name}</span>
+                      {p.blocks.map((b) => <span key={b} className="ar-chip">{b}</span>)}
+                    </div>
+                  ))}
+                  {area.phases.length > PREVIEW && (
+                    <button className="ar-more" onClick={() => setExpanded((e) => ({ ...e, [area._id]: !e[area._id] }))}>
+                      {showAll ? 'Show less' : `+${area.phases.length - PREVIEW} more`}
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <div className="ar-section-label">
+                    <span>Admins</span>
+                    <button className="ar-icon-btn" style={{ width: 28, height: 28, borderRadius: 8 }} title="Add admin" onClick={() => openAdminModal(area)}><UserPlus size={14} /></button>
+                  </div>
+                  {area.admins.length === 0 ? (
+                    <div className="ar-no-admin">No admin yet. Add one so this area can be managed.</div>
+                  ) : area.admins.map((a) => (
+                    <div key={a._id} className="ar-admin">
+                      <div className="ar-admin-avatar">{initials(a.name || 'A')}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="ar-admin-name">{a.name}</div>
+                        <div className="ar-admin-phone" style={a.phone_number ? undefined : { color: 'var(--danger)' }}>
+                          {a.phone_number ? `+91 ${local10(a.phone_number)}` : 'No mobile number: cannot sign in'}
+                        </div>
+                      </div>
+                      <div className="ar-admin-actions">
+                        <button className="ar-icon-btn" title="Edit admin" onClick={() => openAdminModal(area, a)}><Pencil size={13} /></button>
+                        <button className="ar-icon-btn danger" title="Remove admin" onClick={() => removeAdmin(area, a)}><Trash2 size={13} /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="ar-footer">
+                  <button className="ar-open" onClick={() => openArea(area)}>
+                    Open dashboard <ArrowRight size={16} />
+                  </button>
+                  <button className="ar-ghost" onClick={() => toggleActive(area)} title={area.is_active ? 'Hide from registration' : 'Show on registration'}>
+                    {area.is_active ? 'Hide' : 'Show'}
+                  </button>
+                  <button className="ar-icon-btn danger" title="Delete area" onClick={() => deleteArea(area)}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
       {areaModal && (
-        <div className="modal-backdrop" onClick={() => !saving && setAreaModal(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop ar-modal-backdrop" onClick={() => !saving && setAreaModal(null)}>
+          <div className="modal-content ar-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>{areaModal.mode === 'edit' ? 'Edit Area' : 'Add Area'}</h2>
               <button className="btn-icon" onClick={() => setAreaModal(null)}><X size={20} /></button>
@@ -446,8 +543,8 @@ export default function Areas() {
       )}
 
       {adminModal && (
-        <div className="modal-backdrop" onClick={() => !saving && setAdminModal(null)}>
-          <div className="modal-content" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop ar-modal-backdrop" onClick={() => !saving && setAdminModal(null)}>
+          <div className="modal-content ar-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>{adminModal.admin ? 'Edit admin' : `Add admin to ${adminModal.area.name}`}</h2>
               <button className="btn-icon" onClick={() => setAdminModal(null)}><X size={20} /></button>

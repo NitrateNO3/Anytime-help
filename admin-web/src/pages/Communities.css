@@ -359,6 +359,16 @@
   padding: 24px;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
+}
+
+/* Some modals wrap body + footer in a <form>: let the form pass the box's
+   height down, so the body scrolls and the footer stays visible */
+.comm-modal-box > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .comm-modal-body .form-input,

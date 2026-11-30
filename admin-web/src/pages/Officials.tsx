@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { Plus, Edit, Trash2, X, BadgeCheck, ImagePlus, Newspaper } from 'lucide-react';
+import { Plus, Edit, Trash2, X, BadgeCheck, ImagePlus, Newspaper, Search, Users, Eye, Globe, Phone, ThumbsUp, Heart, Landmark } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { socketAuth, isPlatformSuperAdmin, getSelectedArea, setSelectedArea } from '../lib/area';
 import '../index.css';
 import { confirmDialog } from '../components/ConfirmDialog';
+import '../styles/glass.css';
+import { initials, avatarColors } from '../lib/avatar';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -18,6 +20,7 @@ interface Official {
   bio?: string;
   phone: string;
   verified: boolean;
+  photo?: string;
   is_active: boolean;
   order: number;
   followers_count: number;
@@ -93,8 +96,8 @@ function PostsModal({ official, onClose }: { official: Official; onClose: () => 
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-content" style={{ maxWidth: 620 }}>
+    <div className="modal-overlay ar-modal-backdrop">
+      <div className="modal-content ar-modal" style={{ maxWidth: 620 }}>
         <div className="modal-header">
           <h2 className="modal-title">Updates · {official.name}</h2>
           <button className="btn-icon" onClick={onClose}><X size={20} /></button>
@@ -118,13 +121,14 @@ function PostsModal({ official, onClose }: { official: Official; onClose: () => 
           {loading ? <p>Loading...</p> : posts.length === 0 ? (
             <p style={{ color: '#6B7280', textAlign: 'center' }}>No updates posted yet.</p>
           ) : posts.map(p => (
-            <div key={p._id} style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: 12, marginBottom: 12 }}>
-              {p.image_url && <img src={p.image_url} alt="" style={{ width: '100%', maxHeight: 240, objectFit: 'cover', borderRadius: 8, marginBottom: 8 }} />}
+            <div key={p._id} className="ar-post">
+              {p.image_url && <img src={p.image_url} alt="" />}
               {p.text && <p style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap' }}>{p.text}</p>}
-              <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: '#6B7280', gap: 12 }}>
+              <div className="ar-post-meta">
                 <span>{new Date(p.createdAt).toLocaleString('en-IN')}</span>
-                <span>👍 {p.counts.like} · ❤️ {p.counts.love}</span>
-                <button className="btn-icon btn-icon-danger" style={{ marginLeft: 'auto' }} onClick={() => remove(p._id)} title="Delete"><Trash2 size={15} /></button>
+                <span title="Likes"><ThumbsUp size={13} /> {p.counts.like}</span>
+                <span title="Loves"><Heart size={13} /> {p.counts.love}</span>
+                <button className="ar-icon-btn danger" style={{ marginLeft: 'auto', width: 30, height: 30 }} onClick={() => remove(p._id)} title="Delete"><Trash2 size={14} /></button>
               </div>
             </div>
           ))}
@@ -143,6 +147,8 @@ export default function Officials() {
   const [form, setForm] = useState({ ...EMPTY });
   const [postsFor, setPostsFor] = useState<Official | null>(null);
   const [allAreas, setAllAreas] = useState<{ _id: string; name: string; city?: string }[]>([]);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
 
   // Officials are managed only by the platform Super Admin
   const canManage = isPlatformSuperAdmin();
@@ -222,6 +228,19 @@ export default function Officials() {
 
   const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }));
 
+  // Show / hide an official in the app straight from its card
+  const toggleVisible = async (o: Official) => {
+    const next = !o.is_active;
+    if (!next && !(await confirmDialog({ title: `Hide "${o.name}"?`, message: 'Residents will no longer see this official in the app. Followers are kept.', confirmText: 'Hide' }))) return;
+    try {
+      await axios.put(`${API_URL}/officials/${o._id}`, { is_active: next }, config());
+      toast.success(next ? 'Official is visible in the app' : 'Official hidden from the app');
+      fetchList(false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.msg || 'Failed to update');
+    }
+  };
+
   if (!canManage) {
     return (
       <div className="page-container fade-in">
@@ -249,75 +268,161 @@ export default function Officials() {
     );
   }
 
-  return (
-    <div className="page-container fade-in">
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Officials</h1>
-          <p className="page-subtitle">Officials are listed in every area; their status shows only in their own areas ({list.length})</p>
-        </div>
-        {canManage && (
-          <button className="btn btn-primary" onClick={openAdd}><Plus size={18} /> Add Official</button>
-        )}
-      </header>
+  const totals = list.reduce((t, o) => ({
+    visible: t.visible + (o.is_active ? 1 : 0),
+    followers: t.followers + (o.followers_count || 0),
+    verified: t.verified + (o.verified ? 1 : 0),
+  }), { visible: 0, followers: 0, verified: 0 });
+  const q = query.trim().toLowerCase();
+  const shown = list.filter(o => {
+    if (filter === 'visible' && !o.is_active) return false;
+    if (filter === 'hidden' && o.is_active) return false;
+    if (!q) return true;
+    return [o.name, o.designation, o.ward, o.phone, ...(o.areas || []).map(a => a.name)].some(v => (v || '').toLowerCase().includes(q));
+  });
+  const summary = [
+    { label: 'Total officials', value: list.length, icon: <Landmark size={20} />, tint: 'rgba(37, 99, 235, 0.12)', color: '#1D4ED8' },
+    { label: 'Visible in app', value: totals.visible, icon: <Eye size={20} />, tint: 'rgba(16, 185, 129, 0.14)', color: '#047857' },
+    { label: 'Total followers', value: totals.followers, icon: <Users size={20} />, tint: 'rgba(124, 58, 237, 0.12)', color: '#6D28D9' },
+    { label: 'Verified', value: totals.verified, icon: <BadgeCheck size={20} />, tint: 'rgba(245, 158, 11, 0.15)', color: '#B45309' },
+  ];
+  const AREA_PREVIEW = 4;
 
-      <div className="table-container">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Designation</th>
-              <th>Ward</th>
-              <th>Status Areas</th>
-              <th>Followers</th>
-              <th>Status</th>
-              {canManage && <th>Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={7}><div className="skeleton skeleton-row" style={{ width: '60%' }} /></td></tr>
-            ) : list.length === 0 ? (
-              <tr><td colSpan={7} style={{ textAlign: 'center', padding: 30 }}>No officials yet. Add your ward Parshad!</td></tr>
-            ) : list.map(o => (
-              <tr key={o._id}>
-                <td>
-                  <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {o.name} {o.verified && <BadgeCheck size={16} color="#2563EB" />}
-                  </div>
-                  {o.phone && <div style={{ color: '#6B7280', fontSize: 13 }}>{o.phone}</div>}
-                </td>
-                <td>{o.designation || '-'}</td>
-                <td>{o.ward || '-'}</td>
-                <td style={{ maxWidth: 220, fontSize: 13 }}>
-                  {o.all_areas !== false
-                    ? <span style={{ fontWeight: 600, color: '#2563EB' }}>All areas</span>
-                    : (o.areas || []).map(a => a.name || '?').join(', ') || '-'}
-                </td>
-                <td>{o.followers_count}</td>
-                <td>
-                  <span style={{ fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 12, background: o.is_active ? '#ECFDF5' : '#F3F4F6', color: o.is_active ? '#059669' : '#6B7280' }}>
-                    {o.is_active ? 'Visible' : 'Hidden'}
-                  </span>
-                </td>
-                {canManage && (
-                  <td>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button className="btn-icon" onClick={() => setPostsFor(o)} title="Updates"><Newspaper size={16} /></button>
-                      <button className="btn-icon" onClick={() => openEdit(o)} title="Edit"><Edit size={16} /></button>
-                      <button className="btn-icon btn-icon-danger" onClick={() => setDeleteId(o._id)} title="Delete"><Trash2 size={16} /></button>
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+  return (
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      <div className="ar-header">
+        <div>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Officials</h1>
+          <p className="ar-subtitle">Officials are listed in every area. Their status shows only to followers in their own areas.</p>
+        </div>
+        <button className="ar-add-btn" onClick={openAdd}><Plus size={18} /> Add Official</button>
       </div>
 
+      <div className="ar-summary">
+        {summary.map(s => (
+          <div key={s.label} className="ar-stat ar-glass">
+            <div className="ar-stat-icon" style={{ background: s.tint, color: s.color }}>{s.icon}</div>
+            <div>
+              <div className="ar-stat-value">{loading ? '–' : s.value.toLocaleString('en-IN')}</div>
+              <div className="ar-stat-label">{s.label}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="ar-toolbar">
+        <label className="ar-search ar-glass">
+          <Search size={18} />
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by name, designation, ward, mobile or area" />
+          {query && <button className="ar-icon-btn" style={{ width: 26, height: 26, border: 'none' }} onClick={() => setQuery('')} title="Clear search"><X size={14} /></button>}
+        </label>
+        <div className="ar-filters ar-glass">
+          {([['all', 'All'], ['visible', 'Visible'], ['hidden', 'Hidden']] as const).map(([k, label]) => (
+            <button key={k} className={`ar-filter ${filter === k ? 'active' : ''}`} onClick={() => setFilter(k)}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="ar-grid">{[0, 1, 2].map(i => <div key={i} className="ar-skeleton ar-glass" style={{ height: 300 }} />)}</div>
+      ) : list.length === 0 ? (
+        <div className="ar-empty ar-glass">
+          <Landmark size={32} color="var(--primary)" />
+          <h3>No officials yet</h3>
+          <p>Add your ward Parshad with "Add Official".</p>
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="ar-empty ar-glass">
+          <Search size={28} color="var(--text-muted)" />
+          <h3>No matching officials</h3>
+          <p>Try a different search or filter.</p>
+        </div>
+      ) : (
+        <div className="ar-grid">
+          {shown.map(o => {
+            const [c1, c2] = avatarColors(o.name);
+            const allAreasOn = o.all_areas !== false;
+            const areaNames = (o.areas || []).map(a => a.name || '?');
+            const subtitle = [o.designation, o.ward ? `Ward ${o.ward}` : ''].filter(Boolean).join(' · ');
+            return (
+              <div key={o._id} className={`ar-card ar-glass ${o.is_active ? '' : 'is-hidden'}`}>
+                <div className="ar-card-top">
+                  <div className="ar-avatar round" style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}>
+                    {o.photo ? <img src={o.photo} alt="" /> : initials(o.name)}
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="ar-name">
+                      {o.name} {o.verified && <BadgeCheck size={17} className="ar-verified" />}
+                    </div>
+                    {subtitle && <div className="ar-meta">{subtitle}</div>}
+                    <div className="ar-meta" style={{ marginTop: 8 }}>
+                      <span className={`ar-pill ${o.is_active ? 'live' : 'off'}`}><span className="ar-dot" />{o.is_active ? 'Visible' : 'Hidden'}</span>
+                      {o.verified && <span className="ar-pill current">Verified</span>}
+                    </div>
+                  </div>
+                  <button className="ar-icon-btn" title="Edit official" onClick={() => openEdit(o)}><Edit size={15} /></button>
+                </div>
+
+                {o.bio && <div className="ar-bio">{o.bio}</div>}
+
+                <div className="ar-metrics">
+                  <div className="ar-metric">
+                    <div className="ar-metric-value">{(o.followers_count || 0).toLocaleString('en-IN')}</div>
+                    <div className="ar-metric-label">Followers</div>
+                  </div>
+                  <div className="ar-metric">
+                    <div className="ar-metric-value">{allAreasOn ? 'All' : areaNames.length}</div>
+                    <div className="ar-metric-label">Status areas</div>
+                  </div>
+                  <div className="ar-metric">
+                    <div className="ar-metric-value">{o.order}</div>
+                    <div className="ar-metric-label">Order</div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="ar-section-label">Status shown in</div>
+                  {allAreasOn ? (
+                    <span className="ar-pill current"><Globe size={12} /> All areas, current and future</span>
+                  ) : areaNames.length === 0 ? (
+                    <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No areas</div>
+                  ) : (
+                    <div className="ar-phase">
+                      {areaNames.slice(0, AREA_PREVIEW).map((n, i) => <span key={i} className="ar-chip">{n}</span>)}
+                      {areaNames.length > AREA_PREVIEW && <span className="ar-chip" title={areaNames.slice(AREA_PREVIEW).join(', ')}>+{areaNames.length - AREA_PREVIEW} more</span>}
+                    </div>
+                  )}
+                </div>
+
+                <div className="ar-private" title="Kept private: not shown to residents">
+                  <Phone size={14} />
+                  <span>App login</span>
+                  <strong style={{ marginLeft: 'auto' }}>{o.phone || 'Not set'}</strong>
+                </div>
+
+                <div className="ar-footer">
+                  <button className="ar-open" onClick={() => setPostsFor(o)}>
+                    <Newspaper size={16} /> Updates
+                  </button>
+                  <button className="ar-ghost" onClick={() => toggleVisible(o)} title={o.is_active ? 'Hide from the app' : 'Show in the app'}>
+                    {o.is_active ? 'Hide' : 'Show'}
+                  </button>
+                  <button className="ar-icon-btn danger" title="Delete official" onClick={() => setDeleteId(o._id)}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {isModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
+        <div className="modal-overlay ar-modal-backdrop">
+          <div className="modal-content ar-modal">
             <div className="modal-header">
               <h2 className="modal-title">{editingId ? 'Edit Official' : 'Add Official'}</h2>
               <button className="btn-icon" onClick={() => setIsModalOpen(false)}><X size={20} /></button>
@@ -417,8 +522,8 @@ export default function Officials() {
       {postsFor && <PostsModal official={postsFor} onClose={() => setPostsFor(null)} />}
 
       {deleteId && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: 400 }}>
+        <div className="modal-overlay ar-modal-backdrop">
+          <div className="modal-content ar-modal" style={{ maxWidth: 400 }}>
             <div className="modal-header"><h2 className="modal-title">Delete Official</h2></div>
             <div className="modal-body">
               <p style={{ fontWeight: 600, marginBottom: 12 }}>Are you sure you want to delete this official?</p>
