@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 require('../models/Area');
 const Business = require('../models/Business');
 const auth = require('../middleware/auth');
@@ -45,13 +46,15 @@ router.get('/', async (req, res) => {
         // App user fetching active businesses
         query.isActive = true;
 
-        if (areaId) {
+        const isValidAreaId = areaId && areaId !== 'undefined' && areaId !== 'null' && mongoose.Types.ObjectId.isValid(areaId);
+
+        if (isValidAreaId) {
           query.$or = [
             { isUniversal: true },
             { area: areaId }
           ];
         } else {
-          // If no area specified, return universal only
+          // If no area specified or invalid, return universal only
           query.isUniversal = true;
         }
 
@@ -74,12 +77,12 @@ router.get('/', async (req, res) => {
 });
 
 // @route   POST api/businesses
-// @desc    Create a new business (Super Admin only)
-// @access  Private (Super Admin)
+// @desc    Create a new business (Main Super Admin only)
+// @access  Private (Main Super Admin)
 router.post('/', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ message: 'Access denied: Only Super Admin can manage local businesses' });
+    if (!req.isSuperAdmin) {
+      return res.status(403).json({ message: 'Access denied: Only the Main Super Admin can manage local businesses' });
     }
 
     const { name, category, meta, offer, km, rating, phone, whatsapp, area, isUniversal, sortOrder, images, image } = req.body;
@@ -88,7 +91,8 @@ router.post('/', auth, async (req, res) => {
       return res.status(400).json({ message: 'Business name is required' });
     }
 
-    const universal = isUniversal === true || isUniversal === 'true' || !area;
+    const isValidArea = area && area !== 'undefined' && area !== 'null' && mongoose.Types.ObjectId.isValid(area);
+    const universal = isUniversal === true || isUniversal === 'true' || !isValidArea;
     const rawImages = Array.isArray(images) ? images : (image ? [image] : []);
     const uploadedImages = await processImages(rawImages);
 
@@ -120,12 +124,16 @@ router.post('/', auth, async (req, res) => {
 });
 
 // @route   PUT api/businesses/:id
-// @desc    Update a business (Super Admin only)
-// @access  Private (Super Admin)
+// @desc    Update a business (Main Super Admin only)
+// @access  Private (Main Super Admin)
 router.put('/:id', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ message: 'Access denied: Only Super Admin can manage local businesses' });
+    if (!req.isSuperAdmin) {
+      return res.status(403).json({ message: 'Access denied: Only the Main Super Admin can manage local businesses' });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Business not found' });
     }
 
     const { name, category, meta, offer, km, rating, phone, whatsapp, area, isUniversal, isActive, sortOrder, images, image } = req.body;
@@ -159,7 +167,8 @@ router.put('/:id', auth, async (req, res) => {
     }
 
     if (isUniversal !== undefined || area !== undefined) {
-      const universal = isUniversal === true || isUniversal === 'true' || !area;
+      const isValidArea = area && area !== 'undefined' && area !== 'null' && mongoose.Types.ObjectId.isValid(area);
+      const universal = isUniversal === true || isUniversal === 'true' || !isValidArea;
       business.isUniversal = universal;
       business.area = universal ? null : area;
     }
@@ -175,12 +184,16 @@ router.put('/:id', auth, async (req, res) => {
 });
 
 // @route   DELETE api/businesses/:id
-// @desc    Delete a business (Super Admin only)
-// @access  Private (Super Admin)
+// @desc    Delete a business (Main Super Admin only)
+// @access  Private (Main Super Admin)
 router.delete('/:id', auth, async (req, res) => {
   try {
-    if (req.user.role !== 'Admin') {
-      return res.status(403).json({ message: 'Access denied: Only Super Admin can manage local businesses' });
+    if (!req.isSuperAdmin) {
+      return res.status(403).json({ message: 'Access denied: Only the Main Super Admin can manage local businesses' });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Business not found' });
     }
 
     const business = await Business.findById(req.params.id);

@@ -7,7 +7,7 @@ import logoImg from '../assets/logo.png';
 import AdminProfileCard from '../components/AdminProfileCard';
 
 // Platform-wide pages: only in the Super Admin view, never inside an area
-const SUPER_ADMIN_ONLY = ['/officials', '/maintenance', '/partner-promos', '/home-perks', '/sponsored-ads'];
+const SUPER_ADMIN_ONLY = ['/officials', '/maintenance', '/partner-promos', '/home-perks', '/sponsored-ads', '/businesses'];
 
 export default function AdminLayout() {
   const navigate = useNavigate();
@@ -138,8 +138,8 @@ export default function AdminLayout() {
             </Link>
           )}
 
-          {/* Local businesses: Super Admin can manage universally or area-specifically */}
-          {isSuperAdmin && (
+          {/* Local businesses are managed by Main Super Admin only */}
+          {isPlatformAdmin && !selectedArea && (
             <Link to="/businesses" className={`nav-link ${location.pathname === '/businesses' ? 'active' : ''}`}>
               <Store size={20} />
               Local Businesses
