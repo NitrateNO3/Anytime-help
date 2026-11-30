@@ -169,29 +169,33 @@ export default function AdminLayout() {
           )}
           
           {hasAccess('Staff Team') && (
-            <>
-              <Link to="/staff" className={`nav-link ${location.pathname === '/staff' ? 'active' : ''}`}>
-                <Users size={20} />
-                Staff Team
-              </Link>
-              <Link to="/categories" className={`nav-link ${location.pathname === '/categories' ? 'active' : ''}`}>
-                <ListPlus size={20} />
-                Categories
-              </Link>
-            </>
+            <Link to="/staff" className={`nav-link ${location.pathname === '/staff' ? 'active' : ''}`}>
+              <Users size={20} />
+              Staff Team
+            </Link>
+          )}
+
+          {/* 'Staff Team' used to include Categories: older Sub-Admins keep it */}
+          {(hasAccess('Categories') || hasAccess('Staff Team')) && (
+            <Link to="/categories" className={`nav-link ${location.pathname === '/categories' ? 'active' : ''}`}>
+              <ListPlus size={20} />
+              Categories
+            </Link>
           )}
 
           {hasAccess('Committee Members') && (
-            <>
-              <Link to="/members" className={`nav-link ${location.pathname === '/members' ? 'active' : ''}`}>
-                <Users size={20} />
-                Members
-              </Link>
-              <Link to="/chat-groups" className={`nav-link ${location.pathname === '/chat-groups' ? 'active' : ''}`}>
-                <MessageSquare size={20} />
-                Chat Groups
-              </Link>
-            </>
+            <Link to="/members" className={`nav-link ${location.pathname === '/members' ? 'active' : ''}`}>
+              <Users size={20} />
+              Members
+            </Link>
+          )}
+
+          {/* 'Committee Members' used to include Chat Groups: older Sub-Admins keep it */}
+          {(hasAccess('Chat Groups') || hasAccess('Committee Members')) && (
+            <Link to="/chat-groups" className={`nav-link ${location.pathname === '/chat-groups' ? 'active' : ''}`}>
+              <MessageSquare size={20} />
+              Chat Groups
+            </Link>
           )}
 
           {(isSuperAdmin || hasAccess('Community') || hasAccess('Communities')) && (
@@ -222,8 +226,8 @@ export default function AdminLayout() {
             </Link>
           )}
           
-          {/* Area official page story (area Admin / Super Admin inside an area) */}
-          {isSuperAdmin && (
+          {/* Area official page story (area Admin / Super Admin inside an area / Sub-Admin with 'Area Story') */}
+          {hasAccess('Area Story') && (
             <Link to="/area-story" className={`nav-link ${location.pathname === '/area-story' ? 'active' : ''}`}>
               <Pin size={20} />
               Area Story

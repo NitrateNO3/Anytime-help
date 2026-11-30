@@ -52,7 +52,13 @@ export default function SubAdmins() {
   // Edit State
   const [editingUser, setEditingUser] = useState<any>(null);
   
-  const availablePermissions = ['Overview', 'Residents', 'Staff Team', 'Committee Members', 'Community', 'Announcements', 'Banners', 'Staff Banner', 'Directory'];
+  // Every area section of the admin panel a Sub-Admin can be given
+  // (Officials, Partner Promo, Businesses etc. are platform-wide: Super Admin only)
+  const availablePermissions = ['Overview', 'Residents', 'Staff Team', 'Categories', 'Committee Members', 'Chat Groups', 'Community', 'Announcements', 'Banners', 'Staff Banner', 'Area Story', 'Directory'];
+  const allSelected = (list: string[]) => availablePermissions.every(p => list.includes(p));
+  const toggleAll = (list: string[]) => allSelected(list)
+    ? list.filter(p => !availablePermissions.includes(p))
+    : Array.from(new Set([...list, ...availablePermissions]));
 
   useEffect(() => {
     if (activeTab === 'list') {
@@ -429,7 +435,12 @@ export default function SubAdmins() {
               </div>
 
               <div className="input-group" style={{ marginBottom: 24 }}>
-                <label>Access Permissions</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label>Access Permissions</label>
+                  <button type="button" onClick={() => setPermissions(toggleAll(permissions))} style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                    {allSelected(permissions) ? 'Clear all' : 'Select all'}
+                  </button>
+                </div>
                 <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>Select the sections this Sub-Admin should have access to.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   {availablePermissions.map(p => (
@@ -492,7 +503,12 @@ export default function SubAdmins() {
               </div>
               
               <div className="form-group">
-                <label className="form-label">Permissions</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label">Permissions</label>
+                  <button type="button" onClick={() => setEditingUser({...editingUser, permissions: toggleAll(editingUser.permissions)})} style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                    {allSelected(editingUser.permissions) ? 'Clear all' : 'Select all'}
+                  </button>
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
                   {availablePermissions.map(perm => {
                     const isChecked = editingUser.permissions.includes(perm);

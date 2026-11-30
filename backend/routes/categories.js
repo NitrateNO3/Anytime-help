@@ -9,7 +9,7 @@ const { currentArea } = require('../utils/areaContext');
 // area it picked), or a SubAdmin with the 'Staff Team' section, like the admin panel
 const canManageCategories = (req, res, next) => {
   const u = req.user;
-  if (u && (u.role === 'Admin' || (u.role === 'SubAdmin' && (u.permissions || []).includes('Staff Team')))) return next();
+  if (u && (u.role === 'Admin' || (u.role === 'SubAdmin' && (u.permissions || []).some((p) => ['Staff Team', 'Categories'].includes(p))))) return next();
   return res.status(403).json({ msg: 'Only the area admin can change categories' });
 };
 const auth = require('../middleware/auth');

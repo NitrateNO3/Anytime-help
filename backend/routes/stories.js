@@ -107,7 +107,11 @@ const getOwnOfficials = async (req) => {
 // ---- Area official page (one per area) ----
 // Only an Admin of the area may post / pin; a Super Admin acts inside the area it picked
 // (middleware/auth presents a Super Admin as role 'Admin').
-const canManageAreaPage = (req) => req.user && req.user.role === 'Admin' && !!req.areaId;
+// A SubAdmin given the 'Area Story' permission may manage it too.
+const canManageAreaPage = (req) => !!req.user && !!req.areaId && (
+  req.user.role === 'Admin'
+  || (req.user.role === 'SubAdmin' && (req.user.permissions || []).includes('Area Story'))
+);
 
 // "Until I unpin" is stored as a date far in the future so expiresAt (and the TTL
 // index that deletes old stories) keeps working unchanged
