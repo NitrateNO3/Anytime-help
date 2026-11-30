@@ -20,6 +20,7 @@ import {
 } from '../../components/home/ResidentHomeExtras';
 import HomeHeader, { CompactHomeHeader } from '../../components/home/HomeHeader';
 import useImageRatio from '../../utils/useImageRatio';
+import { loadHomeSnapshot, saveHomeSnapshot } from '../../utils/homeCache';
 
 // Scroll offset after which the compact white header replaces the blue one
 const COMPACT_AT = 260;
@@ -69,10 +70,38 @@ export default function ResidentHome() {
   const [stats, setStats] = useState({ pending: 0, inProgress: 0, resolved: 0 });
   const [latestAnnouncement, setLatestAnnouncement] = useState<any>(null);
 
+  // Until the first data arrives (from the phone cache or the server) the
+  // numbers show a dash and the notice area a placeholder, instead of "0" and
+  // "No updates" that then jump to the real data.
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [noticeLoaded, setNoticeLoaded] = useState(false);
+  // Which parts the server has answered; cached data never overwrites those
+  const fetchedRef = useRef({ stats: false, banners: false, bottomBanners: false, announcement: false });
+
+  useEffect(() => {
+    loadHomeSnapshot('resident').then((snap) => {
+      if (!snap) return;
+      const f = fetchedRef.current;
+      if (snap.stats && !f.stats) { setStats(snap.stats); setStatsLoaded(true); }
+      if (Array.isArray(snap.banners) && !f.banners) setBanners(snap.banners);
+      if (Array.isArray(snap.bottomBanners) && !f.bottomBanners) setBottomBanners(snap.bottomBanners);
+      if (!f.announcement && 'latestAnnouncement' in snap) setLatestAnnouncement(snap.latestAnnouncement ?? null);
+      if (Array.isArray(snap.bottomBanners) && 'latestAnnouncement' in snap) setNoticeLoaded(true);
+    });
+  }, []);
+
+  // Keep the cache in step once the server has answered every part
+  useEffect(() => {
+    const f = fetchedRef.current;
+    if (!(f.stats && f.banners && f.bottomBanners && f.announcement)) return;
+    saveHomeSnapshot('resident', { stats, banners, bottomBanners, latestAnnouncement });
+  }, [stats, banners, bottomBanners, latestAnnouncement]);
+
   const fetchBanners = async () => {
     try {
       const res = await axios.get(`${API_URL}/staff-banners?target=Resident`);
       if (Array.isArray(res.data)) {
+        fetchedRef.current.banners = true;
         setBanners(res.data);
       }
     } catch (e) {
@@ -84,6 +113,7 @@ export default function ResidentHome() {
     try {
       const res = await axios.get(`${API_URL}/bottom-banners?target=Resident`);
       if (Array.isArray(res.data)) {
+        fetchedRef.current.bottomBanners = true;
         setBottomBanners(res.data);
       }
     } catch (e) {
@@ -146,12 +176,14 @@ export default function ResidentHome() {
           headers: { 'x-auth-token': token }
         });
         if (res.data?.stats) {
+          fetchedRef.current.stats = true;
           setStats({
             pending: Number(res.data.stats.pending) || 0,
             inProgress: Number(res.data.stats.inProgress) || 0,
             resolved: Number(res.data.stats.resolved) || 0,
           });
         } else if (Array.isArray(res.data)) {
+          fetchedRef.current.stats = true;
           setStats({
             pending: res.data.filter((c: any) => c.status === 'PENDING').length,
             inProgress: res.data.filter((c: any) => c.status === 'IN_PROGRESS').length,
@@ -173,8 +205,10 @@ export default function ResidentHome() {
         });
         const announcements = res.data || [];
         if (announcements.length > 0) {
+          fetchedRef.current.announcement = true;
           setLatestAnnouncement(announcements[0]);
         } else {
+          fetchedRef.current.announcement = true;
           setLatestAnnouncement(null);
         }
         const lastCountStr = await SecureStore.getItemAsync('last_announcements_count');
@@ -271,13 +305,13 @@ export default function ResidentHome() {
         }
       });
 
-      fetchAnnouncementsData();
+      // The notice area picks "Featured updates" or "Latest notice" only once both have answered
+      Promise.all([fetchAnnouncementsData(), fetchBottomBanners()]).finally(() => setNoticeLoaded(true));
       fetchBanners();
-      fetchBottomBanners();
       fetchPartnerPromos();
       fetchHomePerks();
       fetchSponsoredAds();
-      fetchStats();
+      fetchStats().finally(() => setStatsLoaded(true));
 
       const socket = io(API_URL.replace('/api', ''), { ...socketAuth, transports: ['websocket', 'polling'] });
       socket.on('announcement_changed', () => {
@@ -362,7 +396,8 @@ export default function ResidentHome() {
 
   // Poster banners are sized to their real shape so they are never cut
   const featuredRatio = useImageRatio(bottomBanners[0]?.url);
-  const noticeRatio = useImageRatio(latestAnnouncement?.image || NOTICE_FALLBACK_IMAGE);
+  // Notice posters are often tall: allow down to 0.6 so they are shown whole
+  const noticeRatio = useImageRatio(latestAnnouncement?.image || NOTICE_FALLBACK_IMAGE, 16 / 9, 0.6);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
@@ -525,19 +560,19 @@ export default function ResidentHome() {
           <View style={styles.trackerStatsRow}>
             <View style={styles.statCol}>
               <Text style={[styles.statNumber, { color: '#0F172A' }]}>
-                {(stats.pending + stats.inProgress + stats.resolved).toLocaleString('en-IN')}
+                {statsLoaded ? (stats.pending + stats.inProgress + stats.resolved).toLocaleString('en-IN') : '–'}
               </Text>
               <Text style={styles.statLabel}>Registered</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
-              <Text style={[styles.statNumber, { color: '#15803D' }]}>{stats.resolved.toLocaleString('en-IN')}</Text>
+              <Text style={[styles.statNumber, { color: '#15803D' }]}>{statsLoaded ? stats.resolved.toLocaleString('en-IN') : '–'}</Text>
               <Text style={styles.statLabel}>Resolved</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
               <Text style={[styles.statNumber, { color: '#A16207' }]}>
-                {(stats.pending + stats.inProgress).toLocaleString('en-IN')}
+                {statsLoaded ? (stats.pending + stats.inProgress).toLocaleString('en-IN') : '–'}
               </Text>
               <Text style={styles.statLabel}>Pending</Text>
             </View>
@@ -652,6 +687,8 @@ export default function ResidentHome() {
                 />
               </View>
             )
+          ) : !noticeLoaded ? (
+            <View style={[styles.emptyAnnouncementCard, { minHeight: 180, backgroundColor: '#F1F5F9', borderStyle: 'solid' }]} />
           ) : latestAnnouncement ? (
             <TouchableOpacity 
               style={styles.announcementCard}
@@ -668,14 +705,8 @@ export default function ResidentHome() {
                   style={styles.noticeBannerImage} 
                   resizeMode="contain"
                 />
-                <LinearGradient
-                  colors={['transparent', 'rgba(15, 23, 42, 0.45)']}
-                  style={styles.noticeBannerGradient}
-                />
-                <View style={styles.noticeTagOverlay}>
-                  <Ionicons name="notifications" size={11} color="#FFFFFF" style={{ marginRight: 3 }} />
-                  <Text style={styles.noticeTagOverlayText}>Latest Notice</Text>
-                </View>
+                {/* No dark overlay or tag on the poster: they hid its text. The
+                    section title above already says it is the latest notice. */}
               </View>
             </TouchableOpacity>
           ) : (

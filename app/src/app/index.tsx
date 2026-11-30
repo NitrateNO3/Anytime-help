@@ -34,18 +34,15 @@ export default function Index() {
         }
       }
 
-      setDestination(target);
-
-      // If user is already logged in, show the splash screen for 1.6s before auto-transitioning
+      // Logged in: go straight to Home. This welcome screen (with its Get Started
+      // button) is only for people who still have to sign in; showing it for a
+      // moment to a logged-in user looked like a glitch on every app launch.
       if (target !== '/login') {
-        const timer = setTimeout(() => {
-          if (!navigatedRef.current) {
-            navigatedRef.current = true;
-            router.replace(target as any);
-          }
-        }, 1600);
-        return () => clearTimeout(timer);
+        navigatedRef.current = true;
+        router.replace(target as any);
+        return;
       }
+      setDestination(target);
     } catch (e) {
       setDestination('/login');
     }
@@ -68,13 +65,16 @@ export default function Index() {
 
       <SafeAreaView style={styles.overlaySafeArea}>
         <View style={styles.spacer} />
-        <TouchableOpacity
-          style={styles.getStartedBtn}
-          activeOpacity={0.85}
-          onPress={handleGetStarted}
-        >
-          <Text style={styles.getStartedBtnText}>Get Started</Text>
-        </TouchableOpacity>
+        {/* Shown only once we know the user has to sign in */}
+        {destination && (
+          <TouchableOpacity
+            style={styles.getStartedBtn}
+            activeOpacity={0.85}
+            onPress={handleGetStarted}
+          >
+            <Text style={styles.getStartedBtnText}>Get Started</Text>
+          </TouchableOpacity>
+        )}
       </SafeAreaView>
     </View>
   );

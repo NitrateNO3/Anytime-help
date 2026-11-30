@@ -340,6 +340,9 @@ export default function RootLayout() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <CopilotProvider overlay="svg" animated={true} backdropColor="rgba(0, 0, 0, 0.7)">
           <Stack id={undefined} screenOptions={{ headerShown: false, gestureEnabled: false }}>
+            {/* Home screens fade in from the launch screen instead of sliding */}
+            <Stack.Screen name="member" options={{ animation: 'fade', animationDuration: 200 }} />
+            <Stack.Screen name="resident" options={{ animation: 'fade', animationDuration: 200 }} />
             {/* Home search opens in place (quick fade), not like a new page sliding in */}
             <Stack.Screen name="member-search" options={{ animation: 'fade', animationDuration: 180 }} />
             <Stack.Screen name="resident-search" options={{ animation: 'fade', animationDuration: 180 }} />
