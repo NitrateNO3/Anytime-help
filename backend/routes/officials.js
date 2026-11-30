@@ -152,7 +152,11 @@ const setFollow = (follow) => async (req, res) => {
     const update = follow ? { $addToSet: { followers: req.user._id } } : { $pull: { followers: req.user._id } };
     const updated = await Official.findOneAndUpdate({ _id: req.params.id, is_active: true }, update, { returnDocument: 'after' }).lean();
     if (!updated) return res.status(404).json({ msg: 'Official not found' });
-    res.json(toPublic(updated, req));
+    // Same photo as the list: fall back to the official's own profile photo,
+    // otherwise the app replaces the shown photo with an empty one
+    if (isSuperAdmin(req)) return res.json(toPublic(updated, req));
+    const byPhone = await userPhotosFor([updated]).catch(() => ({}));
+    res.json({ ...toPublic(updated, req), photo: officialPhoto(updated, byPhone) });
   } catch (err) {
     res.status(500).json({ msg: 'Server Error' });
   }

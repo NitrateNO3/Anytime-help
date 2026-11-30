@@ -458,7 +458,9 @@ function CommunityScreenContent({
     setOfficialActionId(o._id);
     try {
       const res = await axios.post(`${API_URL}/officials/${o._id}/${o.is_following ? 'unfollow' : 'follow'}`);
-      setOfficials(prev => prev.map(x => (x._id === o._id ? { ...x, ...res.data } : x)));
+      // Only follow fields change here; keep the photo already shown (older servers
+      // send the official's saved photo without the profile-photo fallback)
+      setOfficials(prev => prev.map(x => (x._id === o._id ? { ...x, ...res.data, photo: res.data?.photo || x.photo } : x)));
       // Official status is shown to followers only
       refreshStoriesBar();
       // Tell the user where the official's status will now appear
