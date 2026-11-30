@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store } from 'lucide-react';
+import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store, UserCog, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import './AdminLayout.css';
+import '../styles/theme.css';
 import { API_URL, getSelectedArea, setSelectedArea } from '../lib/area';
 import logoImg from '../assets/logo.png';
 import AdminProfileCard from '../components/AdminProfileCard';
@@ -20,6 +22,12 @@ export default function AdminLayout() {
   // Platform super admin: manages all areas and switches between them
   const isPlatformAdmin = !!adminUser?.isSuperAdmin;
   const [areas, setAreas] = useState<{ _id: string; name: string }[]>([]);
+  // Sidebar can be folded down to icons only; remembered on this browser
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === '1');
+  const toggleSidebar = () => setCollapsed((c) => {
+    localStorage.setItem('sidebarCollapsed', c ? '0' : '1');
+    return !c;
+  });
   const selectedArea = getSelectedArea();
 
   useEffect(() => {
@@ -75,189 +83,129 @@ export default function AdminLayout() {
     navigate('/login');
   };
 
+  type NavItem = { to: string; label: string; icon: typeof Home; active?: boolean };
+  const is = (path: string) => location.pathname === path;
+
+  // Platform-wide pages: Super Admin view only, never inside an area
+  const platformItems: NavItem[] = isPlatformAdmin && !selectedArea ? [
+    { to: '/areas', label: 'Areas', icon: MapPin },
+    { to: '/officials', label: 'Officials', icon: BadgeCheck },
+    { to: '/partner-promos', label: 'Partner Promo', icon: Handshake },
+    { to: '/home-perks', label: 'Why Residents Love', icon: Heart },
+    { to: '/sponsored-ads', label: 'Sponsored Ads', icon: AdIcon },
+    // Local businesses are managed by Main Super Admin only
+    { to: '/businesses', label: 'Local Businesses', icon: Store },
+    { to: '/maintenance', label: 'Maintenance', icon: Wrench },
+  ] : [];
+
+  // Area screens, each behind its section permission for Sub-Admins.
+  // 'Staff Team' used to include Categories and 'Committee Members' Chat Groups: older Sub-Admins keep them.
+  const areaItems = ([
+    hasAccess('Overview') && { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+    hasAccess('Residents') && { to: '/residents', label: 'Residents', icon: Home },
+    hasAccess('Staff Team') && { to: '/staff', label: 'Staff Team', icon: Users },
+    (hasAccess('Categories') || hasAccess('Staff Team')) && { to: '/categories', label: 'Categories', icon: ListPlus },
+    hasAccess('Committee Members') && { to: '/members', label: 'Members', icon: Users },
+    (hasAccess('Chat Groups') || hasAccess('Committee Members')) && { to: '/chat-groups', label: 'Chat Groups', icon: MessageSquare },
+    (isSuperAdmin || hasAccess('Community') || hasAccess('Communities')) && {
+      to: '/communities', label: 'Channels', icon: Building2,
+      active: location.pathname.startsWith('/communities') || location.pathname.startsWith('/community'),
+    },
+    hasAccess('Sub-Admins') && { to: '/subadmins', label: 'Sub-Admins', icon: UserCog },
+    hasAccess('Announcements') && { to: '/announcements', label: 'Announcements', icon: Megaphone },
+    (hasAccess('Banners') || hasAccess('Staff Banner') || hasAccess('Staff Banners') || hasAccess('Announcements')) && { to: '/banners', label: 'Banners', icon: ImageIcon },
+    // Area official page story (area Admin / Super Admin inside an area / Sub-Admin with 'Area Story')
+    hasAccess('Area Story') && { to: '/area-story', label: 'Area Story', icon: Pin },
+    hasAccess('Directory') && { to: '/directory', label: 'Directory', icon: BookOpen },
+  ] as (NavItem | false)[]).filter((x): x is NavItem => !!x);
+
+  const areaGroupLabel = isPlatformAdmin
+    ? (areas.find((a) => a._id === selectedArea)?.name || 'Area')
+    : 'Manage';
+
+  const renderItem = ({ to, label, icon: Icon, active }: NavItem) => {
+    const on = active ?? is(to);
+    return (
+      <Link key={to} to={to} className={`sb-link ${on ? 'active' : ''}`} title={collapsed ? label : undefined} aria-label={label}>
+        <span className="sb-link-icon"><Icon size={18} /></span>
+        <span className="sb-link-text">{label}</span>
+      </Link>
+    );
+  };
+
   return (
     <div className="app-container">
       {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="sidebar-logo">
-          <img src={logoImg} alt="Logo" style={{ width: 44, height: 44, objectFit: 'contain' }} />
-          Anytime Help
+      <aside className={`sidebar sb ${collapsed ? 'collapsed' : ''}`}>
+        <div className="sb-bg" aria-hidden="true"><span /><span /></div>
+
+        <div className="sb-logo">
+          <div className="sb-logo-mark"><img src={logoImg} alt="" /></div>
+          <div className="sb-logo-text">
+            <div className="sb-logo-name">Anytime Help</div>
+            <div className="sb-logo-sub">Admin Console</div>
+          </div>
+          <button
+            type="button"
+            className="sb-toggle"
+            onClick={toggleSidebar}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
         </div>
 
         {isPlatformAdmin && (
-          <div style={{ padding: '0 12px 16px' }}>
-            <label htmlFor="area-switcher" style={{ display: 'block', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>Viewing area</label>
-            <select
-              id="area-switcher"
-              className="form-input"
-              style={{ padding: '10px 12px', fontSize: 14 }}
-              value={selectedArea || ''}
-              onChange={(e) => switchArea(e.target.value)}
-            >
-              <option value="">Super Admin</option>
-              {areas.map((a) => <option key={a._id} value={a._id}>{a.name}</option>)}
-            </select>
+          <div className="sb-switcher">
+            {/* Folded: a map pin that opens the sidebar to pick an area */}
+            <button type="button" className="sb-switcher-icon" onClick={toggleSidebar} title={`Viewing: ${areaGroupLabel === 'Area' ? 'Super Admin' : areaGroupLabel}`}>
+              <MapPin size={18} />
+            </button>
+            <label htmlFor="area-switcher" className="sb-label">Viewing</label>
+            <div className="sb-select">
+              <MapPin size={16} className="sb-select-icon" />
+              <select id="area-switcher" value={selectedArea || ''} onChange={(e) => switchArea(e.target.value)}>
+                <option value="">Super Admin (all areas)</option>
+                {areas.map((a) => <option key={a._id} value={a._id}>{a.name}</option>)}
+              </select>
+              <ChevronDown size={16} className="sb-select-chevron" />
+            </div>
           </div>
         )}
 
-        <nav style={{ flex: 1 }}>
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/areas" className={`nav-link ${location.pathname === '/areas' ? 'active' : ''}`}>
-              <MapPin size={20} />
-              Areas
-            </Link>
+        <nav className="sb-nav">
+          {platformItems.length > 0 && (
+            <div className="sb-group">
+              <div className="sb-label">Platform</div>
+              {platformItems.map(renderItem)}
+            </div>
           )}
-
-          {/* Officials are platform-wide: only in the Super Admin view, never inside an area */}
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/officials" className={`nav-link ${location.pathname === '/officials' ? 'active' : ''}`}>
-              <BadgeCheck size={20} />
-              Officials
-            </Link>
-          )}
-
-          {/* Partner promos are universal: Super Admin view only */}
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/partner-promos" className={`nav-link ${location.pathname === '/partner-promos' ? 'active' : ''}`}>
-              <Handshake size={20} />
-              Partner Promo
-            </Link>
-          )}
-
-          {/* "Why residents love" home section is universal: Super Admin view only */}
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/home-perks" className={`nav-link ${location.pathname === '/home-perks' ? 'active' : ''}`}>
-              <Heart size={20} />
-              Why Residents Love
-            </Link>
-          )}
-
-          {/* Sponsored ads are universal: Super Admin view only */}
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/sponsored-ads" className={`nav-link ${location.pathname === '/sponsored-ads' ? 'active' : ''}`}>
-              <AdIcon size={20} />
-              Sponsored Ads
-            </Link>
-          )}
-
-          {/* Local businesses are managed by Main Super Admin only */}
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/businesses" className={`nav-link ${location.pathname === '/businesses' ? 'active' : ''}`}>
-              <Store size={20} />
-              Local Businesses
-            </Link>
-          )}
-
-          {/* Maintenance mode is platform-wide: Super Admin view only */}
-          {isPlatformAdmin && !selectedArea && (
-            <Link to="/maintenance" className={`nav-link ${location.pathname === '/maintenance' ? 'active' : ''}`}>
-              <Wrench size={20} />
-              Maintenance
-            </Link>
-          )}
-
-          {hasAccess('Overview') && (
-            <Link to="/dashboard" className={`nav-link ${location.pathname === '/dashboard' ? 'active' : ''}`}>
-              <LayoutDashboard size={20} />
-              Overview
-            </Link>
-          )}
-          
-          {hasAccess('Residents') && (
-            <Link to="/residents" className={`nav-link ${location.pathname === '/residents' ? 'active' : ''}`}>
-              <Home size={20} />
-              Residents
-            </Link>
-          )}
-          
-          {hasAccess('Staff Team') && (
-            <Link to="/staff" className={`nav-link ${location.pathname === '/staff' ? 'active' : ''}`}>
-              <Users size={20} />
-              Staff Team
-            </Link>
-          )}
-
-          {/* 'Staff Team' used to include Categories: older Sub-Admins keep it */}
-          {(hasAccess('Categories') || hasAccess('Staff Team')) && (
-            <Link to="/categories" className={`nav-link ${location.pathname === '/categories' ? 'active' : ''}`}>
-              <ListPlus size={20} />
-              Categories
-            </Link>
-          )}
-
-          {hasAccess('Committee Members') && (
-            <Link to="/members" className={`nav-link ${location.pathname === '/members' ? 'active' : ''}`}>
-              <Users size={20} />
-              Members
-            </Link>
-          )}
-
-          {/* 'Committee Members' used to include Chat Groups: older Sub-Admins keep it */}
-          {(hasAccess('Chat Groups') || hasAccess('Committee Members')) && (
-            <Link to="/chat-groups" className={`nav-link ${location.pathname === '/chat-groups' ? 'active' : ''}`}>
-              <MessageSquare size={20} />
-              Chat Groups
-            </Link>
-          )}
-
-          {(isSuperAdmin || hasAccess('Community') || hasAccess('Communities')) && (
-            <Link to="/communities" className={`nav-link ${location.pathname.startsWith('/communities') || location.pathname.startsWith('/community') ? 'active' : ''}`}>
-              <Building2 size={20} />
-              Channels
-            </Link>
-          )}
-          
-          {hasAccess('Sub-Admins') && (
-            <Link to="/subadmins" className={`nav-link ${location.pathname === '/subadmins' ? 'active' : ''}`}>
-              <Users size={20} />
-              Sub-Admins
-            </Link>
-          )}
-          
-          {hasAccess('Announcements') && (
-            <Link to="/announcements" className={`nav-link ${location.pathname === '/announcements' ? 'active' : ''}`}>
-              <Megaphone size={20} />
-              Announcements
-            </Link>
-          )}
-          
-          {(hasAccess('Banners') || hasAccess('Staff Banner') || hasAccess('Staff Banners') || hasAccess('Announcements')) && (
-            <Link to="/banners" className={`nav-link ${location.pathname === '/banners' ? 'active' : ''}`}>
-              <ImageIcon size={20} />
-              Banners
-            </Link>
-          )}
-          
-          {/* Area official page story (area Admin / Super Admin inside an area / Sub-Admin with 'Area Story') */}
-          {hasAccess('Area Story') && (
-            <Link to="/area-story" className={`nav-link ${location.pathname === '/area-story' ? 'active' : ''}`}>
-              <Pin size={20} />
-              Area Story
-            </Link>
-          )}
-
-          {hasAccess('Directory') && (
-            <Link to="/directory" className={`nav-link ${location.pathname === '/directory' ? 'active' : ''}`}>
-              <BookOpen size={20} />
-              Directory
-            </Link>
+          {areaItems.length > 0 && (
+            <div className="sb-group">
+              <div className="sb-label">{areaGroupLabel}</div>
+              {areaItems.map(renderItem)}
+            </div>
           )}
         </nav>
 
-        <AdminProfileCard
-          name={adminUser.name}
-          roleLabel={isPlatformAdmin ? 'Super Admin' : adminUser.role === 'SubAdmin' ? 'Sub Admin' : 'Admin'}
-          initialPhoto={adminUser.profile_pic}
-        />
-
-        <div className="nav-link" onClick={handleLogout} style={{ color: 'var(--danger)' }}>
-          <LogOut size={20} />
-          Sign Out
+        <div className="sb-bottom">
+          <AdminProfileCard
+            name={adminUser.name}
+            roleLabel={isPlatformAdmin ? 'Super Admin' : adminUser.role === 'SubAdmin' ? 'Sub Admin' : 'Admin'}
+            initialPhoto={adminUser.profile_pic}
+          />
+          <button type="button" className="sb-signout" onClick={handleLogout} title={collapsed ? 'Sign Out' : undefined}>
+            <LogOut size={18} />
+            <span className="sb-link-text">Sign Out</span>
+          </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="main-content">
+      {/* glass-main: shared glass theme for every screen, in every area (styles/theme.css) */}
+      <main className="main-content glass-main">
+        <div className="glass-main-bg" aria-hidden="true"><span /><span /><span /></div>
         {needsArea ? (
           <div style={{ maxWidth: 560, margin: '60px auto', textAlign: 'center', background: 'white', border: '1px solid var(--border-color)', borderRadius: 16, padding: '36px 28px' }}>
             <div style={{ width: 56, height: 56, borderRadius: 16, background: 'rgba(37, 99, 235, 0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>

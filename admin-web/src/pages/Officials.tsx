@@ -368,7 +368,7 @@ export default function Officials() {
 
                 {o.bio && <div className="ar-bio">{o.bio}</div>}
 
-                <div className="ar-metrics">
+                <div className="ar-metrics" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
                   <div className="ar-metric">
                     <div className="ar-metric-value">{(o.followers_count || 0).toLocaleString('en-IN')}</div>
                     <div className="ar-metric-label">Followers</div>
@@ -376,10 +376,6 @@ export default function Officials() {
                   <div className="ar-metric">
                     <div className="ar-metric-value">{allAreasOn ? 'All' : areaNames.length}</div>
                     <div className="ar-metric-label">Status areas</div>
-                  </div>
-                  <div className="ar-metric">
-                    <div className="ar-metric-value">{o.order}</div>
-                    <div className="ar-metric-label">Order</div>
                   </div>
                 </div>
 

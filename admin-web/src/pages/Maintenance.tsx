@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Wrench, Power, Clock } from 'lucide-react';
 import { API_URL, isPlatformSuperAdmin } from '../lib/area';
 import { confirmDialog } from '../components/ConfirmDialog';
+import '../styles/glass.css';
 
 type MaintenanceState = { enabled: boolean; message: string; ends_at: string | null; updated_at?: string };
 
@@ -72,29 +73,34 @@ export default function Maintenance() {
   const isOn = !!current?.enabled;
 
   return (
-    <div style={{ maxWidth: 720 }}>
-      <div className="page-header">
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+      <div className="ar-narrow">
+      <div className="ar-header">
         <div>
-          <h1 className="page-title">Maintenance Mode</h1>
-          <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Maintenance Mode</h1>
+          <p className="ar-subtitle">
             When ON, the mobile app shows a maintenance screen to every user in every area. The admin panel keeps working.
           </p>
         </div>
       </div>
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)' }}>Loading…</p>
+        <div className="ar-skeleton ar-glass" style={{ height: 420 }} />
       ) : (
-        <div style={{ background: 'white', border: '1px solid var(--border-color)', borderRadius: 16, padding: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div className="ar-panel ar-glass" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 22 }}>
           <div style={{
-            display: 'flex', alignItems: 'center', gap: 14, padding: 16, borderRadius: 12,
-            background: isOn ? '#FEF2F2' : '#F0FDF4', border: `1px solid ${isOn ? '#FECACA' : '#BBF7D0'}`,
+            display: 'flex', alignItems: 'center', gap: 16, padding: 18, borderRadius: 16,
+            background: isOn ? 'linear-gradient(135deg, rgba(254, 226, 226, 0.9), rgba(254, 242, 242, 0.7))' : 'linear-gradient(135deg, rgba(220, 252, 231, 0.9), rgba(240, 253, 244, 0.7))',
+            border: `1px solid ${isOn ? 'rgba(248, 113, 113, 0.35)' : 'rgba(74, 222, 128, 0.35)'}`,
           }}>
-            <div style={{ width: 44, height: 44, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: isOn ? '#FEE2E2' : '#DCFCE7' }}>
-              <Wrench size={22} color={isOn ? '#DC2626' : '#16A34A'} />
+            <div style={{ width: 52, height: 52, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', background: isOn ? 'linear-gradient(135deg, #EF4444, #B91C1C)' : 'linear-gradient(135deg, #22C55E, #15803D)', boxShadow: `0 8px 18px -8px ${isOn ? 'rgba(220, 38, 38, 0.7)' : 'rgba(22, 163, 74, 0.7)'}` }}>
+              <Wrench size={24} color="#FFFFFF" />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: 16, color: isOn ? '#B91C1C' : '#15803D' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: isOn ? '#B91C1C' : '#15803D', opacity: 0.8 }}>Current status</div>
+              <div style={{ fontWeight: 800, fontSize: 17, color: isOn ? '#B91C1C' : '#15803D' }}>
                 {isOn ? 'Maintenance is ON: app is blocked for users' : 'App is live'}
               </div>
               {isOn && current?.ends_at && (
@@ -122,31 +128,32 @@ export default function Maintenance() {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input type="datetime-local" className="form-input" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} style={{ maxWidth: 240 }} />
               {[1, 2, 3].map(h => (
-                <button key={h} type="button" className="btn btn-secondary" onClick={() => setHoursFromNow(h)}>+{h} hr</button>
+                <button key={h} type="button" className="ar-outline" onClick={() => setHoursFromNow(h)}>+{h} hr</button>
               ))}
-              {endsAt && <button type="button" className="btn btn-secondary" onClick={() => setEndsAt('')}>Clear</button>}
+              {endsAt && <button type="button" className="ar-outline" onClick={() => setEndsAt('')}>Clear</button>}
             </div>
             <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
               Only shown to users. Maintenance does not turn off by itself: turn it OFF when you are done.
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', borderTop: '1px solid var(--border-color)', paddingTop: 16 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', borderTop: '1px solid rgba(148, 163, 184, 0.25)', paddingTop: 18 }}>
             {isOn ? (
               <>
-                <button className="btn btn-primary" disabled={saving} onClick={() => save(false)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#16A34A', borderColor: '#16A34A' }}>
+                <button className="ar-add-btn" disabled={saving} onClick={() => save(false)} style={{ background: 'linear-gradient(135deg, #22C55E, #15803D)', boxShadow: '0 10px 24px -10px rgba(22, 163, 74, 0.7)' }}>
                   <Power size={16} /> Turn OFF (make app live)
                 </button>
-                <button className="btn btn-secondary" disabled={saving} onClick={() => save(true)}>Update message / time</button>
+                <button className="ar-outline" disabled={saving} onClick={() => save(true)}>Update message / time</button>
               </>
             ) : (
-              <button className="btn btn-primary" disabled={saving} onClick={() => save(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#DC2626', borderColor: '#DC2626' }}>
+              <button className="ar-add-btn" disabled={saving} onClick={() => save(true)} style={{ background: 'linear-gradient(135deg, #EF4444, #B91C1C)', boxShadow: '0 10px 24px -10px rgba(220, 38, 38, 0.7)' }}>
                 <Power size={16} /> Turn ON maintenance
               </button>
             )}
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

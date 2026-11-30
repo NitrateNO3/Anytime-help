@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { io } from 'socket.io-client';
-import { Plus, Edit2, Trash2, X, Globe, Image as ImageIcon, Megaphone, Link as LinkIcon } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Globe, Image as ImageIcon, Megaphone, Link as LinkIcon, Eye, EyeOff } from 'lucide-react';
 import { API_URL, socketAuth } from '../lib/area';
 import { confirmDialog } from '../components/ConfirmDialog';
 import '../index.css';
+import '../styles/glass.css';
 
 // "Sponsored" ad cards on the resident/member home screen. Universal (same in
 // every area); only the platform Super Admin manages them.
@@ -171,38 +172,58 @@ export default function SponsoredAds() {
   };
 
   return (
-    <div className="page-container fade-in">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      <div className="ar-header">
         <div>
-          <h1 className="page-title">Sponsored Ads</h1>
-          <p className="page-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Sponsored Ads</h1>
+          <p className="ar-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Globe size={15} /> The "Sponsored" ad cards on the resident and member home screen. Same in every area.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={openNew} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Plus size={18} /> Add Sponsored Ad
-        </button>
+        <button className="ar-add-btn" onClick={openNew}><Plus size={18} /> Add Sponsored Ad</button>
+      </div>
+
+      <div className="ar-summary">
+        {[
+          { label: 'Total ads', value: ads.length, icon: <Megaphone size={20} />, tint: 'rgba(37, 99, 235, 0.12)', color: '#1D4ED8' },
+          { label: 'Live in app', value: ads.filter(a => a.isActive).length, icon: <Eye size={20} />, tint: 'rgba(16, 185, 129, 0.14)', color: '#047857' },
+          { label: 'Hidden', value: ads.filter(a => !a.isActive).length, icon: <EyeOff size={20} />, tint: 'rgba(100, 116, 139, 0.14)', color: '#475569' },
+          { label: 'With a link', value: ads.filter(a => !!a.link).length, icon: <LinkIcon size={20} />, tint: 'rgba(124, 58, 237, 0.12)', color: '#6D28D9' },
+        ].map(s => (
+          <div key={s.label} className="ar-stat ar-glass">
+            <div className="ar-stat-icon" style={{ background: s.tint, color: s.color }}>{s.icon}</div>
+            <div>
+              <div className="ar-stat-value">{loading ? '–' : s.value}</div>
+              <div className="ar-stat-label">{s.label}</div>
+            </div>
+          </div>
+        ))}
       </div>
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)' }}>Loading...</p>
+        <div className="ar-grid">{[0, 1, 2].map(i => <div key={i} className="ar-skeleton ar-glass" style={{ height: 240 }} />)}</div>
       ) : ads.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-          No sponsored ads yet. Until you add one, the app shows its three sample ads.
+        <div className="ar-empty ar-glass">
+          <Megaphone size={32} color="var(--primary)" />
+          <h3>No sponsored ads yet</h3>
+          <p>Until you add one, the app shows its three sample ads.</p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+        <div className="ar-grid">
           {ads.map(a => (
-            <div key={a._id} className="card" style={{ padding: 0, overflow: 'hidden', opacity: a.isActive ? 1 : 0.6 }}>
+            <div key={a._id} className={`ar-card ar-glass flush ${a.isActive ? '' : 'is-hidden'}`}>
               <AdPreview ad={a} />
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: a.isActive ? '#16A34A' : '#94A3B8' }}>
-                  {a.isActive ? 'Live' : 'Hidden'} · Order {a.order}
-                </span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="btn btn-outline" onClick={() => toggle(a)} style={{ padding: '6px 10px', fontSize: 12.5 }}>{a.isActive ? 'Hide' : 'Show'}</button>
-                  <button className="btn btn-icon" onClick={() => openEdit(a)} title="Edit"><Edit2 size={16} /></button>
-                  <button className="btn btn-icon" onClick={() => remove(a)} title="Delete" style={{ color: '#DC2626' }}><Trash2 size={16} /></button>
+              <div className="ar-card-body">
+                <div className="ar-meta" style={{ marginTop: 0, justifyContent: 'space-between' }}>
+                  <span className={`ar-pill ${a.isActive ? 'live' : 'off'}`}><span className="ar-dot" />{a.isActive ? 'Live' : 'Hidden'}</span>
+                  <button className="ar-icon-btn" onClick={() => openEdit(a)} title="Edit"><Edit2 size={15} /></button>
+                </div>
+                <div className="ar-footer">
+                  <button className="ar-ghost" style={{ flex: 1 }} onClick={() => toggle(a)}>{a.isActive ? 'Hide from app' : 'Show in app'}</button>
+                  <button className="ar-icon-btn danger" onClick={() => remove(a)} title="Delete"><Trash2 size={16} /></button>
                 </div>
               </div>
             </div>
@@ -211,8 +232,8 @@ export default function SponsoredAds() {
       )}
 
       {open && (
-        <div className="modal-overlay" onClick={() => !saving && setOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+        <div className="modal-overlay ar-modal-backdrop" onClick={() => !saving && setOpen(false)}>
+          <div className="modal-content ar-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2>{editing ? 'Edit Sponsored Ad' : 'Add Sponsored Ad'}</h2>
               <button className="btn btn-icon" onClick={() => setOpen(false)} disabled={saving}><X size={18} /></button>

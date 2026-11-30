@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { 
   Store, Plus, Trash2, Edit2, Search, RotateCcw, X, 
-  MapPin, Globe, Phone, Star, Tag, UploadCloud, ImageIcon
+  MapPin, Globe, Phone, Star, Tag, UploadCloud, ImageIcon, Eye
 } from 'lucide-react';
+import '../styles/glass.css';
 import toast from 'react-hot-toast';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.anytimehelp.co.in/api';
@@ -298,296 +299,128 @@ export default function Businesses() {
     return true;
   });
 
+  const liveCount = businesses.filter(b => b.isActive).length;
+  const universalCount = businesses.filter(b => b.isUniversal).length;
+  const offerCount = businesses.filter(b => !!b.offer).length;
+  const summary = [
+    { label: 'Total businesses', value: businesses.length, icon: <Store size={20} />, tint: 'rgba(37, 99, 235, 0.12)', color: '#1D4ED8' },
+    { label: 'Active in app', value: liveCount, icon: <Eye size={20} />, tint: 'rgba(16, 185, 129, 0.14)', color: '#047857' },
+    { label: 'Universal', value: universalCount, icon: <Globe size={20} />, tint: 'rgba(124, 58, 237, 0.12)', color: '#6D28D9' },
+    { label: 'With offers', value: offerCount, icon: <Tag size={20} />, tint: 'rgba(245, 158, 11, 0.15)', color: '#B45309' },
+  ];
+  const filtersOn = !!search || selectedCat !== 'All' || selectedAreaFilter !== 'All';
+
   return (
-    <div className="container" style={{ padding: '24px', maxWidth: 1280, margin: '0 auto' }}>
-      {/* Top Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      <div className="ar-header">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(37, 99, 235, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)' }}>
-              <Store size={22} />
-            </div>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Local Businesses</h1>
+          <p className="ar-subtitle">Local and universal businesses shown in the app, with photos, offers and locations.</p>
+        </div>
+        <button className="ar-add-btn" onClick={handleOpenCreate}><Plus size={18} /> Add Business</button>
+      </div>
+
+      <div className="ar-summary">
+        {summary.map(s => (
+          <div key={s.label} className="ar-stat ar-glass">
+            <div className="ar-stat-icon" style={{ background: s.tint, color: s.color }}>{s.icon}</div>
             <div>
-              <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>Local Businesses</h1>
-              <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: 14 }}>
-                Manage local and universal businesses shown in the mobile app with photos, offers, and locations.
-              </p>
+              <div className="ar-stat-value">{loading ? '–' : s.value.toLocaleString('en-IN')}</div>
+              <div className="ar-stat-label">{s.label}</div>
             </div>
           </div>
-        </div>
-
-        <button 
-          onClick={handleOpenCreate}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 18px', fontWeight: 600, borderRadius: 10 }}
-        >
-          <Plus size={18} />
-          <span>Add Business</span>
-        </button>
+        ))}
       </div>
 
-      {/* Filter Bar */}
-      <div style={{ background: 'white', borderRadius: 14, padding: 16, border: '1px solid var(--border-color)', marginBottom: 20, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between' }}>
-        {/* Search */}
-        <div style={{ position: 'relative', minWidth: 260, flex: 1 }}>
-          <Search size={18} style={{ position: 'absolute', left: 12, top: 11, color: '#94A3B8' }} />
-          <input 
-            type="text" 
-            placeholder="Search by name, offer, or phone..." 
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: '100%', padding: '9px 12px 9px 38px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 14 }}
-          />
-        </div>
-
-        {/* Category Pills */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {allCategories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCat(cat)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 20,
-                fontSize: 13,
-                fontWeight: 600,
-                border: '1px solid',
-                borderColor: selectedCat === cat ? 'var(--primary)' : 'var(--border-color)',
-                background: selectedCat === cat ? 'var(--primary)' : 'white',
-                color: selectedCat === cat ? 'white' : '#475569',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        {/* Location Scope Dropdown */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 500 }}>Location:</span>
-          <select 
-            value={selectedAreaFilter}
-            onChange={(e) => setSelectedAreaFilter(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 13, fontWeight: 500 }}
-          >
-            <option value="All">All Locations & Universal</option>
-            <option value="universal">🌐 Universal Only (All Users)</option>
-            {areas.map(a => (
-              <option key={a._id} value={a._id}>📍 {a.name} Only</option>
-            ))}
-          </select>
-
-          {(search || selectedCat !== 'All' || selectedAreaFilter !== 'All') && (
-            <button 
-              onClick={() => { setSearch(''); setSelectedCat('All'); setSelectedAreaFilter('All'); }}
-              title="Reset Filters"
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 6 }}
-            >
-              <RotateCcw size={16} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Content Table / Cards */}
-      {loading ? (
-        <div style={{ padding: 48, textAlign: 'center', background: 'white', borderRadius: 14, border: '1px solid var(--border-color)' }}>
-          <div className="spinner" style={{ margin: '0 auto 12px' }} />
-          <p style={{ color: 'var(--text-muted)' }}>Loading businesses...</p>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div style={{ padding: 48, textAlign: 'center', background: 'white', borderRadius: 14, border: '1px solid var(--border-color)' }}>
-          <Store size={44} style={{ color: '#CBD5E1', margin: '0 auto 12px' }} />
-          <h3 style={{ fontSize: 17, fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px' }}>No Businesses Found</h3>
-          <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px' }}>
-            {businesses.length === 0 ? 'No businesses have been added yet. Add your first local business!' : 'No businesses match the selected filters.'}
-          </p>
-          <button onClick={handleOpenCreate} className="btn btn-primary" style={{ padding: '8px 16px', borderRadius: 8, fontWeight: 600 }}>
-            + Add Business
+      <div className="ar-toolbar">
+        <label className="ar-search ar-glass">
+          <Search size={18} />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, offer or phone" />
+        </label>
+        <select className="ar-select ar-glass" value={selectedAreaFilter} onChange={(e) => setSelectedAreaFilter(e.target.value)} title="Location">
+          <option value="All">All locations and universal</option>
+          <option value="universal">Universal only (all users)</option>
+          {areas.map(a => <option key={a._id} value={a._id}>{a.name} only</option>)}
+        </select>
+        {filtersOn && (
+          <button className="ar-outline" style={{ height: 46 }} onClick={() => { setSearch(''); setSelectedCat('All'); setSelectedAreaFilter('All'); }} title="Reset filters">
+            <RotateCcw size={15} /> Reset
           </button>
+        )}
+      </div>
+
+      <div className="ar-pills">
+        {allCategories.map(cat => (
+          <button key={cat} className={`ar-pill-btn ${selectedCat === cat ? 'active' : ''}`} onClick={() => setSelectedCat(cat)}>{cat}</button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="ar-grid">{[0, 1, 2].map(i => <div key={i} className="ar-skeleton ar-glass" style={{ height: 340 }} />)}</div>
+      ) : filtered.length === 0 ? (
+        <div className="ar-empty ar-glass">
+          <Store size={32} color="var(--primary)" />
+          <h3>No businesses found</h3>
+          <p style={{ marginBottom: 16 }}>{businesses.length === 0 ? 'No businesses have been added yet. Add your first local business.' : 'No businesses match the selected filters.'}</p>
+          {businesses.length === 0 && <button className="ar-add-btn" onClick={handleOpenCreate}><Plus size={18} /> Add Business</button>}
         </div>
       ) : (
-        <div style={{ background: 'white', borderRadius: 14, border: '1px solid var(--border-color)', overflow: 'hidden' }}>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
-              <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border-color)', color: '#64748B', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  <th style={{ padding: '14px 16px' }}>Business</th>
-                  <th style={{ padding: '14px 16px' }}>Category</th>
-                  <th style={{ padding: '14px 16px' }}>Target Scope</th>
-                  <th style={{ padding: '14px 16px' }}>Offer / Discount</th>
-                  <th style={{ padding: '14px 16px' }}>Photos</th>
-                  <th style={{ padding: '14px 16px' }}>Distance / Rating</th>
-                  <th style={{ padding: '14px 16px' }}>Contact</th>
-                  <th style={{ padding: '14px 16px' }}>Status</th>
-                  <th style={{ padding: '14px 16px', textAlign: 'right' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((biz) => {
-                  const catStyle = CATEGORY_COLORS[biz.category] || CATEGORY_COLORS.Other;
-                  const coverImage = biz.images?.[0] || biz.image;
-                  const photoCount = (biz.images?.length) || (biz.image ? 1 : 0);
+        <div className="ar-grid">
+          {filtered.map((biz) => {
+            const catStyle = CATEGORY_COLORS[biz.category] || CATEGORY_COLORS.Other;
+            const coverImage = biz.images?.[0] || biz.image;
+            const photoCount = (biz.images?.length) || (biz.image ? 1 : 0);
+            return (
+              <div key={biz._id} className={`ar-card ar-glass flush ${biz.isActive ? '' : 'is-hidden'}`}>
+                <div className="ar-media" style={coverImage ? undefined : { background: `linear-gradient(135deg, ${catStyle.bg}, ${catStyle.border})`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {coverImage
+                    ? <img src={coverImage} alt={biz.name} />
+                    : <span style={{ fontSize: 34, fontWeight: 800, color: catStyle.fg }}>{biz.name.slice(0, 2).toUpperCase()}</span>}
+                  <span className="ar-pill" style={{ color: catStyle.fg }}>{biz.category}</span>
+                  {photoCount > 0 && <span className="ar-media-count"><ImageIcon size={12} /> {photoCount}</span>}
+                </div>
 
-                  return (
-                    <tr key={biz._id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s' }}>
-                      {/* Name & Cover Thumbnail */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          {coverImage ? (
-                            <img 
-                              src={coverImage} 
-                              alt={biz.name} 
-                              style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border-color)', flexShrink: 0 }} 
-                            />
-                          ) : (
-                            <div style={{ width: 44, height: 44, borderRadius: 8, background: catStyle.bg, color: catStyle.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontWeight: 700, fontSize: 15, border: `1px solid ${catStyle.border}` }}>
-                              {biz.name.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
-                          <div>
-                            <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: 14 }}>{biz.name}</div>
-                            {biz.meta && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{biz.meta}</div>}
-                          </div>
-                        </div>
-                      </td>
+                <div className="ar-card-body">
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="ar-name">{biz.name}</div>
+                      {biz.meta && <div className="ar-meta">{biz.meta}</div>}
+                    </div>
+                    <button className="ar-icon-btn" title="Edit" onClick={() => handleOpenEdit(biz)}><Edit2 size={15} /></button>
+                  </div>
 
-                      {/* Category Badge */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <span style={{ 
-                          display: 'inline-block',
-                          padding: '3px 10px', 
-                          borderRadius: 12, 
-                          fontSize: 12, 
-                          fontWeight: 700, 
-                          background: catStyle.bg, 
-                          color: catStyle.fg,
-                          border: `1px solid ${catStyle.border}`
-                        }}>
-                          {biz.category}
-                        </span>
-                      </td>
+                  <div className="ar-meta" style={{ marginTop: 0 }}>
+                    <span className={`ar-pill ${biz.isActive ? 'live' : 'off'}`}><span className="ar-dot" />{biz.isActive ? 'Active' : 'Hidden'}</span>
+                    {biz.isUniversal
+                      ? <span className="ar-pill current"><Globe size={12} /> Universal</span>
+                      : <span className="ar-pill type"><MapPin size={12} /> {biz.area?.name || 'Local area'}</span>}
+                  </div>
 
-                      {/* Scope Badge (Universal vs Location-wise) */}
-                      <td style={{ padding: '14px 16px' }}>
-                        {biz.isUniversal ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600, background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}>
-                            <Globe size={13} />
-                            Universal
-                          </span>
-                        ) : (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600, background: '#F0FDF4', color: '#15803D', border: '1px solid #BBF7D0' }}>
-                            <MapPin size={13} />
-                            {biz.area?.name || 'Local Area'}
-                          </span>
-                        )}
-                      </td>
+                  {biz.offer && <div className="ar-offer"><Tag size={13} /> {biz.offer}</div>}
 
-                      {/* Offer */}
-                      <td style={{ padding: '14px 16px' }}>
-                        {biz.offer ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#B45309', background: '#FEF3C7', padding: '3px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600 }}>
-                            <Tag size={12} />
-                            <span>{biz.offer}</span>
-                          </div>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: 13 }}>—</span>
-                        )}
-                      </td>
+                  <div className="ar-info">
+                    {biz.km && <span><MapPin size={13} /> {biz.km}</span>}
+                    {biz.rating && <span style={{ color: '#D97706', fontWeight: 700 }}><Star size={13} fill="#D97706" /> {biz.rating}</span>}
+                    {biz.phone && <a href={`tel:${biz.phone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--primary)', textDecoration: 'none', fontWeight: 600 }}><Phone size={13} /> {biz.phone}</a>}
+                  </div>
 
-                      {/* Photos Count */}
-                      <td style={{ padding: '14px 16px' }}>
-                        {photoCount > 0 ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: '#475569', background: '#F1F5F9', padding: '3px 8px', borderRadius: 6 }}>
-                            <ImageIcon size={13} />
-                            {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: 12 }}>No photos</span>
-                        )}
-                      </td>
-
-                      {/* Distance & Rating */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          {biz.km && <span style={{ fontSize: 13, color: '#475569' }}>📍 {biz.km}</span>}
-                          {biz.rating && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 700, color: '#D97706' }}>
-                              <Star size={12} fill="#D97706" />
-                              {biz.rating}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Phone / Contact */}
-                      <td style={{ padding: '14px 16px' }}>
-                        {biz.phone ? (
-                          <a href={`tel:${biz.phone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--primary)', textDecoration: 'none', fontSize: 13, fontWeight: 500 }}>
-                            <Phone size={13} />
-                            <span>{biz.phone}</span>
-                          </a>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: 13 }}>—</span>
-                        )}
-                      </td>
-
-                      {/* Active Status Toggle */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <button
-                          onClick={() => handleToggleStatus(biz)}
-                          style={{
-                            border: 'none',
-                            background: biz.isActive ? '#DCFCE7' : '#F1F5F9',
-                            color: biz.isActive ? '#15803D' : '#64748B',
-                            padding: '4px 10px',
-                            borderRadius: 12,
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: biz.isActive ? '#16A34A' : '#94A3B8' }} />
-                          {biz.isActive ? 'Active' : 'Hidden'}
-                        </button>
-                      </td>
-
-                      {/* Actions */}
-                      <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 8 }}>
-                          <button
-                            onClick={() => handleOpenEdit(biz)}
-                            style={{ background: '#F8FAFC', border: '1px solid var(--border-color)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', color: '#334155' }}
-                            title="Edit"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(biz._id, biz.name)}
-                            style={{ background: '#FEF2F2', border: '1px solid #FEE2E2', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', color: '#EF4444' }}
-                            title="Delete"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  <div className="ar-footer">
+                    <button className="ar-ghost" style={{ flex: 1 }} onClick={() => handleToggleStatus(biz)}>{biz.isActive ? 'Hide from app' : 'Show in app'}</button>
+                    <button className="ar-icon-btn danger" title="Delete" onClick={() => handleDelete(biz._id, biz.name)}><Trash2 size={16} /></button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div style={{
+        <div className="ar-modal-backdrop" style={{
           position: 'fixed',
           inset: 0,
           background: 'rgba(0,0,0,0.5)',
@@ -597,7 +430,7 @@ export default function Businesses() {
           zIndex: 9999,
           padding: 16
         }}>
-          <div style={{
+          <div className="ar-modal" style={{
             background: 'white',
             borderRadius: 16,
             width: '100%',
@@ -734,7 +567,7 @@ export default function Businesses() {
                       checked={isUniversal}
                       onChange={() => setIsUniversal(true)}
                     />
-                    <span>🌐 Universal (All Areas / All Users)</span>
+                    <span>Universal (all areas, all users)</span>
                   </label>
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
@@ -744,7 +577,7 @@ export default function Businesses() {
                       checked={!isUniversal}
                       onChange={() => setIsUniversal(false)}
                     />
-                    <span>📍 Location Specific (One Society)</span>
+                    <span>Location specific (one society)</span>
                   </label>
                 </div>
 

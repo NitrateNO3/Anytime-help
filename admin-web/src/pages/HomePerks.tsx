@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { Plus, Trash2, ArrowUp, ArrowDown, Globe, Heart } from 'lucide-react';
+import { Plus, Trash2, ArrowUp, ArrowDown, Globe, Heart, Check } from 'lucide-react';
 import { API_URL } from '../lib/area';
 import { confirmDialog } from '../components/ConfirmDialog';
 import '../index.css';
+import '../styles/glass.css';
 
 // "Why residents love Anytime Help" section on the resident/member home
 // screen. Universal (same in every area); only the platform Super Admin edits it.
@@ -120,26 +121,40 @@ export default function HomePerks() {
     }
   };
 
-  if (loading) return <div className="page-container"><p style={{ color: 'var(--text-muted)' }}>Loading...</p></div>;
+  if (loading) {
+    return (
+      <div className="ar-page">
+        <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+        <div className="ar-split" style={{ marginTop: 90 }}>
+          <div className="ar-skeleton ar-glass" style={{ height: 420 }} />
+          <div className="ar-skeleton ar-glass" style={{ height: 320 }} />
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="page-container fade-in">
-      <header className="page-header" style={{ marginBottom: 18 }}>
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      <div className="ar-header">
         <div>
-          <h1 className="page-title">Why Residents Love</h1>
-          <p className="page-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Why Residents Love</h1>
+          <p className="ar-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Globe size={15} /> The "Why residents love Anytime Help" cards on the home screen. Same in every area.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={save} disabled={saving || !dirty}>
+        <button className="ar-add-btn" onClick={save} disabled={saving || !dirty}>
+          {!dirty && !saving && <Check size={18} />}
           {saving ? 'Saving...' : dirty ? 'Save changes' : 'Saved'}
         </button>
-      </header>
+      </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(280px, 1fr)', gap: 20, alignItems: 'start' }}>
+      <div className="ar-split">
         {/* Editor */}
         <div>
-          <div className="card" style={{ padding: 18, marginBottom: 16 }}>
+          <div className="ar-panel ar-glass" style={{ marginBottom: 16 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, marginBottom: 14 }}>
               <input type="checkbox" checked={enabled} onChange={e => { setEnabled(e.target.checked); change(); }} />
               Show this section in the app
@@ -153,13 +168,13 @@ export default function HomePerks() {
           {perks.map((p, i) => {
             const c = THEME_COLORS[p.theme] || THEME_COLORS.green;
             return (
-              <div key={i} className="card" style={{ padding: 16, marginBottom: 12, borderLeft: `5px solid ${c.fg}` }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <b style={{ fontSize: 14 }}>Card {i + 1}</b>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    <button className="btn btn-icon" onClick={() => move(i, -1)} disabled={i === 0} title="Move up"><ArrowUp size={16} /></button>
-                    <button className="btn btn-icon" onClick={() => move(i, 1)} disabled={i === perks.length - 1} title="Move down"><ArrowDown size={16} /></button>
-                    <button className="btn btn-icon" onClick={() => removePerk(i)} title="Remove" style={{ color: '#DC2626' }}><Trash2 size={16} /></button>
+              <div key={i} className="ar-panel ar-glass" style={{ padding: 16, marginBottom: 12, marginTop: 0, borderLeft: `5px solid ${c.fg}` }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                  <span className="ar-pill" style={{ background: c.bg, color: c.fg }}>Card {i + 1}</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className="ar-icon-btn" onClick={() => move(i, -1)} disabled={i === 0} title="Move up"><ArrowUp size={15} /></button>
+                    <button className="ar-icon-btn" onClick={() => move(i, 1)} disabled={i === perks.length - 1} title="Move down"><ArrowDown size={15} /></button>
+                    <button className="ar-icon-btn danger" onClick={() => removePerk(i)} title="Remove"><Trash2 size={15} /></button>
                   </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
@@ -190,7 +205,7 @@ export default function HomePerks() {
             );
           })}
 
-          <button className="btn btn-outline" onClick={addPerk} disabled={perks.length >= maxPerks} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="ar-outline" onClick={addPerk} disabled={perks.length >= maxPerks}>
             <Plus size={16} /> Add card {perks.length >= maxPerks ? `(max ${maxPerks})` : ''}
           </button>
           {perks.length % 2 === 1 && (
@@ -201,8 +216,8 @@ export default function HomePerks() {
         </div>
 
         {/* Preview */}
-        <div className="card" style={{ padding: 16, position: 'sticky', top: 16 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>APP PREVIEW</div>
+        <div className="ar-panel ar-glass ar-sticky" style={{ marginTop: 0 }}>
+          <div className="ar-panel-title">App preview</div>
           {!enabled ? (
             <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Section is turned off and will not show in the app.</p>
           ) : (

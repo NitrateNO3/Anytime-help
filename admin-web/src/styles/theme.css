@@ -1,0 +1,187 @@
+/* Glass theme for every admin screen.
+   Applied by AdminLayout to <main class="main-content glass-main">, so every
+   page inside an area (Overview, Residents, Staff, Channels, ...) and every page
+   added later gets the same look, in every area, with no per-area setup.
+   It restyles the shared building blocks (cards, tables, inputs, modals,
+   buttons) and the common "white box" inline style, without touching any
+   page's logic. Super Admin pages (.ar-page, styles/glass.css) paint their own
+   background on top of this. */
+
+/* ---------- Page background ---------- */
+.glass-main {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(160deg, #EEF2FF 0%, #F8FAFC 45%, #ECFEFF 100%);
+}
+.glass-main-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.glass-main-bg span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.5;
+}
+.glass-main-bg span:nth-child(1) { width: 560px; height: 560px; top: -180px; left: 180px; background: #93C5FD; }
+.glass-main-bg span:nth-child(2) { width: 480px; height: 480px; top: 160px; right: -160px; background: #C4B5FD; }
+.glass-main-bg span:nth-child(3) { width: 440px; height: 440px; bottom: -180px; left: 45%; background: #99F6E4; }
+
+/* ---------- Glass surfaces ---------- */
+.glass-main .card,
+.glass-main .glass,
+.glass-main .stat-card,
+.glass-main .table-container,
+.glass-main .comm-search-card,
+.glass-main .comm-card,
+.glass-main .section-card,
+.glass-main .chat-search-card,
+.glass-main .chat-card,
+/* Inline "white box" panels used across the pages */
+.glass-main div[style*="background: white"],
+.glass-main div[style*="background: rgb(255, 255, 255)"],
+.glass-main div[style*="background-color: white"],
+.glass-main div[style*="background-color: rgb(255, 255, 255)"] {
+  /* No backdrop-filter here on purpose: it would make these boxes the
+     containing block for position: fixed children, so a modal drawn inside a
+     card would open inside the card instead of over the screen. The page
+     background is already blurred, so translucency alone reads as glass. */
+  background: rgba(255, 255, 255, 0.7) !important;
+  border-color: rgba(255, 255, 255, 0.8) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 10px 30px -14px rgba(15, 23, 42, 0.2);
+}
+
+/* Classes that had no style of their own get a shape too */
+.glass-main .card,
+.glass-main .glass {
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 20px;
+}
+/* .card had no padding before, so its content sat on the glass edge.
+   A card that sets its own padding inline keeps it. */
+.glass-main .card { padding: 24px; }
+.glass-main .card + .card { margin-top: 20px; }
+/* Header rows inside cards (title + buttons) wrap instead of running off the edge */
+.glass-main .card > div[style*="justify-content: space-between"] { flex-wrap: wrap; gap: 12px; }
+.glass-main .stat-card { border-radius: 20px; }
+.glass-main .stat-card:hover { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 18px 36px -16px rgba(15, 23, 42, 0.28); }
+.glass-main .table-container { border-radius: 20px; border: 1px solid rgba(255, 255, 255, 0.8); }
+
+/* Rows inside glass panels stay readable */
+.glass-main .comm-card:hover,
+.glass-main .section-card:hover,
+.glass-main .chat-card:hover {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 18px 36px -16px rgba(15, 23, 42, 0.28);
+}
+
+/* ---------- Headings ---------- */
+.glass-main .page-header { margin-bottom: 28px; gap: 16px; flex-wrap: wrap; }
+.glass-main .page-title {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-main);
+}
+.glass-main .page-subtitle { color: var(--text-muted); font-size: 14px; margin-top: 6px; }
+
+/* ---------- Tables ---------- */
+.glass-main .data-table { width: 100%; border-collapse: collapse; }
+.glass-main table thead tr,
+.glass-main table thead th {
+  background: rgba(248, 250, 252, 0.55) !important;
+}
+.glass-main table th {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748B;
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+}
+.glass-main table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.glass-main table tbody tr { transition: background 0.15s; }
+.glass-main table tbody tr:hover { background: rgba(255, 255, 255, 0.55); }
+
+/* ---------- Inputs ---------- */
+.glass-main .form-input,
+.glass-main .form-control,
+.glass-main .comm-modal-body .form-input,
+.glass-main .comm-modal-body .form-control {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 12px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.glass-main .form-input:focus,
+.glass-main .form-control:focus {
+  border-color: rgba(37, 99, 235, 0.55);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  outline: none;
+}
+
+/* ---------- Buttons ---------- */
+.glass-main .btn.btn-primary,
+.glass-main button.btn-primary {
+  background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 60%, #4338CA 100%);
+  border: none;
+  box-shadow: 0 10px 22px -12px rgba(37, 99, 235, 0.75);
+}
+.glass-main .btn.btn-primary:hover,
+.glass-main button.btn-primary:hover {
+  background: linear-gradient(135deg, #1D4ED8 0%, #1E40AF 60%, #3730A3 100%);
+}
+/* Buttons that set their own colour (danger, success) keep it */
+.glass-main .btn.btn-primary[style*="background"],
+.glass-main button.btn-primary[style*="background"] { box-shadow: none; }
+
+.glass-main .btn-secondary,
+.glass-main .btn-outline {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+}
+.glass-main .btn-secondary:hover,
+.glass-main .btn-outline:hover { background: rgba(255, 255, 255, 0.95); }
+.glass-main .btn-icon:hover { background: rgba(255, 255, 255, 0.8); }
+
+/* ---------- Modals ---------- */
+.glass-main .modal-overlay,
+.glass-main .modal-backdrop,
+.glass-main .comm-modal-overlay {
+  background: rgba(15, 23, 42, 0.38) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.glass-main .modal-content,
+.glass-main .comm-modal-box,
+.glass-main .chat-modal-box,
+.glass-main .messenger-modal-box {
+  /* Nearly solid; no backdrop-filter, for the same reason as the cards above */
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 22px !important;
+  box-shadow: 0 30px 60px -20px rgba(15, 23, 42, 0.45) !important;
+}
+/* Modal boxes and dropdowns drawn with inline white stay nearly solid, so text is easy to read */
+.glass-main .modal-content div[style*="background: white"],
+.glass-main .modal-content div[style*="background: rgb(255, 255, 255)"],
+.glass-main div[style*="position: fixed"] > div[style*="background: white"],
+.glass-main div[style*="position: fixed"] > div[style*="background: rgb(255, 255, 255)"],
+.glass-main div[style*="position: absolute"][style*="background: white"],
+.glass-main div[style*="position: absolute"][style*="background: rgb(255, 255, 255)"] {
+  background: rgba(255, 255, 255, 0.94) !important;
+}
+.glass-main .modal-header,
+.glass-main .comm-modal-header { border-bottom-color: rgba(148, 163, 184, 0.22); }
+.glass-main .modal-footer,
+.glass-main .comm-modal-footer {
+  border-top-color: rgba(148, 163, 184, 0.22);
+  background: rgba(248, 250, 252, 0.55);
+}

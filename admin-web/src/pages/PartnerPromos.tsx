@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { io } from 'socket.io-client';
-import { Plus, Edit2, Trash2, X, Phone, Image as ImageIcon, Globe, Check } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Phone, Image as ImageIcon, Globe, Check, Handshake, Eye, EyeOff } from 'lucide-react';
 import { API_URL, socketAuth } from '../lib/area';
 import { confirmDialog } from '../components/ConfirmDialog';
 import '../index.css';
+import '../styles/glass.css';
 
 // Partner promo cards (e.g. a partner hospital offer) on the resident/member
 // home screen. Universal: the same promos show in every area, and only the
@@ -183,40 +184,57 @@ export default function PartnerPromos() {
   };
 
   return (
-    <div className="page-container fade-in">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+    <div className="ar-page">
+      <div className="ar-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      <div className="ar-header">
         <div>
-          <h1 className="page-title">Partner Promo</h1>
-          <p className="page-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="ar-eyebrow">Super Admin</div>
+          <h1 className="ar-title">Partner Promo</h1>
+          <p className="ar-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Globe size={15} /> Partner offer cards on the resident and member home screen. Same in every area.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={openNew} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Plus size={18} /> Add Partner Promo
-        </button>
+        <button className="ar-add-btn" onClick={openNew}><Plus size={18} /> Add Partner Promo</button>
+      </div>
+
+      <div className="ar-summary">
+        {[
+          { label: 'Total promos', value: promos.length, icon: <Handshake size={20} />, tint: 'rgba(37, 99, 235, 0.12)', color: '#1D4ED8' },
+          { label: 'Live in app', value: promos.filter(p => p.isActive).length, icon: <Eye size={20} />, tint: 'rgba(16, 185, 129, 0.14)', color: '#047857' },
+          { label: 'Hidden', value: promos.filter(p => !p.isActive).length, icon: <EyeOff size={20} />, tint: 'rgba(100, 116, 139, 0.14)', color: '#475569' },
+        ].map(s => (
+          <div key={s.label} className="ar-stat ar-glass">
+            <div className="ar-stat-icon" style={{ background: s.tint, color: s.color }}>{s.icon}</div>
+            <div>
+              <div className="ar-stat-value">{loading ? '–' : s.value}</div>
+              <div className="ar-stat-label">{s.label}</div>
+            </div>
+          </div>
+        ))}
       </div>
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)' }}>Loading...</p>
+        <div className="ar-grid">{[0, 1, 2].map(i => <div key={i} className="ar-skeleton ar-glass" style={{ height: 320 }} />)}</div>
       ) : promos.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-          No partner promos yet. Add one to show it on the resident and member home screens.
+        <div className="ar-empty ar-glass">
+          <Handshake size={32} color="var(--primary)" />
+          <h3>No partner promos yet</h3>
+          <p>Add one to show it on the resident and member home screens.</p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
+        <div className="ar-grid">
           {promos.map(p => (
-            <div key={p._id} className="card" style={{ padding: 0, overflow: 'hidden', opacity: p.isActive ? 1 : 0.6 }}>
+            <div key={p._id} className={`ar-card ar-glass flush ${p.isActive ? '' : 'is-hidden'}`}>
               <PromoPreview promo={p} />
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: p.isActive ? '#16A34A' : '#94A3B8' }}>
-                  {p.isActive ? 'Live' : 'Hidden'} · Order {p.order}
-                </span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="btn btn-outline" onClick={() => toggle(p)} style={{ padding: '6px 10px', fontSize: 12.5 }}>
-                    {p.isActive ? 'Hide' : 'Show'}
-                  </button>
-                  <button className="btn btn-icon" onClick={() => openEdit(p)} title="Edit"><Edit2 size={16} /></button>
-                  <button className="btn btn-icon" onClick={() => remove(p)} title="Delete" style={{ color: '#DC2626' }}><Trash2 size={16} /></button>
+              <div className="ar-card-body">
+                <div className="ar-meta" style={{ marginTop: 0, justifyContent: 'space-between' }}>
+                  <span className={`ar-pill ${p.isActive ? 'live' : 'off'}`}><span className="ar-dot" />{p.isActive ? 'Live' : 'Hidden'}</span>
+                  <button className="ar-icon-btn" onClick={() => openEdit(p)} title="Edit"><Edit2 size={15} /></button>
+                </div>
+                <div className="ar-footer">
+                  <button className="ar-ghost" style={{ flex: 1 }} onClick={() => toggle(p)}>{p.isActive ? 'Hide from app' : 'Show in app'}</button>
+                  <button className="ar-icon-btn danger" onClick={() => remove(p)} title="Delete"><Trash2 size={16} /></button>
                 </div>
               </div>
             </div>
@@ -225,8 +243,8 @@ export default function PartnerPromos() {
       )}
 
       {open && (
-        <div className="modal-overlay" onClick={() => !saving && setOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+        <div className="modal-overlay ar-modal-backdrop" onClick={() => !saving && setOpen(false)}>
+          <div className="modal-content ar-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2>{editing ? 'Edit Partner Promo' : 'Add Partner Promo'}</h2>
               <button className="btn btn-icon" onClick={() => setOpen(false)} disabled={saving}><X size={18} /></button>
