@@ -7,10 +7,11 @@ import * as SecureStore from 'expo-secure-store';
 import { useCopilot } from 'react-native-copilot';
 import { onStoredPhotoChange } from './ProfilePhotoPicker';
 
-// Required profile photo: users without a photo see this popup and cannot
-// dismiss it. "Add photo" opens Edit Profile; on coming back the popup returns
-// until a photo is saved (ProfilePhotoPicker writes it to the stored userData).
-// Removing the photo later brings the popup back.
+// Optional profile photo: users without a photo see this popup once each time
+// the app is opened. They can "Add photo" (opens Edit Profile) or "Skip for now".
+// Either choice hides it for the rest of this app session; the next app launch
+// shows it again until a photo is saved (ProfilePhotoPicker writes it to the
+// stored userData). Removing the photo later brings it back on the next launch.
 // It waits while the app tour or another popup (block update) is on screen.
 
 const FIRST_DELAY = 2500;
@@ -34,10 +35,15 @@ const initialsOf = (name?: string) =>
 
 const hasId = (u: any) => !!(u && (u._id || u.id));
 
+// Module-level so it is shared by every layout that mounts the prompt and resets
+// only when the app process restarts (i.e. the app is opened again).
+let dismissedThisSession = false;
+
 export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = false }: Props) {
   const pathname = usePathname();
   const { visible: tourVisible } = useCopilot();
   const [visible, setVisible] = useState(false);
+  const [dismissed, setDismissed] = useState(dismissedThisSession);
   // Latest user from the stored copy, so a photo added in Edit Profile is seen at once
   const [stored, setStored] = useState<any>(null);
   const firstCheck = useRef(true);
@@ -68,7 +74,7 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = fa
   // so a removed photo brings the popup back even if the screen's user is older
   const current = hasId(stored) ? stored : user;
   const needsPhoto = hasId(current) && !current.profile_pic;
-  const canShow = needsPhoto && !blocked && !tourVisible && !onEditScreen;
+  const canShow = needsPhoto && !dismissed && !blocked && !tourVisible && !onEditScreen;
 
   const backdrop = useRef(new Animated.Value(0)).current;
   const card = useRef(new Animated.Value(0)).current;
@@ -104,15 +110,20 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = fa
     return () => loop.stop();
   }, [visible]);
 
-  const onAdd = () => {
+  const close = (after?: () => void) => {
+    dismissedThisSession = true;
+    setDismissed(true);
     Animated.parallel([
       Animated.timing(backdrop, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad), useNativeDriver: true }),
       Animated.timing(card, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad), useNativeDriver: true }),
     ]).start(() => {
       setVisible(false);
-      router.push(editProfilePath as any);
+      after?.();
     });
   };
+
+  const onAdd = () => close(() => router.push(editProfilePath as any));
+  const onSkip = () => close();
 
   if (!visible) return null;
 
@@ -129,7 +140,7 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = fa
   };
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => {}}>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onSkip}>
       <View style={s.root}>
         <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, { opacity: backdrop }]} />
 
@@ -164,10 +175,9 @@ export default function ProfilePhotoPrompt({ user, editProfilePath, blocked = fa
               <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
               <Text style={s.primaryText}>Add photo</Text>
             </TouchableOpacity>
-            <View style={s.note}>
-              <Ionicons name="lock-closed-outline" size={13} color="#94A3B8" />
-              <Text style={s.noteText}>A profile photo is required to continue</Text>
-            </View>
+            <TouchableOpacity style={s.note} onPress={onSkip} activeOpacity={0.6}>
+              <Text style={s.noteText}>Skip for now</Text>
+            </TouchableOpacity>
           </View>
         </Animated.View>
       </View>
@@ -218,6 +228,6 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   primaryText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '800' },
-  note: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 40, marginTop: 4 },
-  noteText: { color: '#94A3B8', fontSize: 12.5, fontWeight: '600' },
+  note: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 44, marginTop: 4 },
+  noteText: { color: '#64748B', fontSize: 14, fontWeight: '700' },
 });
