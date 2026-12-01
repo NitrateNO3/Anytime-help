@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as SecureStore from 'expo-secure-store';
 import Toast from 'react-native-toast-message';
 import { AppAlert } from './AppAlert';
@@ -12,6 +13,29 @@ const API_URL = 'https://api.anytimehelp.co.in';
 // Largest profile photo a user can upload (the backend allows the same)
 export const MAX_PHOTO_MB = 2;
 const MAX_PHOTO_BYTES = MAX_PHOTO_MB * 1024 * 1024;
+
+// Avatars are shown small, so the photo is shrunk on the phone before upload:
+// longest side at most 800 px, JPEG at 70%. That is usually 60-150 KB instead
+// of a 1-3 MB camera photo, which keeps member lists and chats fast.
+const PHOTO_MAX_SIDE = 800;
+const PHOTO_JPEG_QUALITY = 0.7;
+
+// Resized JPEG of the picked photo, as base64
+async function shrinkPhoto(asset: ImagePicker.ImagePickerAsset): Promise<string> {
+  const context = ImageManipulator.manipulate(asset.uri);
+  const { width = 0, height = 0 } = asset;
+  if (width > PHOTO_MAX_SIDE || height > PHOTO_MAX_SIDE) {
+    context.resize(width >= height ? { width: PHOTO_MAX_SIDE } : { height: PHOTO_MAX_SIDE });
+  }
+  const image = await context.renderAsync();
+  try {
+    const result = await image.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY, base64: true });
+    if (!result.base64) throw new Error('Could not process photo');
+    return result.base64;
+  } finally {
+    try { image.release(); context.release(); } catch {}
+  }
+}
 
 // Lets other parts of the app (the required-photo popup) react at once when
 // the photo is added or removed
@@ -66,7 +90,7 @@ export default function ProfilePhotoPicker({
       const sizeMb = (bytes / (1024 * 1024)).toFixed(1);
       AppAlert.alert(
         'Photo Too Large',
-        `This photo is ${sizeMb} MB. Profile photos can be up to ${MAX_PHOTO_MB} MB. Please choose a smaller photo or crop it more.`,
+        `This photo is ${sizeMb} MB even after resizing. Profile photos can be up to ${MAX_PHOTO_MB} MB. Please choose another photo.`,
       );
       return;
     }
@@ -115,8 +139,24 @@ export default function ProfilePhotoPicker({
     mediaTypes: ['images'],
     allowsEditing: true,
     aspect: [1, 1],
-    quality: 0.5,
-    base64: true,
+    quality: 0.9,
+  };
+
+  // Shrink, then upload. Falls back to an error toast if the photo cannot be read.
+  const handlePicked = async (result: ImagePicker.ImagePickerResult) => {
+    if (result.canceled || !result.assets?.[0]?.uri) return;
+    setUploading(true);
+    let base64: string;
+    try {
+      base64 = await shrinkPhoto(result.assets[0]);
+    } catch (e) {
+      console.log('Photo resize failed', e);
+      setUploading(false);
+      Toast.show({ type: 'error', text1: 'Error', text2: 'Could not process this photo. Please try another one.' });
+      return;
+    }
+    setUploading(false);
+    upload(base64);
   };
 
   const takePhoto = async () => {
@@ -126,7 +166,7 @@ export default function ProfilePhotoPicker({
       return;
     }
     const result = await ImagePicker.launchCameraAsync(pickerOptions);
-    if (!result.canceled && result.assets?.[0]?.base64) upload(result.assets[0].base64);
+    handlePicked(result);
   };
 
   const pickFromGallery = async () => {
@@ -136,7 +176,7 @@ export default function ProfilePhotoPicker({
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync(pickerOptions);
-    if (!result.canceled && result.assets?.[0]?.base64) upload(result.assets[0].base64);
+    handlePicked(result);
   };
 
   const openOptions = () => {
@@ -147,7 +187,7 @@ export default function ProfilePhotoPicker({
     ];
     if (photoUrl) buttons.push({ text: 'Remove Photo', onPress: removePhoto });
     buttons.push({ text: 'Cancel', style: 'cancel' });
-    AppAlert.alert('Profile Photo', `Add or change your profile photo (max ${MAX_PHOTO_MB} MB)`, buttons);
+    AppAlert.alert('Profile Photo', 'Add or change your profile photo', buttons);
   };
 
   const badge = Math.max(20, Math.round(size * 0.36));

@@ -1,7 +1,7 @@
 {
   "name": "app",
   "main": "expo-router/entry",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "dependencies": {
     "@expo/ui": "~58.0.25",
     "@expo/vector-icons": "^15.0.3",
@@ -17,6 +17,7 @@
     "expo-device": "~58.0.5",
     "expo-font": "~58.0.11",
     "expo-image": "~58.0.18",
+    "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-linear-gradient": "~58.0.3",
     "expo-linking": "~58.0.15",
