@@ -57,7 +57,7 @@ export default function SubAdmins() {
   // Every area section of the admin panel a Sub-Admin can be given
   // (Officials, Partner Promo, Businesses etc. are platform-wide: Super Admin only)
   // A Sub-Admin can only hand out the sections it has itself (the server checks this too)
-  const allPermissions = ['Overview', 'Residents', 'Staff Team', 'Categories', 'Committee Members', 'Chat Groups', 'Community', 'Announcements', 'Banners', 'Staff Banner', 'Area Story', 'Directory', 'Sub-Admins'];
+  const allPermissions = ['Overview', 'Residents', 'Staff Team', 'Categories', 'Committee Members', 'Chat Groups', 'Community', 'Announcements', 'Area Story', 'Directory', 'Sub-Admins'];
   const availablePermissions = isSubAdmin ? allPermissions.filter(p => (adminUser?.permissions || []).includes(p)) : allPermissions;
   const allSelected = (list: string[]) => availablePermissions.every(p => list.includes(p));
   const toggleAll = (list: string[]) => allSelected(list)

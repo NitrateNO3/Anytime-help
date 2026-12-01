@@ -228,9 +228,8 @@ router.delete('/:id', async (req, res) => {
     }
 
     const SETUP_MODELS = [
-      'Announcement', 'Banner', 'BottomBanner', 'Category', 'ChatGroup', 'ChatMessage',
+      'Announcement', 'Category', 'ChatGroup', 'ChatMessage',
       'Community', 'CommunityMessage', 'CommunitySection', 'Department', 'Directory',
-      'StaffBanner',
     ];
     for (const name of SETUP_MODELS) {
       const M = model(name);

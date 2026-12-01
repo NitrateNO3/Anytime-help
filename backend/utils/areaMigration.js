@@ -10,9 +10,9 @@ const Area = require('../models/Area');
 const { runUnscoped, setDefaultArea } = require('./areaContext');
 
 const SCOPED_MODELS = [
-  'Announcement', 'Banner', 'BottomBanner', 'Category', 'ChatGroup', 'ChatMessage',
+  'Announcement', 'Category', 'ChatGroup', 'ChatMessage',
   'Community', 'CommunityMessage', 'CommunitySection', 'Complaint', 'Department',
-  'Directory', 'StaffBanner', 'User',
+  'Directory', 'User',
 ];
 
 // collection -> old single-field unique index name

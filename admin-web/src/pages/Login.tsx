@@ -102,7 +102,6 @@ export default function Login() {
         else if (perms.includes('Staff Team')) navigate('/staff');
         else if (perms.includes('Committee Members')) navigate('/members');
         else if (perms.includes('Announcements')) navigate('/announcements');
-        else if (perms.includes('Banners')) navigate('/banners');
         else if (perms.includes('Directory')) navigate('/directory');
         else navigate('/residents'); // fallback
       } else {

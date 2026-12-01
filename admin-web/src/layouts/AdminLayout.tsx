@@ -11,7 +11,7 @@ import AdminProfileCard from '../components/AdminProfileCard';
 // Platform-wide pages: only in the Super Admin view, never inside an area.
 // '/areas' lists every area and its admins, so it is hidden inside an area too
 // (the Super Admin goes back with the "Super Admin" option in the area switcher).
-const SUPER_ADMIN_ONLY = ['/areas', '/officials', '/maintenance', '/partner-promos', '/home-perks', '/sponsored-ads', '/businesses'];
+const SUPER_ADMIN_ONLY = ['/areas', '/officials', '/maintenance', '/banners', '/partner-promos', '/home-perks', '/sponsored-ads', '/businesses'];
 
 export default function AdminLayout() {
   const navigate = useNavigate();
@@ -90,6 +90,7 @@ export default function AdminLayout() {
   const platformItems: NavItem[] = isPlatformAdmin && !selectedArea ? [
     { to: '/areas', label: 'Areas', icon: MapPin },
     { to: '/officials', label: 'Officials', icon: BadgeCheck },
+    { to: '/banners', label: 'Banners', icon: ImageIcon },
     { to: '/partner-promos', label: 'Partner Promo', icon: Handshake },
     { to: '/home-perks', label: 'Why Residents Love', icon: Heart },
     { to: '/sponsored-ads', label: 'Sponsored Ads', icon: AdIcon },
@@ -113,7 +114,6 @@ export default function AdminLayout() {
     },
     hasAccess('Sub-Admins') && { to: '/subadmins', label: 'Sub-Admins', icon: UserCog },
     hasAccess('Announcements') && { to: '/announcements', label: 'Announcements', icon: Megaphone },
-    (hasAccess('Banners') || hasAccess('Staff Banner') || hasAccess('Staff Banners') || hasAccess('Announcements')) && { to: '/banners', label: 'Banners', icon: ImageIcon },
     // Area official page story (area Admin / Super Admin inside an area / Sub-Admin with 'Area Story')
     hasAccess('Area Story') && { to: '/area-story', label: 'Area Story', icon: Pin },
     hasAccess('Directory') && { to: '/directory', label: 'Directory', icon: BookOpen },

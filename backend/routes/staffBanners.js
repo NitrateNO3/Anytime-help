@@ -6,10 +6,9 @@ const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const StaffBanner = require('../models/StaffBanner');
 const { cache, clearCachePrefix } = require('../middleware/cache');
 const bannerAdmin = require('../middleware/bannerAdmin');
-const requireAreaForPublic = require('../middleware/requireAreaForPublic');
 
 // Who may change these banners
-const canManage = bannerAdmin(['Banners', 'Staff Banner', 'Staff Banners']);
+const canManage = bannerAdmin();
 
 // Configure Multer
 const storage = multer.memoryStorage();
@@ -96,7 +95,7 @@ const parseOffer = (raw) => {
 // @route   GET /api/staff-banners
 // @desc    Get banners filtered by target audience ('Staff' | 'Resident' | 'Member')
 // @access  Public
-router.get('/', requireAreaForPublic, cache(60), async (req, res) => {
+router.get('/', cache(60), async (req, res) => {
   try {
     const target = normalizeAudience(req.query.target || req.query.audience);
     // Residents and Members share one banner pool
@@ -127,7 +126,7 @@ router.get('/', requireAreaForPublic, cache(60), async (req, res) => {
 // @route   GET /api/staff-banners/:id
 // @desc    One live banner, for the app's offer details page
 // @access  Public
-router.get('/:id', requireAreaForPublic, cache(60), async (req, res) => {
+router.get('/:id', cache(60), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ msg: 'Banner not found' });
     const banner = await StaffBanner.findOne({
@@ -188,10 +187,10 @@ router.post('/upload', canManage, upload.single('image'), async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('staff_banner_changed', { action: 'create', banner: savedBanner });
-      io.emit('resident_banner_changed', { action: 'create', banner: savedBanner });
-      io.emit('member_banner_changed', { action: 'create', banner: savedBanner });
-      io.emit('banner_changed', { action: 'create', banner: savedBanner });
+      io.sockets.emit('staff_banner_changed', { action: 'create', banner: savedBanner });
+      io.sockets.emit('resident_banner_changed', { action: 'create', banner: savedBanner });
+      io.sockets.emit('member_banner_changed', { action: 'create', banner: savedBanner });
+      io.sockets.emit('banner_changed', { action: 'create', banner: savedBanner });
     }
 
     res.json(savedBanner);
@@ -271,10 +270,10 @@ router.put('/:id', canManage, upload.single('image'), async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('staff_banner_changed', { action: 'update', banner: updatedBanner });
-      io.emit('resident_banner_changed', { action: 'update', banner: updatedBanner });
-      io.emit('member_banner_changed', { action: 'update', banner: updatedBanner });
-      io.emit('banner_changed', { action: 'update', banner: updatedBanner });
+      io.sockets.emit('staff_banner_changed', { action: 'update', banner: updatedBanner });
+      io.sockets.emit('resident_banner_changed', { action: 'update', banner: updatedBanner });
+      io.sockets.emit('member_banner_changed', { action: 'update', banner: updatedBanner });
+      io.sockets.emit('banner_changed', { action: 'update', banner: updatedBanner });
     }
 
     res.json(updatedBanner);
@@ -307,10 +306,10 @@ router.delete('/:id', canManage, async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('staff_banner_changed', { action: 'delete', id: req.params.id });
-      io.emit('resident_banner_changed', { action: 'delete', id: req.params.id });
-      io.emit('member_banner_changed', { action: 'delete', id: req.params.id });
-      io.emit('banner_changed', { action: 'delete', id: req.params.id });
+      io.sockets.emit('staff_banner_changed', { action: 'delete', id: req.params.id });
+      io.sockets.emit('resident_banner_changed', { action: 'delete', id: req.params.id });
+      io.sockets.emit('member_banner_changed', { action: 'delete', id: req.params.id });
+      io.sockets.emit('banner_changed', { action: 'delete', id: req.params.id });
     }
 
     res.json({ msg: 'Banner deleted successfully' });

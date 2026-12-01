@@ -8,42 +8,31 @@ import '../index.css';
 
 type Category = 'top' | 'bottom' | 'login';
 
-const CATEGORIES: { key: Category; label: string; hint: string; icon: ReactNode; perms: string[] }[] = [
+const CATEGORIES: { key: Category; label: string; hint: string; icon: ReactNode }[] = [
   {
     key: 'top',
     label: 'Home Top Banners',
     hint: 'Header slider. Residents & Members share one set, Staff has its own.',
     icon: <ImageIcon size={18} />,
-    perms: ['Banners', 'Staff Banner', 'Staff Banners'],
   },
   {
     key: 'bottom',
     label: 'Bottom / Featured Banners',
     hint: 'Featured updates slider lower on the home screen.',
     icon: <Sliders size={18} />,
-    perms: ['Banners', 'Announcements'],
   },
   {
     key: 'login',
     label: 'Login Screen Banners',
     hint: 'Shown on the app login screen before sign-in.',
     icon: <LogIn size={18} />,
-    perms: ['Banners'],
   },
 ];
 
 export default function BannersHub() {
   const [params, setParams] = useSearchParams();
 
-  let adminUser: any = null;
-  try {
-    adminUser = JSON.parse(localStorage.getItem('adminUser') || 'null');
-  } catch {
-    adminUser = null;
-  }
-  const isSubAdmin = adminUser?.role === 'SubAdmin';
-  const perms: string[] = adminUser?.permissions || [];
-  const visible = CATEGORIES.filter((c) => !isSubAdmin || c.perms.some((p) => perms.includes(p)));
+  const visible = CATEGORIES;
 
   const requested = params.get('cat') as Category | null;
   const active: Category =
@@ -55,7 +44,7 @@ export default function BannersHub() {
       <header className="page-header" style={{ marginBottom: 16 }}>
         <div>
           <h1 className="page-title">Banners</h1>
-          <p className="page-subtitle">Pick a category to see which banner goes where in the app</p>
+          <p className="page-subtitle">Same banners in every area. Pick a category to see which banner goes where in the app</p>
         </div>
       </header>
 

@@ -4,10 +4,9 @@ const multer = require('multer');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const BottomBanner = require('../models/BottomBanner');
 const bannerAdmin = require('../middleware/bannerAdmin');
-const requireAreaForPublic = require('../middleware/requireAreaForPublic');
 
 // Who may change these banners
-const canManage = bannerAdmin(['Banners', 'Announcements']);
+const canManage = bannerAdmin();
 
 // Configure Multer (memory storage for buffer)
 const storage = multer.memoryStorage();
@@ -28,7 +27,7 @@ const notifySocket = (req) => {
   try {
     const io = req.app.get('io');
     if (io) {
-      io.emit('bottom_banners_changed');
+      io.sockets.emit('bottom_banners_changed');
     }
   } catch (e) {
     console.error('Socket emit error:', e);
@@ -38,7 +37,7 @@ const notifySocket = (req) => {
 // @route   GET /api/bottom-banners
 // @desc    Get bottom banners (by audience, active only for apps, or ?all=true for admin)
 // @access  Public
-router.get('/', requireAreaForPublic, async (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const rawTarget = req.query.target || req.query.audience;
     const target = normalizeAudience(rawTarget);

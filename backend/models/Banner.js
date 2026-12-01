@@ -11,6 +11,7 @@ const BannerSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
-BannerSchema.plugin(require('./plugins/areaScope'));
+// Universal: one set for every area, managed only by the platform Super Admin.
+// Deliberately NOT area scoped.
 
 module.exports = mongoose.model('Banner', BannerSchema);

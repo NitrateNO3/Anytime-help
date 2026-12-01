@@ -79,8 +79,6 @@ function IndexRedirect() {
     if (perms.includes('Chat Groups')) return <Navigate to="/chat-groups" replace />;
     if (perms.includes('Community') || perms.includes('Communities')) return <Navigate to="/communities" replace />;
     if (perms.includes('Announcements')) return <Navigate to="/announcements" replace />;
-    if (perms.includes('Banners')) return <Navigate to="/banners" replace />;
-    if (perms.includes('Staff Banner') || perms.includes('Staff Banners')) return <Navigate to="/banners?cat=top" replace />;
     if (perms.includes('Area Story')) return <Navigate to="/area-story" replace />;
     if (perms.includes('Directory')) return <Navigate to="/directory" replace />;
     if (perms.includes('Sub-Admins')) return <Navigate to="/subadmins" replace />;

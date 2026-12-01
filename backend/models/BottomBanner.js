@@ -42,6 +42,7 @@ const BottomBannerSchema = new mongoose.Schema({
 
 BottomBannerSchema.index({ targetAudience: 1, isActive: 1, order: 1 });
 
-BottomBannerSchema.plugin(require('./plugins/areaScope'));
+// Universal: one set for every area, managed only by the platform Super Admin.
+// Deliberately NOT area scoped.
 
 module.exports = mongoose.model('BottomBanner', BottomBannerSchema);
