@@ -6,6 +6,59 @@ const ChatMessage = require('../models/ChatMessage');
 const User = require('../models/User');
 const ChatReadState = require('../models/ChatReadState');
 const { sendPushNotifications } = require('../utils/push');
+const multer = require('multer');
+const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+
+// Chat media: short videos (the app caps them at 15 seconds) and voice notes
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 15;
+const chatUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_VIDEO_BYTES, files: 1 } });
+
+const MEDIA_EXT = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/3gpp': '3gp',
+  'video/webm': 'webm',
+  'audio/mp4': 'm4a',
+  'audio/m4a': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/mpeg': 'mp3',
+  'audio/3gpp': '3gp',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+};
+
+// Attachments must point at files this server uploaded to S3
+const isOwnMediaUrl = (url) => typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\.amazonaws\.com\/chat\//i.test(url);
+
+const cleanAttachments = (list) => {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 1)
+    .filter((a) => a && isOwnMediaUrl(a.url) && ['video', 'audio'].includes(a.type))
+    .map((a) => {
+      const duration = Number(a.duration);
+      return {
+        url: a.url,
+        type: a.type,
+        name: typeof a.name === 'string' ? a.name.slice(0, 120) : undefined,
+        mime: typeof a.mime === 'string' ? a.mime.slice(0, 60) : undefined,
+        duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+      };
+    });
+};
+
+// Short text for the chat list and push notifications
+const messagePreview = (msg) => {
+  if (msg.is_deleted) return 'This message was deleted';
+  if (msg.text) return msg.text;
+  const a = (msg.attachments || [])[0];
+  if (a && a.type === 'video') return 'Video';
+  if (a && a.type === 'audio') return 'Voice message';
+  return 'Sent an attachment';
+};
 
 // Unread counting starts when the feature shipped, so old history does not
 // show up as hundreds of unread messages for everyone.
@@ -62,7 +115,7 @@ const refreshGroupLastMessage = async (groupId, io) => {
   const latest = await ChatMessage.findOne({ group_id: groupId }).sort({ createdAt: -1, _id: -1 }).lean();
   const last_message = latest
     ? {
-        text: latest.is_deleted ? 'This message was deleted' : (latest.text || 'Sent an attachment'),
+        text: messagePreview(latest),
         sender_id: latest.sender,
         sender_name: latest.sender_name,
         sender_role: latest.sender_role,
@@ -91,9 +144,9 @@ const notifyGroupMessage = async (group, msg, sender) => {
   }).select('_id expoPushToken').lean();
   if (!recipients.length) return;
 
-  const text = msg.text || '';
+  const text = messagePreview(msg);
   const preview = text.length > 140 ? `${text.slice(0, 137)}...` : text;
-  const body = `${msg.sender_name}: ${preview || 'Sent an attachment'}`;
+  const body = `${msg.sender_name}: ${preview}`;
   const base = { type: 'chat', groupId: group._id.toString(), groupName: group.name, groupType: group.group_type || '' };
 
   // canSend decides whether the chat opens with the message box
@@ -541,6 +594,59 @@ router.get('/groups/:id/messages', auth, async (req, res) => {
   }
 });
 
+// @route   POST api/chat/groups/:id/upload
+// @desc    Upload a short video or a voice note for a chat message (multipart field "file").
+//          Returns the attachment to send with POST /groups/:id/messages.
+// @access  Private (users who can send in the group)
+router.post('/groups/:id/upload', auth, (req, res, next) => {
+  chatUpload.single('file')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ msg: 'File is too large. Videos can be up to 50 MB.' });
+    return res.status(400).json({ msg: 'Could not read the uploaded file' });
+  });
+}, async (req, res) => {
+  try {
+    const group = await ChatGroup.findById(req.params.id)
+      .select('_id members view_only_members can_other_members_view can_residents_view is_active');
+    if (!group || !group.is_active) return res.status(404).json({ msg: 'Chat group not found' });
+    if (!getGroupPermissions(group, req.user).can_send) {
+      return res.status(403).json({ msg: 'Read-only access: You are not authorized to send messages in this group' });
+    }
+
+    const file = req.file;
+    if (!file) return res.status(400).json({ msg: 'No file uploaded' });
+    const mime = (file.mimetype || '').toLowerCase();
+    const type = mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null;
+    if (!type) return res.status(400).json({ msg: 'Only videos and voice messages can be sent' });
+    if (type === 'audio' && file.size > MAX_AUDIO_BYTES) {
+      return res.status(413).json({ msg: 'Voice message is too large' });
+    }
+
+    // Duration is measured on the phone; the server only rejects obvious overruns
+    const duration = Number(req.body.duration);
+    if (type === 'video' && Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.9) {
+      return res.status(400).json({ msg: `Video must be ${MAX_VIDEO_SECONDS} seconds or shorter` });
+    }
+
+    const ext = MEDIA_EXT[mime] || (type === 'video' ? 'mp4' : 'm4a');
+    const result = await uploadToS3(file.buffer, `chat/${type === 'video' ? 'videos' : 'voice'}`, { mimeType: mime, ext });
+
+    res.status(201).json({
+      success: true,
+      attachment: {
+        url: result.secure_url,
+        type,
+        mime,
+        name: type === 'video' ? 'Video' : 'Voice message',
+        duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+      },
+    });
+  } catch (err) {
+    console.error('Error uploading chat media:', err);
+    res.status(500).json({ msg: 'Could not upload the file. Please try again.' });
+  }
+});
+
 // @route   POST api/chat/groups/:id/messages
 // @desc    Send a message (Supports WhatsApp-style Reply)
 // @access  Private (Assigned Members or Admins only)
@@ -558,8 +664,10 @@ router.post('/groups/:id/messages', auth, async (req, res) => {
       });
     }
 
-    const { text, attachments, reply_to_message_id } = req.body;
-    if ((!text || !text.trim()) && (!attachments || attachments.length === 0)) {
+    const { reply_to_message_id } = req.body;
+    const text = typeof req.body.text === 'string' ? req.body.text : '';
+    const attachments = cleanAttachments(req.body.attachments);
+    if (!text.trim() && attachments.length === 0) {
       return res.status(400).json({ msg: 'Message text or attachment is required' });
     }
 
@@ -580,7 +688,7 @@ router.post('/groups/:id/messages', auth, async (req, res) => {
         replyPayload = {
           message_id: parentMsg._id,
           sender_name: replySenderName,
-          text: parentMsg.is_deleted ? 'This message was deleted' : parentMsg.text
+          text: messagePreview(parentMsg)
         };
       }
     }
@@ -603,8 +711,8 @@ router.post('/groups/:id/messages', auth, async (req, res) => {
       sender_name: senderName,
       sender_role: req.user.role,
       sender_designation: senderDesignation,
-      text: (text || '').trim(),
-      attachments: attachments || [],
+      text: text.trim(),
+      attachments,
       reply_to: replyPayload,
       read_by: [req.user._id]
     });
@@ -614,7 +722,7 @@ router.post('/groups/:id/messages', auth, async (req, res) => {
 
     // Update last_message in group for fast preview
     group.last_message = {
-      text: newMsg.text || 'Sent an attachment',
+      text: messagePreview(newMsg),
       sender_id: req.user._id,
       sender_name: senderName,
       sender_role: req.user.role,
@@ -665,6 +773,10 @@ router.put('/messages/:message_id', auth, async (req, res) => {
     // Only the original author can edit their message
     if (message.sender.toString() !== req.user._id.toString()) {
       return res.status(403).json({ msg: 'You can only edit your own messages' });
+    }
+
+    if (!message.text && (message.attachments || []).length) {
+      return res.status(400).json({ msg: 'Videos and voice messages cannot be edited' });
     }
 
     // Save previous version to edit_history
@@ -718,11 +830,16 @@ router.delete('/messages/:message_id', auth, async (req, res) => {
       return res.status(403).json({ msg: 'You are not authorized to delete this message' });
     }
 
+    const mediaUrls = (message.attachments || []).map((a) => a.url).filter(isOwnMediaUrl);
+
     message.is_deleted = true;
     message.text = 'This message was deleted';
     message.attachments = [];
     message.deleted_at = new Date();
     await message.save();
+
+    // The file is not needed once the message is gone
+    mediaUrls.forEach((url) => deleteFromS3(url).catch(() => {}));
 
     const io = req.app.get('io');
     if (io) {

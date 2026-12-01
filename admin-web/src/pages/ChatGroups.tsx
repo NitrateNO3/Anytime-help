@@ -1224,10 +1224,21 @@ export default function ChatGroups() {
                           </div>
                         )}
 
+                        {/* Video / voice note sent from the app */}
+                        {!msg.is_deleted && (msg.attachments || []).map((a: any, i: number) => (
+                          a.type === 'video' ? (
+                            <video key={i} src={a.url} controls preload="metadata" style={{ display: 'block', width: 240, maxWidth: '100%', borderRadius: 10, background: '#000', margin: '4px 0' }} />
+                          ) : a.type === 'audio' ? (
+                            <audio key={i} src={a.url} controls preload="none" style={{ display: 'block', width: 240, maxWidth: '100%', margin: '4px 0' }} />
+                          ) : null
+                        ))}
+
                         {/* Message Text */}
-                        <div style={{ fontStyle: msg.is_deleted ? 'italic' : 'normal', opacity: msg.is_deleted ? 0.75 : 1 }}>
-                          {msg.is_deleted ? 'This message was deleted' : msg.text}
-                        </div>
+                        {(msg.is_deleted || msg.text) && (
+                          <div style={{ fontStyle: msg.is_deleted ? 'italic' : 'normal', opacity: msg.is_deleted ? 0.75 : 1 }}>
+                            {msg.is_deleted ? 'This message was deleted' : msg.text}
+                          </div>
+                        )}
 
                         {/* Metadata & Actions */}
                         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 10, opacity: 0.75 }}>

@@ -37,7 +37,7 @@ function resolveMimeAndExt(input, mimeHint) {
  * Upload a Buffer, DataURI, or Multer file to AWS S3
  * @param {Buffer|string|object} fileInput - Buffer, base64 dataURI, or req/file object
  * @param {string} folder - Target folder inside bucket (e.g., 'complaints', 'banners')
- * @param {object} [options] - Optional custom filename or mimetype
+ * @param {object} [options] - Optional mimeType and file extension (ext) overrides
  * @returns {Promise<{ secure_url: string, url: string, public_id: string, key: string }>}
  */
 async function uploadToS3(fileInput, folder = 'general', options = {}) {
@@ -76,7 +76,9 @@ async function uploadToS3(fileInput, folder = 'general', options = {}) {
     throw new Error('Unsupported file input type for S3 upload');
   }
 
-  const { mime, ext } = resolveMimeAndExt(fileInput, mimeHint);
+  const resolved = resolveMimeAndExt(fileInput, mimeHint);
+  const mime = resolved.mime;
+  const ext = options.ext || resolved.ext;
   const rawFolder = folder.replace(/^\/+|\/+$/g, '').replace(/^anytime_help\/?/, '');
   const FOLDER_MAP = {
     'bottombanners': 'bottom-banners',

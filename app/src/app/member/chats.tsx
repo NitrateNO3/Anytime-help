@@ -90,7 +90,7 @@ export default function MemberChatsScreen() {
             return {
               ...g,
               last_message: {
-                text: newMsg.text || 'Sent an attachment',
+                text: newMsg.text || (newMsg.attachments?.[0]?.type === 'video' ? 'Video' : newMsg.attachments?.[0]?.type === 'audio' ? 'Voice message' : 'Sent an attachment'),
                 sender_name: newMsg.sender_name || 'Member',
                 timestamp: newMsg.createdAt || new Date().toISOString()
               }

@@ -20,6 +20,7 @@
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Anytime Help uses your location to identify your residential society and accurately pinpoint civic issues (such as street light faults or water leakages) when you report a complaint.",
         "NSCameraUsageDescription": "Anytime Help requires camera access so you can take and attach real-time photos of issues (such as broken tiles or electrical repairs) when reporting a complaint.",
         "NSPhotoLibraryUsageDescription": "Anytime Help requires photo library access to allow you to select and upload photos or evidence related to your civic complaints and maintenance requests.",
+        "NSMicrophoneUsageDescription": "Anytime Help requires microphone access so you can record voice messages and videos to send in your society chat groups.",
         "NSPhotoLibraryAddUsageDescription": "Anytime Help requires photo library access to save photos or evidence related to your civic complaints and maintenance requests."
       }
     },
@@ -82,10 +83,18 @@
         "expo-image-picker",
         {
           "photosPermission": "Anytime Help requires photo library access to allow you to select and upload photos or evidence related to your civic complaints and maintenance requests.",
-          "cameraPermission": "Anytime Help requires camera access so you can take and attach real-time photos of issues (such as broken tiles or electrical repairs) when reporting a complaint."
+          "cameraPermission": "Anytime Help requires camera access so you can take and attach real-time photos of issues (such as broken tiles or electrical repairs) when reporting a complaint, or record short videos for your society chat groups.",
+          "microphonePermission": "Anytime Help requires microphone access so you can record voice messages and videos to send in your society chat groups."
         }
       ],
-      "expo-build-properties"
+      "expo-build-properties",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Anytime Help requires microphone access so you can record voice messages and videos to send in your society chat groups."
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true

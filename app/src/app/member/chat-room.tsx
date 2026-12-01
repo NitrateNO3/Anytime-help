@@ -21,6 +21,16 @@ import { io, Socket } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 import { getChatCacheUserId, chatRoomCacheKey } from '../../utils/chatCache';
 import { markChatRead, setActiveChatGroup } from '../../utils/chatUnread';
+import * as ImagePicker from 'expo-image-picker';
+import {
+  useAudioRecorder,
+  useAudioRecorderState,
+  RecordingPresets,
+  RecordingOptions,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+} from 'expo-audio';
+import { VoiceNotePlayer, VideoTile, VideoViewer, formatDuration, readVideoDuration, MAX_VIDEO_SECONDS } from '../../components/chat/ChatMedia';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -30,6 +40,32 @@ const CACHE_LIMIT = 60;        // newest messages kept on the phone per chat
 const SAFETY_SYNC_MS = 20000;  // light catch-up in case a socket event was missed
 const GROUP_GAP_MS = 5 * 60 * 1000; // consecutive messages within 5 min are grouped
 
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_VOICE_SECONDS = 5 * 60;
+// AAC in .m4a plays on both Android and iOS; mono is plenty for speech
+const VOICE_RECORDING: RecordingOptions = {
+  ...RecordingPresets.HIGH_QUALITY,
+  numberOfChannels: 1,
+  bitRate: 64000,
+};
+
+interface ChatAttachment {
+  url: string;
+  type: 'image' | 'video' | 'audio' | 'file';
+  name?: string;
+  mime?: string;
+  duration?: number;
+}
+
+// A video or voice note on the phone that has not been uploaded yet
+interface LocalMedia {
+  uri: string;
+  type: 'video' | 'audio';
+  mime: string;
+  name: string;
+  duration?: number;
+}
+
 interface ChatMessageItem {
   _id: string;
   group_id: string;
@@ -38,6 +74,7 @@ interface ChatMessageItem {
   sender_role: string;
   sender_designation?: string;
   text: string;
+  attachments?: ChatAttachment[];
   reply_to?: {
     message_id: string;
     sender_name: string;
@@ -51,7 +88,21 @@ interface ChatMessageItem {
   is_optimistic?: boolean;
   failed?: boolean;
   reply_to_message_id?: string;
+  local_media?: LocalMedia;
 }
+
+const mediaOf = (m: ChatMessageItem): ChatAttachment | undefined =>
+  (m.attachments || []).find((a) => a.type === 'video' || a.type === 'audio');
+
+// One line describing a message, for quotes, search results and previews
+const previewText = (m: ChatMessageItem) => {
+  if (m.is_deleted) return 'This message was deleted';
+  if (m.text) return m.text;
+  const type = mediaOf(m)?.type || m.local_media?.type;
+  if (type === 'video') return 'Video';
+  if (type === 'audio') return 'Voice message';
+  return '';
+};
 
 type ListRow =
   | { kind: 'msg'; key: string; msg: ChatMessageItem; firstOfGroup: boolean; lastOfGroup: boolean }
@@ -113,7 +164,12 @@ const mergeMessages = (prev: ChatMessageItem[], incoming: ChatMessageItem[]) => 
     const real = merged.filter((m) => !isTemp(m));
     merged = merged.filter((m) => {
       if (!isTemp(m) || m.failed) return true;
-      return !real.some((r) => r.text.trim() === m.text.trim() && idOf(r.sender) === idOf(m.sender)
+      // Media is matched by its uploaded file; before the upload finishes there is no match
+      if (m.local_media) {
+        const url = mediaOf(m)?.url;
+        return !url || !real.some((r) => mediaOf(r)?.url === url);
+      }
+      return !real.some((r) => (r.text || '').trim() === m.text.trim() && idOf(r.sender) === idOf(m.sender)
         && new Date(r.createdAt).getTime() >= new Date(m.createdAt).getTime() - 60000);
     });
   }
@@ -278,6 +334,14 @@ export default function MemberChatRoomScreen() {
   const [editingMessage, setEditingMessage] = useState<ChatMessageItem | null>(null);
   const [actionMessage, setActionMessage] = useState<ChatMessageItem | null>(null);
 
+  // Video / voice note
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [videoUri, setVideoUri] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const recorder = useAudioRecorder(VOICE_RECORDING);
+  const recorderState = useAudioRecorderState(recorder, 250);
+  const recordingRef = useRef(false);
+
   // Jump to a message (reply quote / search result) and flash it
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const pendingJumpRef = useRef<string | null>(null);
@@ -361,13 +425,17 @@ export default function MemberChatRoomScreen() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (videoUri) { setVideoUri(null); return true; }
+      if (attachOpen) { setAttachOpen(false); return true; }
+      if (recordingRef.current) { cancelRecording(); return true; }
       if (actionMessage) { setActionMessage(null); return true; }
       if (searchOpen) { setSearchOpen(false); setSearchQuery(''); setSearchResults([]); return true; }
       handleBackToChats();
       return true;
     });
     return () => sub.remove();
-  }, [handleBackToChats, actionMessage, searchOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handleBackToChats, actionMessage, searchOpen, videoUri, attachOpen]);
 
   // ---------- data ----------
 
@@ -617,7 +685,7 @@ export default function MemberChatRoomScreen() {
 
     socket.on('message_deleted', ({ message_id, group_id }: any) => {
       if (group_id && idOf(group_id) !== cleanGroupId) return;
-      setMessages((prev) => prev.map((m) => (m._id === message_id ? { ...m, text: 'This message was deleted', is_deleted: true } : m)));
+      setMessages((prev) => prev.map((m) => (m._id === message_id ? { ...m, text: 'This message was deleted', is_deleted: true, attachments: [] } : m)));
     });
 
     socket.on('user_typing', ({ groupId: tGid, userName, isTyping }: any) => {
@@ -699,12 +767,42 @@ export default function MemberChatRoomScreen() {
     setUnseenCount(0);
   };
 
-  const postMessage = async (tempId: string, text: string, replyId?: string) => {
+  // Multipart upload of a local video / voice note; returns the attachment to send
+  const uploadMedia = async (media: LocalMedia): Promise<ChatAttachment> => {
+    const token = await getToken();
+    const form = new FormData();
+    form.append('file', { uri: media.uri, name: media.name, type: media.mime } as any);
+    if (media.duration) form.append('duration', String(media.duration));
+    const res = await fetch(`${API_URL}/chat/groups/${cleanGroupId}/upload`, {
+      method: 'POST',
+      headers: { 'x-auth-token': token || '', Accept: 'application/json' },
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.attachment?.url) {
+      const err: any = new Error(data?.msg || 'Upload failed');
+      err.response = { status: res.status, data };
+      throw err;
+    }
+    return data.attachment;
+  };
+
+  const postMessage = async (tempId: string, text: string, replyId?: string, media?: LocalMedia, uploaded?: ChatAttachment) => {
     try {
+      let attachment = uploaded;
+      if (media && !attachment) {
+        attachment = await uploadMedia(media);
+        const done = attachment;
+        // Remember the upload so a failed send can retry without uploading again
+        setMessages((prev) => prev.map((m) => (m._id === tempId ? { ...m, attachments: [done] } : m)));
+      }
+      const body: any = { text };
+      if (replyId) body.reply_to_message_id = replyId;
+      if (attachment) body.attachments = [attachment];
       const token = await getToken();
       const res = await axios.post(
         `${API_URL}/chat/groups/${cleanGroupId}/messages`,
-        replyId ? { text, reply_to_message_id: replyId } : { text },
+        body,
         { headers: { 'x-auth-token': token } },
       );
       const sent: ChatMessageItem | undefined = res.data?.message;
@@ -715,9 +813,174 @@ export default function MemberChatRoomScreen() {
       // Keep the message on screen, marked as failed, so it can be retried
       setMessages((prev) => prev.map((m) => (m._id === tempId ? { ...m, failed: true } : m)));
       const msg = err?.response?.data?.msg;
-      if (msg && err?.response?.status === 403) AppAlert.alert('Not sent', msg);
+      const status = err?.response?.status;
+      if (msg && (status === 403 || status === 413 || (media && status === 400))) AppAlert.alert('Not sent', msg);
     }
   };
+
+  // Show a video / voice note in the chat right away and upload it in the background
+  const sendMedia = (media: LocalMedia) => {
+    const me = currentUserRef.current;
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const reply = replyingTo;
+    const optimistic: ChatMessageItem = {
+      _id: tempId,
+      group_id: cleanGroupId,
+      sender: idOf(me),
+      sender_name: me?.member_id || me?.name || 'You',
+      sender_role: me?.role || 'Member',
+      sender_designation: me?.designation || '',
+      text: '',
+      local_media: media,
+      reply_to: reply ? { message_id: reply._id, sender_name: displayNameFor(reply), text: previewText(reply) } : undefined,
+      reply_to_message_id: reply?._id,
+      createdAt: new Date().toISOString(),
+      is_optimistic: true,
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setReplyingTo(null);
+    scrollToLatest();
+    postMessage(tempId, '', reply?._id, media);
+  };
+
+  // ---------- video ----------
+
+  const pickVideo = async (fromCamera: boolean) => {
+    setAttachOpen(false);
+    try {
+      const perm = fromCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        AppAlert.alert(
+          'Permission needed',
+          fromCamera ? 'Allow camera access to record a video.' : 'Allow photo library access to choose a video.',
+          [{ text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => Linking.openSettings() }],
+        );
+        return;
+      }
+
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['videos'],
+        videoMaxDuration: MAX_VIDEO_SECONDS,
+        // iOS lets the user trim a longer gallery video down to the limit
+        allowsEditing: Platform.OS === 'ios',
+        videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+      };
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+
+      let seconds = asset.duration ? asset.duration / 1000 : null;
+      if (!seconds) seconds = await readVideoDuration(asset.uri);
+      if (!seconds) {
+        AppAlert.alert('Video not supported', 'Could not read the length of this video. Please try another one.');
+        return;
+      }
+      // Small allowance: camera apps often stop a few milliseconds past the limit
+      if (seconds > MAX_VIDEO_SECONDS + 0.5) {
+        AppAlert.alert(
+          'Video too long',
+          `Videos can be up to ${MAX_VIDEO_SECONDS} seconds. This one is ${Math.round(seconds)} seconds.`,
+        );
+        return;
+      }
+      if (asset.fileSize && asset.fileSize > MAX_VIDEO_BYTES) {
+        AppAlert.alert('Video too large', 'This video is larger than 50 MB. Please record a smaller one.');
+        return;
+      }
+
+      const lower = (asset.fileName || asset.uri).toLowerCase();
+      const isMov = lower.endsWith('.mov');
+      const mime = asset.mimeType && asset.mimeType.startsWith('video/')
+        ? asset.mimeType
+        : (isMov ? 'video/quicktime' : 'video/mp4');
+      sendMedia({
+        uri: asset.uri,
+        type: 'video',
+        mime,
+        name: asset.fileName || (isMov ? 'video.mov' : 'video.mp4'),
+        duration: Math.min(seconds, MAX_VIDEO_SECONDS),
+      });
+    } catch (e) {
+      console.log('Video pick failed:', e);
+      AppAlert.alert('Error', 'Could not open the video. Please try again.');
+    }
+  };
+
+  // ---------- voice note ----------
+
+  const startRecording = async () => {
+    if (recordingRef.current) return;
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        AppAlert.alert(
+          'Microphone needed',
+          'Allow microphone access to send voice messages.',
+          [{ text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => Linking.openSettings() }],
+        );
+        return;
+      }
+      Keyboard.dismiss();
+      stopTyping();
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      recordingRef.current = true;
+      setIsRecording(true);
+    } catch (e) {
+      console.log('Recording failed to start:', e);
+      recordingRef.current = false;
+      setIsRecording(false);
+      AppAlert.alert('Error', 'Could not start recording. Please try again.');
+    }
+  };
+
+  const finishRecording = async (send: boolean) => {
+    if (!recordingRef.current) return;
+    recordingRef.current = false;
+    let millis = recorderState.durationMillis || 0;
+    try { millis = recorder.getStatus().durationMillis || millis; } catch {}
+    const seconds = millis / 1000;
+    setIsRecording(false);
+    try {
+      await recorder.stop();
+    } catch {}
+    setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+    const uri = recorder.uri;
+    if (!send || !uri) return;
+    if (seconds < 1) {
+      AppAlert.alert('Too short', 'Voice message was too short. Tap the mic, speak, then tap send.');
+      return;
+    }
+    sendMedia({ uri, type: 'audio', mime: 'audio/mp4', name: 'voice.m4a', duration: seconds });
+  };
+
+  const cancelRecording = () => { finishRecording(false); };
+
+  // Long voice notes stop and send themselves at the limit
+  useEffect(() => {
+    if (isRecording && recorderState.durationMillis >= MAX_VOICE_SECONDS * 1000) finishRecording(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecording, recorderState.durationMillis]);
+
+  // Leaving the chat or the app while recording discards the recording
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' && recordingRef.current) finishRecording(false);
+    });
+    return () => {
+      sub.remove();
+      if (recordingRef.current) {
+        recordingRef.current = false;
+        try { recorder.stop().catch(() => {}); } catch {}
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSendOrUpdate = async () => {
     const text = inputText.trim();
@@ -751,7 +1014,7 @@ export default function MemberChatRoomScreen() {
       sender_role: me?.role || 'Member',
       sender_designation: me?.designation || '',
       text,
-      reply_to: reply ? { message_id: reply._id, sender_name: displayNameFor(reply), text: reply.text } : undefined,
+      reply_to: reply ? { message_id: reply._id, sender_name: displayNameFor(reply), text: previewText(reply) } : undefined,
       reply_to_message_id: reply?._id,
       createdAt: new Date().toISOString(),
       is_optimistic: true,
@@ -766,7 +1029,7 @@ export default function MemberChatRoomScreen() {
 
   const retrySend = (m: ChatMessageItem) => {
     setMessages((prev) => prev.map((x) => (x._id === m._id ? { ...x, failed: false } : x)));
-    postMessage(m._id, m.text, m.reply_to_message_id);
+    postMessage(m._id, m.text, m.reply_to_message_id, m.local_media, m.local_media ? mediaOf(m) : undefined);
   };
 
   const deleteMessage = (msgId: string) => {
@@ -776,7 +1039,7 @@ export default function MemberChatRoomScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          setMessages((prev) => prev.map((m) => (m._id === msgId ? { ...m, text: 'This message was deleted', is_deleted: true } : m)));
+          setMessages((prev) => prev.map((m) => (m._id === msgId ? { ...m, text: 'This message was deleted', is_deleted: true, attachments: [] } : m)));
           try {
             const token = await getToken();
             await axios.delete(`${API_URL}/chat/messages/${msgId}`, { headers: { 'x-auth-token': token } });
@@ -897,6 +1160,10 @@ export default function MemberChatRoomScreen() {
     const pending = isTemp(m) && !m.failed;
     const canSwipe = isWriteAllowed && !m.is_deleted && !isTemp(m);
     const openActions = () => { if (!m.is_deleted && !isTemp(m)) { Keyboard.dismiss(); setActionMessage(m); } };
+    const media = mediaOf(m);
+    const mediaType = media?.type || m.local_media?.type;
+    const mediaUri = m.local_media?.uri || media?.url;
+    const mediaDuration = media?.duration || m.local_media?.duration;
 
     return (
       <SwipeToReply enabled={canSwipe} onReply={() => { setEditingMessage(null); setReplyingTo(m); }}>
@@ -951,6 +1218,19 @@ export default function MemberChatRoomScreen() {
             </Pressable>
           ) : null}
 
+          {!m.is_deleted && mediaType === 'video' && mediaUri ? (
+            <VideoTile
+              duration={mediaDuration}
+              isMe={isMe}
+              uploading={pending}
+              onPress={() => { Keyboard.dismiss(); setVideoUri(mediaUri); }}
+              onLongPress={openActions}
+            />
+          ) : null}
+          {!m.is_deleted && mediaType === 'audio' && mediaUri ? (
+            <VoiceNotePlayer uri={mediaUri} duration={mediaDuration} isMe={isMe} onLongPress={openActions} />
+          ) : null}
+
           {/* Text and time share one wrapping row: short messages keep the time
               on the same line, long ones push it to its own line, never overlapping */}
           <View style={styles.bodyRow}>
@@ -959,7 +1239,7 @@ export default function MemberChatRoomScreen() {
                 <Ionicons name="ban-outline" size={14} color={isMe ? 'rgba(255,255,255,0.75)' : '#94A3B8'} />
                 <Text style={[styles.deletedText, isMe && { color: 'rgba(255,255,255,0.8)' }]}>This message was deleted</Text>
               </View>
-            ) : (
+            ) : !m.text ? null : (
               <LinkedText
                 text={m.text}
                 style={[styles.msgText, isMe ? styles.msgTextMe : styles.msgTextOther]}
@@ -1004,7 +1284,7 @@ export default function MemberChatRoomScreen() {
   const actionIsMine = actionMessage ? idOf(actionMessage.sender) === myId : false;
   const actions = actionMessage ? [
     isWriteAllowed && { key: 'reply', icon: 'arrow-undo-outline', label: 'Reply', onPress: () => setReplyingTo(actionMessage) },
-    actionIsMine && { key: 'edit', icon: 'create-outline', label: 'Edit', onPress: () => { setEditingMessage(actionMessage); setReplyingTo(null); setInputText(actionMessage.text); } },
+    actionIsMine && !!actionMessage.text && !mediaOf(actionMessage) && { key: 'edit', icon: 'create-outline', label: 'Edit', onPress: () => { setEditingMessage(actionMessage); setReplyingTo(null); setInputText(actionMessage.text); } },
     (actionIsMine || iAmAdmin) && { key: 'delete', icon: 'trash-outline', label: 'Delete', danger: true, onPress: () => deleteMessage(actionMessage._id) },
   ].filter(Boolean) as { key: string; icon: any; label: string; danger?: boolean; onPress: () => void }[] : [];
 
@@ -1173,7 +1453,7 @@ export default function MemberChatRoomScreen() {
                   <Text style={[styles.contextTitle, editingMessage && { color: '#B45309' }]} numberOfLines={1}>
                     {editingMessage ? 'Edit message' : `Replying to ${displayNameFor(replyingTo!)}`}
                   </Text>
-                  <Text style={styles.contextText} numberOfLines={1}>{(editingMessage || replyingTo)!.text}</Text>
+                  <Text style={styles.contextText} numberOfLines={1}>{previewText((editingMessage || replyingTo)!)}</Text>
                 </View>
                 <TouchableOpacity
                   hitSlop={10}
@@ -1186,25 +1466,57 @@ export default function MemberChatRoomScreen() {
               </View>
             )}
 
-            <View style={styles.inputRow}>
-              <TextInput
-                style={styles.input}
-                placeholder="Message"
-                placeholderTextColor="#94A3B8"
-                value={inputText}
-                onChangeText={handleTextChange}
-                multiline
-                maxLength={1000}
-              />
-              <TouchableOpacity
-                style={[styles.sendBtn, !inputText.trim() && styles.sendBtnDisabled]}
-                onPress={handleSendOrUpdate}
-                disabled={!inputText.trim()}
-                activeOpacity={0.8}
-              >
-                <Ionicons name={editingMessage ? 'checkmark' : 'send'} size={18} color="#FFFFFF" style={!editingMessage && { marginLeft: 2 }} />
-              </TouchableOpacity>
-            </View>
+            {isRecording ? (
+              <View style={styles.inputRow}>
+                <TouchableOpacity style={styles.recCancelBtn} onPress={cancelRecording} hitSlop={6} activeOpacity={0.8}>
+                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                </TouchableOpacity>
+                <View style={styles.recBar}>
+                  <View style={styles.recDot} />
+                  <Text style={styles.recTime}>{formatDuration(recorderState.durationMillis / 1000)}</Text>
+                  <Text style={styles.recHint} numberOfLines={1}>Recording voice message</Text>
+                </View>
+                <TouchableOpacity style={styles.sendBtn} onPress={() => finishRecording(true)} activeOpacity={0.8}>
+                  <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.inputRow}>
+                {!editingMessage && (
+                  <TouchableOpacity
+                    style={styles.attachBtn}
+                    onPress={() => { Keyboard.dismiss(); setAttachOpen(true); }}
+                    hitSlop={6}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="videocam-outline" size={23} color="#475569" />
+                  </TouchableOpacity>
+                )}
+                <TextInput
+                  style={styles.input}
+                  placeholder="Message"
+                  placeholderTextColor="#94A3B8"
+                  value={inputText}
+                  onChangeText={handleTextChange}
+                  multiline
+                  maxLength={1000}
+                />
+                {inputText.trim() || editingMessage ? (
+                  <TouchableOpacity
+                    style={[styles.sendBtn, !inputText.trim() && styles.sendBtnDisabled]}
+                    onPress={handleSendOrUpdate}
+                    disabled={!inputText.trim()}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name={editingMessage ? 'checkmark' : 'send'} size={18} color="#FFFFFF" style={!editingMessage && { marginLeft: 2 }} />
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={styles.sendBtn} onPress={startRecording} activeOpacity={0.8}>
+                    <Ionicons name="mic" size={20} color="#FFFFFF" />
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
           </View>
         ) : (
           <View style={styles.viewOnlyFooter}>
@@ -1223,7 +1535,7 @@ export default function MemberChatRoomScreen() {
             {actionMessage && (
               <View style={styles.sheetPreview}>
                 <Text style={styles.sheetPreviewName} numberOfLines={1}>{displayNameFor(actionMessage)}</Text>
-                <Text style={styles.sheetPreviewText} numberOfLines={3}>{actionMessage.text}</Text>
+                <Text style={styles.sheetPreviewText} numberOfLines={3}>{previewText(actionMessage)}</Text>
               </View>
             )}
             {actions.length === 0 ? (
@@ -1241,6 +1553,31 @@ export default function MemberChatRoomScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Send a video */}
+      <Modal visible={attachOpen} transparent animationType="fade" onRequestClose={() => setAttachOpen(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setAttachOpen(false)}>
+          <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]} onPress={() => {}}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.attachTitle}>Send a video</Text>
+            <Text style={styles.attachSub}>Videos can be up to {MAX_VIDEO_SECONDS} seconds long.</Text>
+            <TouchableOpacity style={styles.sheetItem} onPress={() => pickVideo(true)}>
+              <View style={[styles.attachIcon, { backgroundColor: '#FEE2E2' }]}>
+                <Ionicons name="videocam" size={19} color="#DC2626" />
+              </View>
+              <Text style={styles.sheetItemText}>Record video</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetItem} onPress={() => pickVideo(false)}>
+              <View style={[styles.attachIcon, { backgroundColor: '#EDE9FE' }]}>
+                <Ionicons name="images" size={18} color="#7C3AED" />
+              </View>
+              <Text style={styles.sheetItemText}>Choose from gallery</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <VideoViewer uri={videoUri} onClose={() => setVideoUri(null)} />
     </SafeAreaView>
   );
 }
@@ -1513,6 +1850,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendBtnDisabled: { backgroundColor: '#CBD5E1' },
+  attachBtn: { width: 36, height: 42, alignItems: 'center', justifyContent: 'center' },
+
+  // voice recording bar
+  recCancelBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FEF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recBar: {
+    flex: 1,
+    height: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 21,
+    paddingHorizontal: 16,
+  },
+  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#DC2626' },
+  recTime: { fontSize: 15, fontWeight: '700', color: '#0F172A', fontVariant: ['tabular-nums'] },
+  recHint: { fontSize: 13, color: '#64748B', flexShrink: 1 },
+
+  // attach sheet
+  attachTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', paddingHorizontal: 4 },
+  attachSub: { fontSize: 12.5, color: '#64748B', paddingHorizontal: 4, marginTop: 2, marginBottom: 4 },
+  attachIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 
   viewOnlyFooter: {
     flexDirection: 'row',
