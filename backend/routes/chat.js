@@ -8,6 +8,7 @@ const ChatReadState = require('../models/ChatReadState');
 const { sendPushNotifications } = require('../utils/push');
 const multer = require('multer');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+const { als } = require('../utils/areaContext');
 
 // Chat media: short videos (the app caps them at 15 seconds) and voice notes
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -599,8 +600,11 @@ router.get('/groups/:id/messages', auth, async (req, res) => {
 //          Returns the attachment to send with POST /groups/:id/messages.
 // @access  Private (users who can send in the group)
 router.post('/groups/:id/upload', auth, (req, res, next) => {
+  // Multer calls back from the upload stream, outside this request's area
+  // context; re-enter it so the group lookup below stays area-scoped
+  const store = als.getStore();
   chatUpload.single('file')(req, res, (err) => {
-    if (!err) return next();
+    if (!err) return store ? als.run(store, next) : next();
     if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ msg: 'File is too large. Videos can be up to 50 MB.' });
     return res.status(400).json({ msg: 'Could not read the uploaded file' });
   });

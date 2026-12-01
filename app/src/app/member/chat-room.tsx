@@ -30,7 +30,7 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from 'expo-audio';
-import { VoiceNotePlayer, VideoTile, VideoViewer, formatDuration, readVideoDuration, MAX_VIDEO_SECONDS } from '../../components/chat/ChatMedia';
+import { VoiceNotePlayer, VideoTile, VideoViewer, formatDuration, readVideoDuration, pauseVoiceNotes, MAX_VIDEO_SECONDS } from '../../components/chat/ChatMedia';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -926,6 +926,7 @@ export default function MemberChatRoomScreen() {
       }
       Keyboard.dismiss();
       stopTyping();
+      pauseVoiceNotes();
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();

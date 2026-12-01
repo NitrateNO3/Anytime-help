@@ -50,6 +50,9 @@ export const readVideoDuration = (uri: string, timeoutMs = 6000) => new Promise<
 
 let stopActiveVoiceNote: (() => void) | null = null;
 
+// Pause whichever voice note is playing (for example before recording one)
+export const pauseVoiceNotes = () => { stopActiveVoiceNote?.(); };
+
 export function VoiceNotePlayer({ uri, duration, isMe, onLongPress }: {
   uri: string;
   duration?: number;

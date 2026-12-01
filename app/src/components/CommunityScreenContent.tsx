@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
 import { Image as ExpoImage } from 'expo-image';
+import { setTabBarHidden } from './GlassTabBar';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -433,10 +434,14 @@ function CommunityScreenContent({
   // Inside a channel or an official's page the floating tab bar hides (like WhatsApp);
   // it comes back on the list. The host screen (staff home) hides its own bar.
   const insideView = !!activeSection || !!activeOfficial || directChatPending;
+  const tabBarHideKey = useRef(`community#${Math.random().toString(36).slice(2, 10)}`).current;
   useEffect(() => {
     if (!hasTabBar || embeddedStaffChat) return;
     navigation.setOptions({ tabBarStyle: insideView ? { display: 'none' } : undefined } as any);
-  }, [insideView, hasTabBar, embeddedStaffChat, navigation]);
+    setTabBarHidden(tabBarHideKey, insideView);
+  }, [insideView, hasTabBar, embeddedStaffChat, navigation, tabBarHideKey]);
+  // Leaving the screen always gives the bar back
+  useEffect(() => () => setTabBarHidden(tabBarHideKey, false), [tabBarHideKey]);
 
   // Leave this screen: back to where it was opened from (staff home has no tab bar)
   const leaveScreen = () => {

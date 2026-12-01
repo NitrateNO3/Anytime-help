@@ -94,7 +94,8 @@
           "microphonePermission": "Anytime Help requires microphone access so you can record voice messages and videos to send in your society chat groups."
         }
       ],
-      "expo-video"
+      "expo-video",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
