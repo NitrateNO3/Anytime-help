@@ -54,6 +54,8 @@ interface MessageItem {
   };
   is_edited?: boolean;
   is_deleted?: boolean;
+  // Video / voice note sent from the app
+  attachments?: { type: 'video' | 'audio'; url: string; duration?: number }[];
   createdAt: string;
 }
 
