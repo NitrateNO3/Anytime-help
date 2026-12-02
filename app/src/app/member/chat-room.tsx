@@ -30,7 +30,9 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from 'expo-audio';
-import { VoiceNotePlayer, VideoTile, VideoViewer, formatDuration, readVideoDuration, pauseVoiceNotes, MAX_VIDEO_SECONDS } from '../../components/chat/ChatMedia';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { Image as ExpoImage } from 'expo-image';
+import { VoiceNotePlayer, VideoTile, VideoViewer, ImageTile, ImageViewer, formatDuration, readVideoDuration, pauseVoiceNotes, MAX_VIDEO_SECONDS } from '../../components/chat/ChatMedia';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -41,6 +43,10 @@ const SAFETY_SYNC_MS = 20000;  // light catch-up in case a socket event was miss
 const GROUP_GAP_MS = 5 * 60 * 1000; // consecutive messages within 5 min are grouped
 
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+// Photos are shrunk on the phone before upload: longest side 1600 px, JPEG 75%
+// (usually 200-400 KB instead of a 3-5 MB camera photo)
+const PHOTO_MAX_SIDE = 1600;
+const PHOTO_JPEG_QUALITY = 0.75;
 const MAX_VOICE_SECONDS = 5 * 60;
 // AAC in .m4a plays on both Android and iOS; mono is plenty for speech
 const VOICE_RECORDING: RecordingOptions = {
@@ -55,15 +61,19 @@ interface ChatAttachment {
   name?: string;
   mime?: string;
   duration?: number;
+  width?: number;
+  height?: number;
 }
 
-// A video or voice note on the phone that has not been uploaded yet
+// A photo, video or voice note on the phone that has not been uploaded yet
 interface LocalMedia {
   uri: string;
-  type: 'video' | 'audio';
+  type: 'image' | 'video' | 'audio';
   mime: string;
   name: string;
   duration?: number;
+  width?: number;
+  height?: number;
 }
 
 interface ChatMessageItem {
@@ -92,13 +102,14 @@ interface ChatMessageItem {
 }
 
 const mediaOf = (m: ChatMessageItem): ChatAttachment | undefined =>
-  (m.attachments || []).find((a) => a.type === 'video' || a.type === 'audio');
+  (m.attachments || []).find((a) => a.type === 'image' || a.type === 'video' || a.type === 'audio');
 
 // One line describing a message, for quotes, search results and previews
 const previewText = (m: ChatMessageItem) => {
   if (m.is_deleted) return 'This message was deleted';
   if (m.text) return m.text;
   const type = mediaOf(m)?.type || m.local_media?.type;
+  if (type === 'image') return 'Photo';
   if (type === 'video') return 'Video';
   if (type === 'audio') return 'Voice message';
   return '';
@@ -337,6 +348,11 @@ export default function MemberChatRoomScreen() {
   // Video / voice note
   const [attachOpen, setAttachOpen] = useState(false);
   const [videoUri, setVideoUri] = useState<string | null>(null);
+  // Photo chosen, waiting in the preview for an optional caption
+  const [photoDraft, setPhotoDraft] = useState<LocalMedia | null>(null);
+  const [photoCaption, setPhotoCaption] = useState('');
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const [imageUri, setImageUri] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const recorder = useAudioRecorder(VOICE_RECORDING);
   const recorderState = useAudioRecorderState(recorder, 250);
@@ -426,6 +442,8 @@ export default function MemberChatRoomScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (videoUri) { setVideoUri(null); return true; }
+      if (imageUri) { setImageUri(null); return true; }
+      if (photoDraft) { setPhotoDraft(null); setPhotoCaption(''); return true; }
       if (attachOpen) { setAttachOpen(false); return true; }
       if (recordingRef.current) { cancelRecording(); return true; }
       if (actionMessage) { setActionMessage(null); return true; }
@@ -435,7 +453,7 @@ export default function MemberChatRoomScreen() {
     });
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handleBackToChats, actionMessage, searchOpen, videoUri, attachOpen]);
+  }, [handleBackToChats, actionMessage, searchOpen, videoUri, imageUri, photoDraft, attachOpen]);
 
   // ---------- data ----------
 
@@ -767,31 +785,71 @@ export default function MemberChatRoomScreen() {
     setUnseenCount(0);
   };
 
+  // Silently tell the server why a video / voice note failed, so it shows in
+  // the server logs. Never shown to the user and never blocks anything.
+  const reportSendFailure = async (details: Record<string, any>) => {
+    try {
+      const token = await getToken();
+      await axios.post(
+        `${API_URL}/chat/client-log`,
+        { ...details, group_id: cleanGroupId, platform: Platform.OS },
+        { headers: { 'x-auth-token': token || '' }, timeout: 10000 },
+      );
+    } catch {}
+  };
+
   // Multipart upload of a local video / voice note; returns the attachment to send
-  const uploadMedia = async (media: LocalMedia): Promise<ChatAttachment> => {
+  // send=1 asks the server to post the message in the same request (one trip
+  // to the server instead of two). If it does not, the caller posts it.
+  const uploadMedia = async (media: LocalMedia, replyId?: string, text?: string): Promise<{ attachment: ChatAttachment; message?: ChatMessageItem }> => {
     const token = await getToken();
     const form = new FormData();
     form.append('file', { uri: media.uri, name: media.name, type: media.mime } as any);
     if (media.duration) form.append('duration', String(media.duration));
-    const res = await fetch(`${API_URL}/chat/groups/${cleanGroupId}/upload`, {
-      method: 'POST',
-      headers: { 'x-auth-token': token || '', Accept: 'application/json' },
-      body: form,
+    if (media.width) form.append('width', String(media.width));
+    if (media.height) form.append('height', String(media.height));
+    form.append('send', '1');
+    if (replyId) form.append('reply_to_message_id', replyId);
+    if (text) form.append('text', text);
+    // XMLHttpRequest, not fetch: the global fetch in this Expo version does
+    // not accept React Native { uri, name, type } file parts in FormData
+    // ("Unsupported FormDataPart implementation"). RN's XHR does, and it
+    // sets the multipart boundary itself, so no Content-Type header here.
+    const { status, data } = await new Promise<{ status: number; data: any }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_URL}/chat/groups/${cleanGroupId}/upload`);
+      xhr.setRequestHeader('x-auth-token', token || '');
+      xhr.setRequestHeader('Accept', 'application/json');
+      xhr.timeout = 120000;
+      xhr.onload = () => {
+        let parsed: any = {};
+        try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
+        resolve({ status: xhr.status, data: parsed });
+      };
+      xhr.onerror = () => reject(new Error('Network request failed'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out'));
+      xhr.send(form as any);
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.attachment?.url) {
+    if (status < 200 || status >= 300 || !data?.attachment?.url) {
       const err: any = new Error(data?.msg || 'Upload failed');
-      err.response = { status: res.status, data };
+      err.response = { status, data };
       throw err;
     }
-    return data.attachment;
+    return { attachment: data.attachment, message: data.message };
   };
 
   const postMessage = async (tempId: string, text: string, replyId?: string, media?: LocalMedia, uploaded?: ChatAttachment) => {
+    let attachment = uploaded;
     try {
-      let attachment = uploaded;
       if (media && !attachment) {
-        attachment = await uploadMedia(media);
+        const up = await uploadMedia(media, replyId, text);
+        attachment = up.attachment;
+        if (up.message) {
+          // The server already posted it with the upload: done
+          const sentNow = up.message;
+          setMessages((prev) => mergeMessages(prev.filter((m) => m._id !== tempId), [sentNow]));
+          return;
+        }
         const done = attachment;
         // Remember the upload so a failed send can retry without uploading again
         setMessages((prev) => prev.map((m) => (m._id === tempId ? { ...m, attachments: [done] } : m)));
@@ -814,12 +872,37 @@ export default function MemberChatRoomScreen() {
       setMessages((prev) => prev.map((m) => (m._id === tempId ? { ...m, failed: true } : m)));
       const msg = err?.response?.data?.msg;
       const status = err?.response?.status;
-      if (msg && (status === 403 || status === 413 || (media && status === 400))) AppAlert.alert('Not sent', msg);
+      if (msg && (status === 403 || status === 413 || (media && status === 400))) {
+        AppAlert.alert('Not sent', msg);
+      } else if (media) {
+        // Users only see a plain message; the technical details go to the server log
+        AppAlert.alert(
+          'Not sent',
+          media.type === 'image'
+            ? 'The photo could not be sent. Please check your internet and try again.'
+            : media.type === 'video'
+              ? 'The video could not be sent. Please check your internet and try again.'
+              : 'The voice message could not be sent. Please check your internet and try again.',
+        );
+      }
+      if (media) {
+        reportSendFailure({
+          stage: uploaded || attachment ? 'message' : 'upload',
+          status: status ?? null,
+          msg: msg || null,
+          error: String(err?.message || err).slice(0, 300),
+          type: media.type,
+          mime: media.mime,
+          name: media.name,
+          duration: media.duration ?? null,
+          uri_scheme: String(media.uri || '').split(':')[0],
+        });
+      }
     }
   };
 
-  // Show a video / voice note in the chat right away and upload it in the background
-  const sendMedia = (media: LocalMedia) => {
+  // Show a photo / video / voice note in the chat right away and upload it in the background
+  const sendMedia = (media: LocalMedia, caption = '') => {
     const me = currentUserRef.current;
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const reply = replyingTo;
@@ -830,7 +913,7 @@ export default function MemberChatRoomScreen() {
       sender_name: me?.member_id || me?.name || 'You',
       sender_role: me?.role || 'Member',
       sender_designation: me?.designation || '',
-      text: '',
+      text: caption,
       local_media: media,
       reply_to: reply ? { message_id: reply._id, sender_name: displayNameFor(reply), text: previewText(reply) } : undefined,
       reply_to_message_id: reply?._id,
@@ -840,73 +923,150 @@ export default function MemberChatRoomScreen() {
     setMessages((prev) => [...prev, optimistic]);
     setReplyingTo(null);
     scrollToLatest();
-    postMessage(tempId, '', reply?._id, media);
+    postMessage(tempId, caption, reply?._id, media);
   };
 
-  // ---------- video ----------
+  // ---------- photo / video ----------
 
-  const pickVideo = async (fromCamera: boolean) => {
+  const askPermission = async (fromCamera: boolean, what: string) => {
+    const perm = fromCamera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      AppAlert.alert(
+        'Permission needed',
+        fromCamera ? `Allow camera access to ${what}.` : 'Allow photo library access to choose photos and videos.',
+        [{ text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => Linking.openSettings() }],
+      );
+      return false;
+    }
+    return true;
+  };
+
+  // Shrink the photo and open the caption preview
+  const preparePhoto = async (asset: ImagePicker.ImagePickerAsset) => {
+    setPreparingPhoto(true);
+    try {
+      const context = ImageManipulator.manipulate(asset.uri);
+      const { width = 0, height = 0 } = asset;
+      if (width > PHOTO_MAX_SIDE || height > PHOTO_MAX_SIDE) {
+        context.resize(width >= height ? { width: PHOTO_MAX_SIDE } : { height: PHOTO_MAX_SIDE });
+      }
+      const image = await context.renderAsync();
+      try {
+        const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY });
+        setPhotoCaption('');
+        setPhotoDraft({
+          uri: saved.uri,
+          type: 'image',
+          mime: 'image/jpeg',
+          name: 'photo.jpg',
+          width: saved.width,
+          height: saved.height,
+        });
+      } finally {
+        try { image.release(); context.release(); } catch {}
+      }
+    } catch (e) {
+      console.log('Photo prepare failed:', e);
+      AppAlert.alert('Error', 'Could not open the photo. Please try another one.');
+    } finally {
+      setPreparingPhoto(false);
+    }
+  };
+
+  const sendPhotoDraft = () => {
+    if (!photoDraft) return;
+    const draft = photoDraft;
+    const caption = photoCaption.trim();
+    setPhotoDraft(null);
+    setPhotoCaption('');
+    sendMedia(draft, caption);
+  };
+
+  // Check a picked video (length, size, type) and send it
+  const sendVideoAsset = async (asset: ImagePicker.ImagePickerAsset) => {
+    let seconds = asset.duration ? asset.duration / 1000 : null;
+    if (!seconds) seconds = await readVideoDuration(asset.uri);
+    if (!seconds) {
+      AppAlert.alert('Video not supported', 'Could not read the length of this video. Please try another one.');
+      return;
+    }
+    // Small allowance: camera apps often stop a few milliseconds past the limit
+    if (seconds > MAX_VIDEO_SECONDS + 0.5) {
+      AppAlert.alert(
+        'Video too long',
+        `Videos can be up to ${MAX_VIDEO_SECONDS} seconds. This one is ${Math.round(seconds)} seconds.`,
+      );
+      return;
+    }
+    if (asset.fileSize && asset.fileSize > MAX_VIDEO_BYTES) {
+      AppAlert.alert('Video too large', 'This video is larger than 50 MB. Please record a smaller one.');
+      return;
+    }
+
+    const lower = (asset.fileName || asset.uri).toLowerCase();
+    const isMov = lower.endsWith('.mov');
+    const mime = asset.mimeType && asset.mimeType.startsWith('video/')
+      ? asset.mimeType
+      : (isMov ? 'video/quicktime' : 'video/mp4');
+    sendMedia({
+      uri: asset.uri,
+      type: 'video',
+      mime,
+      name: asset.fileName || (isMov ? 'video.mov' : 'video.mp4'),
+      duration: Math.min(seconds, MAX_VIDEO_SECONDS),
+    });
+  };
+
+  const VIDEO_OPTIONS: ImagePicker.ImagePickerOptions = {
+    videoMaxDuration: MAX_VIDEO_SECONDS,
+    videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+    // iOS: convert to 720p H.264 MP4. The original iPhone file is HEVC
+    // (.mov, ~4 MB per second), which uploads slowly and does not play
+    // on many Android phones. Android returns the original file.
+    videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
+  };
+
+  const takePhoto = async () => {
     setAttachOpen(false);
     try {
-      const perm = fromCamera
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        AppAlert.alert(
-          'Permission needed',
-          fromCamera ? 'Allow camera access to record a video.' : 'Allow photo library access to choose a video.',
-          [{ text: 'Cancel', style: 'cancel' }, { text: 'Open Settings', onPress: () => Linking.openSettings() }],
-        );
-        return;
-      }
+      if (!(await askPermission(true, 'take a photo'))) return;
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+      if (result.canceled || !result.assets?.length) return;
+      await preparePhoto(result.assets[0]);
+    } catch (e) {
+      console.log('Camera failed:', e);
+      AppAlert.alert('Error', 'Could not open the camera. Please try again.');
+    }
+  };
 
-      const options: ImagePicker.ImagePickerOptions = {
-        mediaTypes: ['videos'],
-        videoMaxDuration: MAX_VIDEO_SECONDS,
-        // iOS lets the user trim a longer gallery video down to the limit
-        allowsEditing: Platform.OS === 'ios',
-        videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
-      };
-      const result = fromCamera
-        ? await ImagePicker.launchCameraAsync(options)
-        : await ImagePicker.launchImageLibraryAsync(options);
+  const recordVideo = async () => {
+    setAttachOpen(false);
+    try {
+      if (!(await askPermission(true, 'record a video'))) return;
+      const result = await ImagePicker.launchCameraAsync({ ...VIDEO_OPTIONS, mediaTypes: ['videos'] });
+      if (result.canceled || !result.assets?.length) return;
+      await sendVideoAsset(result.assets[0]);
+    } catch (e) {
+      console.log('Video record failed:', e);
+      AppAlert.alert('Error', 'Could not open the camera. Please try again.');
+    }
+  };
+
+  // Photos and videos from the gallery, like WhatsApp
+  const pickFromGallery = async () => {
+    setAttachOpen(false);
+    try {
+      if (!(await askPermission(false, ''))) return;
+      const result = await ImagePicker.launchImageLibraryAsync({ ...VIDEO_OPTIONS, mediaTypes: ['images', 'videos'], quality: 1 });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
-
-      let seconds = asset.duration ? asset.duration / 1000 : null;
-      if (!seconds) seconds = await readVideoDuration(asset.uri);
-      if (!seconds) {
-        AppAlert.alert('Video not supported', 'Could not read the length of this video. Please try another one.');
-        return;
-      }
-      // Small allowance: camera apps often stop a few milliseconds past the limit
-      if (seconds > MAX_VIDEO_SECONDS + 0.5) {
-        AppAlert.alert(
-          'Video too long',
-          `Videos can be up to ${MAX_VIDEO_SECONDS} seconds. This one is ${Math.round(seconds)} seconds.`,
-        );
-        return;
-      }
-      if (asset.fileSize && asset.fileSize > MAX_VIDEO_BYTES) {
-        AppAlert.alert('Video too large', 'This video is larger than 50 MB. Please record a smaller one.');
-        return;
-      }
-
-      const lower = (asset.fileName || asset.uri).toLowerCase();
-      const isMov = lower.endsWith('.mov');
-      const mime = asset.mimeType && asset.mimeType.startsWith('video/')
-        ? asset.mimeType
-        : (isMov ? 'video/quicktime' : 'video/mp4');
-      sendMedia({
-        uri: asset.uri,
-        type: 'video',
-        mime,
-        name: asset.fileName || (isMov ? 'video.mov' : 'video.mp4'),
-        duration: Math.min(seconds, MAX_VIDEO_SECONDS),
-      });
+      if (asset.type === 'video') await sendVideoAsset(asset);
+      else await preparePhoto(asset);
     } catch (e) {
-      console.log('Video pick failed:', e);
-      AppAlert.alert('Error', 'Could not open the video. Please try again.');
+      console.log('Gallery pick failed:', e);
+      AppAlert.alert('Error', 'Could not open the gallery. Please try again.');
     }
   };
 
@@ -1219,6 +1379,16 @@ export default function MemberChatRoomScreen() {
             </Pressable>
           ) : null}
 
+          {!m.is_deleted && mediaType === 'image' && mediaUri ? (
+            <ImageTile
+              uri={mediaUri}
+              width={media?.width || m.local_media?.width}
+              height={media?.height || m.local_media?.height}
+              uploading={pending}
+              onPress={() => { Keyboard.dismiss(); setImageUri(mediaUri); }}
+              onLongPress={openActions}
+            />
+          ) : null}
           {!m.is_deleted && mediaType === 'video' && mediaUri ? (
             <VideoTile
               duration={mediaDuration}
@@ -1490,7 +1660,7 @@ export default function MemberChatRoomScreen() {
                     hitSlop={6}
                     activeOpacity={0.7}
                   >
-                    <Ionicons name="videocam-outline" size={23} color="#475569" />
+                    <Ionicons name="attach" size={25} color="#475569" style={{ transform: [{ rotate: '45deg' }] }} />
                   </TouchableOpacity>
                 )}
                 <TextInput
@@ -1555,29 +1725,71 @@ export default function MemberChatRoomScreen() {
         </Pressable>
       </Modal>
 
-      {/* Send a video */}
+      {/* Send a photo or video */}
       <Modal visible={attachOpen} transparent animationType="fade" onRequestClose={() => setAttachOpen(false)}>
         <Pressable style={styles.sheetBackdrop} onPress={() => setAttachOpen(false)}>
           <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
-            <Text style={styles.attachTitle}>Send a video</Text>
+            <Text style={styles.attachTitle}>Send a photo or video</Text>
             <Text style={styles.attachSub}>Videos can be up to {MAX_VIDEO_SECONDS} seconds long.</Text>
-            <TouchableOpacity style={styles.sheetItem} onPress={() => pickVideo(true)}>
+            <TouchableOpacity style={styles.sheetItem} onPress={takePhoto}>
+              <View style={[styles.attachIcon, { backgroundColor: '#DBEAFE' }]}>
+                <Ionicons name="camera" size={19} color="#2563EB" />
+              </View>
+              <Text style={styles.sheetItemText}>Camera</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetItem} onPress={recordVideo}>
               <View style={[styles.attachIcon, { backgroundColor: '#FEE2E2' }]}>
                 <Ionicons name="videocam" size={19} color="#DC2626" />
               </View>
               <Text style={styles.sheetItemText}>Record video</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sheetItem} onPress={() => pickVideo(false)}>
+            <TouchableOpacity style={styles.sheetItem} onPress={pickFromGallery}>
               <View style={[styles.attachIcon, { backgroundColor: '#EDE9FE' }]}>
                 <Ionicons name="images" size={18} color="#7C3AED" />
               </View>
-              <Text style={styles.sheetItemText}>Choose from gallery</Text>
+              <Text style={styles.sheetItemText}>Gallery</Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
       </Modal>
 
+      {/* Photo preview with an optional caption, like WhatsApp */}
+      <Modal visible={!!photoDraft} animationType="slide" onRequestClose={() => { setPhotoDraft(null); setPhotoCaption(''); }}>
+        <KeyboardAvoidingView style={styles.photoPreview} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <StatusBar barStyle="light-content" />
+          <View style={[styles.photoPreviewTop, { paddingTop: insets.top + 8 }]}>
+            <TouchableOpacity onPress={() => { setPhotoDraft(null); setPhotoCaption(''); }} hitSlop={10} style={styles.photoPreviewClose}>
+              <Ionicons name="close" size={26} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          <View style={{ flex: 1 }}>
+            {photoDraft ? <ExpoImage source={{ uri: photoDraft.uri }} style={StyleSheet.absoluteFill} contentFit="contain" /> : null}
+          </View>
+          <View style={[styles.photoPreviewBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+            <TextInput
+              style={styles.photoCaptionInput}
+              value={photoCaption}
+              onChangeText={setPhotoCaption}
+              placeholder="Add a caption..."
+              placeholderTextColor="#94A3B8"
+              multiline
+              maxLength={1000}
+            />
+            <TouchableOpacity style={styles.sendBtn} onPress={sendPhotoDraft} activeOpacity={0.8}>
+              <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {preparingPhoto ? (
+        <View style={styles.photoPreparing} pointerEvents="auto">
+          <ActivityIndicator size="large" color="#FFFFFF" />
+        </View>
+      ) : null}
+
+      <ImageViewer uri={imageUri} onClose={() => setImageUri(null)} />
       <VideoViewer uri={videoUri} onClose={() => setVideoUri(null)} />
     </SafeAreaView>
   );
@@ -1909,5 +2121,11 @@ const styles = StyleSheet.create({
   sheetPreviewText: { fontSize: 14, color: '#334155', lineHeight: 19 },
   sheetEmpty: { fontSize: 13, color: '#64748B', textAlign: 'center', paddingVertical: 16 },
   sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingHorizontal: 4 },
+  photoPreview: { flex: 1, backgroundColor: '#000000' },
+  photoPreviewTop: { paddingHorizontal: 14, paddingBottom: 8 },
+  photoPreviewClose: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
+  photoPreviewBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 12, paddingTop: 10, backgroundColor: '#000000' },
+  photoCaptionInput: { flex: 1, minHeight: 44, maxHeight: 120, borderRadius: 22, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: '#1E293B', color: '#FFFFFF', fontSize: 15 },
+  photoPreparing: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' },
   sheetItemText: { fontSize: 15.5, color: '#0F172A', fontWeight: '500' },
 });

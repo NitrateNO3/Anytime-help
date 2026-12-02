@@ -54,8 +54,8 @@ interface MessageItem {
   };
   is_edited?: boolean;
   is_deleted?: boolean;
-  // Video / voice note sent from the app
-  attachments?: { type: 'video' | 'audio'; url: string; duration?: number }[];
+  // Photo / video / voice note sent from the app
+  attachments?: { type: 'image' | 'video' | 'audio'; url: string; duration?: number; width?: number; height?: number }[];
   createdAt: string;
 }
 
@@ -1226,9 +1226,13 @@ export default function ChatGroups() {
                           </div>
                         )}
 
-                        {/* Video / voice note sent from the app */}
+                        {/* Photo / video / voice note sent from the app */}
                         {!msg.is_deleted && (msg.attachments || []).map((a: any, i: number) => (
-                          a.type === 'video' ? (
+                          a.type === 'image' ? (
+                            <a key={i} href={a.url} target="_blank" rel="noreferrer" style={{ display: 'block', margin: '4px 0' }}>
+                              <img src={a.url} alt="Photo" loading="lazy" style={{ display: 'block', width: 240, maxWidth: '100%', maxHeight: 320, objectFit: 'cover', borderRadius: 10, background: '#E2E8F0' }} />
+                            </a>
+                          ) : a.type === 'video' ? (
                             <video key={i} src={a.url} controls preload="metadata" style={{ display: 'block', width: 240, maxWidth: '100%', borderRadius: 10, background: '#000', margin: '4px 0' }} />
                           ) : a.type === 'audio' ? (
                             <audio key={i} src={a.url} controls preload="none" style={{ display: 'block', width: 240, maxWidth: '100%', margin: '4px 0' }} />

@@ -25,7 +25,7 @@ const chatMessageSchema = new mongoose.Schema({
     default: '' 
   }, // e.g. President, Secretary
   
-  // Message Content (empty for a video / voice note sent without a caption)
+  // Message Content (empty for a photo / video / voice note sent without a caption)
   text: {
     type: String,
     default: '',
@@ -36,7 +36,9 @@ const chatMessageSchema = new mongoose.Schema({
     type: { type: String, enum: ['image', 'video', 'audio', 'file'], default: 'image' },
     name: { type: String },
     mime: { type: String },
-    duration: { type: Number } // seconds, for video and voice notes
+    duration: { type: Number }, // seconds, for video and voice notes
+    width: { type: Number }, // pixels, for photos
+    height: { type: Number }
   }],
 
   // WhatsApp-like reply / quote reference

@@ -1,5 +1,7 @@
-// Video and voice-note pieces for the group chat room.
+// Photo, video and voice-note pieces for the group chat room.
 //
+//   ImageTile        photo inside a chat bubble (keeps its shape)
+//   ImageViewer      full screen photo opened from an ImageTile
 //   VoiceNotePlayer  play / pause bar shown inside a chat bubble
 //   VideoTile        tappable preview tile inside a chat bubble
 //   VideoViewer      full screen player opened from a VideoTile
@@ -13,6 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createAudioPlayer, setAudioModeAsync, AudioPlayer, AudioStatus } from 'expo-audio';
 import { useVideoPlayer, createVideoPlayer, VideoView } from 'expo-video';
+import { useEvent } from 'expo';
+import { Image } from 'expo-image';
 
 export const MAX_VIDEO_SECONDS = 15;
 
@@ -166,6 +170,58 @@ export function VoiceNotePlayer({ uri, duration, isMe, onLongPress }: {
   );
 }
 
+// ---------- photo ----------
+
+// Bubble size for a photo: keeps its shape, within sensible limits
+const PHOTO_MAX_W = 240;
+const PHOTO_MIN_H = 120;
+const PHOTO_MAX_H = 320;
+const photoBox = (width?: number, height?: number) => {
+  if (!width || !height) return { width: PHOTO_MAX_W, height: PHOTO_MAX_W };
+  const h = Math.round((PHOTO_MAX_W * height) / width);
+  return { width: PHOTO_MAX_W, height: Math.max(PHOTO_MIN_H, Math.min(PHOTO_MAX_H, h)) };
+};
+
+export function ImageTile({ uri, width, height, uploading, onPress, onLongPress }: {
+  uri: string;
+  width?: number;
+  height?: number;
+  uploading?: boolean;
+  onPress: () => void;
+  onLongPress?: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={280}
+      style={({ pressed }) => [styles.photoTile, photoBox(width, height), pressed && { opacity: 0.85 }]}
+    >
+      <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" />
+      {uploading ? (
+        <View style={styles.photoUploading}>
+          <ActivityIndicator color="#FFFFFF" />
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+export function ImageViewer({ uri, onClose }: { uri: string | null; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={!!uri} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      <View style={styles.viewer}>
+        <StatusBar barStyle="light-content" />
+        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" /> : null}
+        <TouchableOpacity onPress={onClose} style={[styles.viewerClose, { top: insets.top + 10 }]} hitSlop={10}>
+          <Ionicons name="close" size={24} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
+    </Modal>
+  );
+}
+
 // ---------- video ----------
 
 export function VideoTile({ duration, isMe, uploading, onPress, onLongPress }: {
@@ -199,6 +255,9 @@ export function VideoTile({ duration, isMe, uploading, onPress, onLongPress }: {
 function VideoPlayerScreen({ uri, onClose }: { uri: string; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const player = useVideoPlayer({ uri }, (p) => { p.play(); });
+  // Show a spinner while the video loads from the server, and a plain
+  // message if it cannot be played, instead of a silent black screen
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
 
   return (
     <View style={styles.viewer}>
@@ -210,6 +269,17 @@ function VideoPlayerScreen({ uri, onClose }: { uri: string; onClose: () => void 
         nativeControls
         fullscreenOptions={{ enable: true }}
       />
+      {status === 'loading' || status === 'idle' ? (
+        <View style={styles.viewerCenter} pointerEvents="none">
+          <ActivityIndicator size="large" color="#FFFFFF" />
+        </View>
+      ) : null}
+      {status === 'error' ? (
+        <View style={styles.viewerCenter} pointerEvents="none">
+          <Ionicons name="videocam-off-outline" size={40} color="rgba(255,255,255,0.8)" />
+          <Text style={styles.viewerError}>This video could not be played.</Text>
+        </View>
+      ) : null}
       <TouchableOpacity
         onPress={onClose}
         style={[styles.viewerClose, { top: insets.top + 10 }]}
@@ -239,6 +309,10 @@ const styles = StyleSheet.create({
   voiceKnob: { position: 'absolute', width: 11, height: 11, borderRadius: 6, marginLeft: -5, top: 3.5 },
   voiceInfo: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
   voiceTime: { fontSize: 11, color: '#64748B', fontVariant: ['tabular-nums'] },
+
+  // photo tile
+  photoTile: { borderRadius: 12, overflow: 'hidden', backgroundColor: '#E2E8F0', marginTop: 2, marginBottom: 4 },
+  photoUploading: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
 
   // video tile
   videoTile: {
@@ -280,6 +354,8 @@ const styles = StyleSheet.create({
 
   // full screen viewer
   viewer: { flex: 1, backgroundColor: '#000000' },
+  viewerCenter: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  viewerError: { color: 'rgba(255,255,255,0.85)', fontSize: 15, fontWeight: '600' },
   viewerClose: {
     position: 'absolute',
     left: 14,

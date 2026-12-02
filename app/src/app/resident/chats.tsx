@@ -90,7 +90,7 @@ export default function ResidentChatsScreen() {
             return {
               ...g,
               last_message: {
-                text: newMsg.text || (newMsg.attachments?.[0]?.type === 'video' ? 'Video' : newMsg.attachments?.[0]?.type === 'audio' ? 'Voice message' : 'Sent an attachment'),
+                text: newMsg.text || (newMsg.attachments?.[0]?.type === 'image' ? 'Photo' : newMsg.attachments?.[0]?.type === 'video' ? 'Video' : newMsg.attachments?.[0]?.type === 'audio' ? 'Voice message' : 'Sent an attachment'),
                 sender_name: newMsg.sender_name || 'Member',
                 timestamp: newMsg.createdAt || new Date().toISOString()
               }

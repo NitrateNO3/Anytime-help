@@ -10,13 +10,20 @@ const multer = require('multer');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const { als } = require('../utils/areaContext');
 
-// Chat media: short videos (the app caps them at 15 seconds) and voice notes
+// Chat media: photos, short videos (the app caps them at 15 seconds) and voice notes
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_SECONDS = 15;
 const chatUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_VIDEO_BYTES, files: 1 } });
 
 const MEDIA_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
   'video/3gpp': '3gp',
@@ -38,15 +45,19 @@ const isOwnMediaUrl = (url) => typeof url === 'string' && /^https:\/\/[a-z0-9.-]
 const cleanAttachments = (list) => {
   if (!Array.isArray(list)) return [];
   return list.slice(0, 1)
-    .filter((a) => a && isOwnMediaUrl(a.url) && ['video', 'audio'].includes(a.type))
+    .filter((a) => a && isOwnMediaUrl(a.url) && ['image', 'video', 'audio'].includes(a.type))
     .map((a) => {
       const duration = Number(a.duration);
+      const width = Number(a.width);
+      const height = Number(a.height);
       return {
         url: a.url,
         type: a.type,
         name: typeof a.name === 'string' ? a.name.slice(0, 120) : undefined,
         mime: typeof a.mime === 'string' ? a.mime.slice(0, 60) : undefined,
         duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+        width: Number.isFinite(width) && width > 0 ? Math.round(width) : undefined,
+        height: Number.isFinite(height) && height > 0 ? Math.round(height) : undefined,
       };
     });
 };
@@ -56,6 +67,7 @@ const messagePreview = (msg) => {
   if (msg.is_deleted) return 'This message was deleted';
   if (msg.text) return msg.text;
   const a = (msg.attachments || [])[0];
+  if (a && a.type === 'image') return 'Photo';
   if (a && a.type === 'video') return 'Video';
   if (a && a.type === 'audio') return 'Voice message';
   return 'Sent an attachment';
@@ -621,7 +633,7 @@ router.post('/client-log', auth, (req, res) => {
 });
 
 // @route   POST api/chat/groups/:id/upload
-// @desc    Upload a short video or a voice note for a chat message (multipart field "file").
+// @desc    Upload a photo, a short video or a voice note for a chat message (multipart field "file").
 //          Returns the attachment to send with POST /groups/:id/messages.
 // @access  Private (users who can send in the group)
 router.post('/groups/:id/upload', auth, (req, res, next) => {
@@ -645,8 +657,11 @@ router.post('/groups/:id/upload', auth, (req, res, next) => {
     const file = req.file;
     if (!file) return res.status(400).json({ msg: 'No file uploaded' });
     const mime = (file.mimetype || '').toLowerCase();
-    const type = mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null;
-    if (!type) return res.status(400).json({ msg: 'Only videos and voice messages can be sent' });
+    const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null;
+    if (!type) return res.status(400).json({ msg: 'Only photos, videos and voice messages can be sent' });
+    if (type === 'image' && file.size > MAX_IMAGE_BYTES) {
+      return res.status(413).json({ msg: 'Photo is too large' });
+    }
     if (type === 'audio' && file.size > MAX_AUDIO_BYTES) {
       return res.status(413).json({ msg: 'Voice message is too large' });
     }
@@ -657,15 +672,23 @@ router.post('/groups/:id/upload', auth, (req, res, next) => {
       return res.status(400).json({ msg: `Video must be ${MAX_VIDEO_SECONDS} seconds or shorter` });
     }
 
-    const ext = MEDIA_EXT[mime] || (type === 'video' ? 'mp4' : 'm4a');
-    const result = await uploadToS3(file.buffer, `chat/${type === 'video' ? 'videos' : 'voice'}`, { mimeType: mime, ext });
+    const FOLDERS = { image: 'images', video: 'videos', audio: 'voice' };
+    const DEFAULT_EXT = { image: 'jpg', video: 'mp4', audio: 'm4a' };
+    const ext = MEDIA_EXT[mime] || DEFAULT_EXT[type];
+    const result = await uploadToS3(file.buffer, `chat/${FOLDERS[type]}`, { mimeType: mime, ext });
+
+    // Photo size, so the app can show it in the right shape before it loads
+    const width = Number(req.body.width);
+    const height = Number(req.body.height);
 
     const attachment = {
       url: result.secure_url,
       type,
       mime,
-      name: type === 'video' ? 'Video' : 'Voice message',
-      duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+      name: type === 'image' ? 'Photo' : type === 'video' ? 'Video' : 'Voice message',
+      duration: type !== 'image' && Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+      width: type === 'image' && Number.isFinite(width) && width > 0 ? Math.round(width) : undefined,
+      height: type === 'image' && Number.isFinite(height) && height > 0 ? Math.round(height) : undefined,
     };
 
     // send=1: also post the message now, saving the app a second round trip
@@ -674,7 +697,8 @@ router.post('/groups/:id/upload', auth, (req, res, next) => {
     if (req.body.send === '1') {
       try {
         message = await createGroupMessage(req, group, {
-          text: '',
+          // Optional caption (photos)
+          text: typeof req.body.text === 'string' ? req.body.text.slice(0, 4000) : '',
           attachments: [attachment],
           reply_to_message_id: req.body.reply_to_message_id || undefined,
         });
@@ -828,7 +852,7 @@ router.put('/messages/:message_id', auth, async (req, res) => {
     }
 
     if (!message.text && (message.attachments || []).length) {
-      return res.status(400).json({ msg: 'Videos and voice messages cannot be edited' });
+      return res.status(400).json({ msg: 'Photos, videos and voice messages cannot be edited' });
     }
 
     // Save previous version to edit_history
