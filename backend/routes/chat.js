@@ -595,6 +595,31 @@ router.get('/groups/:id/messages', auth, async (req, res) => {
   }
 });
 
+// @route   POST api/chat/client-log
+// @desc    The app silently reports why a video / voice note failed to send,
+//          so the reason shows up in the server logs (pm2 logs).
+// @access  Private
+router.post('/client-log', auth, (req, res) => {
+  const b = req.body || {};
+  const clip = (v, n = 120) => (v === undefined || v === null ? null : String(v).slice(0, n));
+  console.warn('[chat media send failed]', JSON.stringify({
+    user: String(req.user._id),
+    role: req.user.role,
+    group: clip(b.group_id, 40),
+    platform: clip(b.platform, 20),
+    stage: clip(b.stage, 20),
+    status: clip(b.status, 10),
+    msg: clip(b.msg, 200),
+    error: clip(b.error, 300),
+    type: clip(b.type, 10),
+    mime: clip(b.mime, 60),
+    name: clip(b.name, 120),
+    duration: clip(b.duration, 10),
+    uri_scheme: clip(b.uri_scheme, 20),
+  }));
+  res.json({ ok: true });
+});
+
 // @route   POST api/chat/groups/:id/upload
 // @desc    Upload a short video or a voice note for a chat message (multipart field "file").
 //          Returns the attachment to send with POST /groups/:id/messages.

@@ -6,6 +6,31 @@ const User = require('../models/User');
 const auth = require('../middleware/auth');
 const { uploadToS3 } = require('../utils/s3Uploader');
 
+// Escape text so it is matched literally inside a RegExp
+// (category names like "Electricity (Street Light)" contain regex characters).
+const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The staff app sends after_image as JSON { uri, note, resolved_at, resolved_by }
+// where uri is a base64 photo; older apps send a plain base64 or URL string.
+// Upload any base64 photo to S3 so it is never stored inside the complaint.
+const storeAfterImage = async (afterImage) => {
+  if (typeof afterImage !== 'string' || !afterImage) return afterImage;
+  if (afterImage.startsWith('data:image')) {
+    const result = await uploadToS3(afterImage, 'complaints_resolved');
+    return result.secure_url;
+  }
+  if (afterImage.trim().startsWith('{')) {
+    let data;
+    try { data = JSON.parse(afterImage); } catch (_) { return afterImage; }
+    if (data && typeof data.uri === 'string' && data.uri.startsWith('data:image')) {
+      const result = await uploadToS3(data.uri, 'complaints_resolved');
+      data.uri = result.secure_url;
+      return JSON.stringify(data);
+    }
+  }
+  return afterImage;
+};
+
 // POST /api/complaints
 router.post('/', auth, async (req, res) => {
   try {
@@ -27,8 +52,6 @@ router.post('/', auth, async (req, res) => {
     // Fetch user to get their phase
     const user = await User.findById(req.user.id);
     const userPhase = user ? user.phase : null;
-
-    const escapeRegex = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     // Check for existing identical or similar complaint
     // We consider it a duplicate if it has the same department, category, location, and address (house number), and is not resolved
@@ -369,7 +392,7 @@ router.get('/', auth, async (req, res) => {
     }
 
     if (category && category !== 'ALL') {
-      const catRegex = new RegExp(`^\\s*${category.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*$`, 'i');
+      const catRegex = new RegExp(`^\\s*${escapeRegex(category)}\\s*$`, 'i');
       query.$and = query.$and || [];
       query.$and.push({
         $or: [
@@ -474,7 +497,7 @@ router.get('/', auth, async (req, res) => {
             const hasAccess = cats.length === 0 || cats.includes('All') || cats.some(c => c.toLowerCase() === reqCatStr.toLowerCase());
             if (!hasAccess) continue; // Staff doesn't have access to this requested category for this account
             
-            const regex = new RegExp(`^\\s*${reqCatStr.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*$`, 'i');
+            const regex = new RegExp(`^\\s*${escapeRegex(reqCatStr)}\\s*$`, 'i');
             accountCatCondition = {
               $or: [
                 { category: regex },
@@ -482,7 +505,7 @@ router.get('/', auth, async (req, res) => {
               ]
             };
           } else if (cats.length > 0 && !cats.includes('All')) {
-            const regexes = cats.map(c => new RegExp(`^\\s*${c.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*$`, 'i'));
+            const regexes = cats.map(c => new RegExp(`^\\s*${escapeRegex(c)}\\s*$`, 'i'));
             accountCatCondition = {
               $or: [
                 { category: { $in: regexes } },
@@ -513,7 +536,7 @@ router.get('/', auth, async (req, res) => {
               } else {
                 let cleanPhase = loc.phase.replace(/[-:,].*$/, '').trim();
                 locPhaseCond = { $in: [
-                  new RegExp(cleanPhase.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&'), 'i'),
+                  new RegExp(escapeRegex(cleanPhase), 'i'),
                   null, '', undefined
                 ]};
               }
@@ -522,19 +545,23 @@ router.get('/', auth, async (req, res) => {
                                         !loc.blocks.includes('ALL') && !loc.blocks.includes('All Blocks');
 
               if (hasSpecificBlocks) {
-                const blockRegexes = loc.blocks.map(b => new RegExp(`(\\bBlock\\s*${b}\\b|\\b${b}-?\\d+)`, 'i'));
+                const blockRegexes = loc.blocks.map(b => {
+                  const eb = escapeRegex(String(b).trim());
+                  return new RegExp(`(\\bBlock\\s*${eb}\\b|\\b${eb}-?\\d+)`, 'i');
+                });
                 const blockCond = {
                   $or: [
                     { address: { $in: blockRegexes } },
                     { location: { $in: blockRegexes } }
                   ]
                 };
-                
-                staffOrConditions.push({
-                  phase: locPhaseCond,
-                  ...blockCond,
-                  ...(accountCatCondition || {})
-                });
+
+                // Both conditions use $or, so combine them with $and
+                // (spreading both into one object let the category $or
+                // silently overwrite the block $or).
+                const parts = [{ phase: locPhaseCond }, blockCond];
+                if (accountCatCondition) parts.push(accountCatCondition);
+                staffOrConditions.push({ $and: parts });
               } else {
                 if (accountCatCondition) {
                   staffOrConditions.push({ ...accountCatCondition, phase: locPhaseCond });
@@ -559,7 +586,7 @@ router.get('/', auth, async (req, res) => {
               phaseCondition = new RegExp('Sushant Lok 3', 'i');
             } else {
               let cleanPhase = account.phase.replace(/[-:,].*$/, '').trim();
-              phaseCondition = new RegExp(cleanPhase.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&'), 'i');
+              phaseCondition = new RegExp(escapeRegex(cleanPhase), 'i');
             }
             
             if (accountCatCondition) {
@@ -594,8 +621,10 @@ router.get('/', auth, async (req, res) => {
     // Reply photos are only shown on the details screen. Older ones are stored as
     // base64 inside the document, so loading them for every list item ran the
     // server out of memory. The list only needs the reply count and roles.
+    // after_image (the resolution photo + note) is also only used on the
+    // details screens, and older resolved tasks still hold it as base64.
     let complaintsQuery = Complaint.find(query)
-      .select('-__v -replies.image')
+      .select('-__v -replies.image -after_image')
       .populate('user', 'name phone_number address room_number phase relation role designation member_id profile_pic')
       .populate('assigned_staff', 'name phone_number address room_number phase')
       .populate('resolved_by', 'name phone_number role phase')
@@ -1177,15 +1206,10 @@ router.patch('/:id', auth, async (req, res) => {
       }
     }
     if (after_image) {
-      if (after_image.startsWith('data:image')) {
-        try {
-          const result = await uploadToS3(after_image, 'complaints_resolved');
-          complaint.after_image = result.secure_url;
-        } catch (err) {
-          console.error('S3 upload error:', err);
-          complaint.after_image = after_image;
-        }
-      } else {
+      try {
+        complaint.after_image = await storeAfterImage(after_image);
+      } catch (err) {
+        console.error('S3 upload error:', err);
         complaint.after_image = after_image;
       }
     }
