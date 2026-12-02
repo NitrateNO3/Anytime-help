@@ -1168,19 +1168,6 @@ function CommunityScreenContent({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
         >
-          {/* Channel Banner Info (not on the staff chat) */}
-          {!isStaffChat && (
-          <View style={styles.channelHeaderBar}>
-            <View style={{ flex: 1, marginRight: 12 }}>
-              <Text style={styles.channelNameText}>{activeSection.name}</Text>
-              <Text style={styles.channelDescText} numberOfLines={2}>
-                {activeSection.description || 'Community broadcast & updates'}
-              </Text>
-            </View>
-
-          </View>
-          )}
-
           {/* Messages Feed OR Follow-Gate */}
           {loadingMessages ? (
             <View style={styles.loadingFeed}>
@@ -1607,26 +1594,6 @@ const styles = StyleSheet.create({
   },
 
   // Active Channel Screen Styles
-  channelHeaderBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  channelNameText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 2
-  },
-  channelDescText: {
-    fontSize: 12,
-    color: '#64748B'
-  },
   channelHeaderFollowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
