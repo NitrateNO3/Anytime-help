@@ -1,5 +1,7 @@
 // Floating frosted-glass bottom tab bar for the member and resident apps.
 //
+// - iOS 26+: Apple's Liquid Glass (the lens-like glass of the iOS tab bar)
+//   for the bar and the sliding pill. Everywhere else: the blur below.
 // - The background blurs whatever scrolls behind it (iOS natively; Android 12+
 //   through BlurTargetView, older Android falls back to a near-solid white).
 // - A glass pill marks the active tab and springs from tab to tab.
@@ -19,6 +21,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import { walkthroughable, CopilotStep } from 'react-native-copilot';
 import { useChatUnread } from '../utils/chatUnread';
+import type { GlassViewProps } from 'expo-glass-effect';
 
 const WalkthroughableView = walkthroughable(View);
 
@@ -58,6 +61,24 @@ const getHidden = () => Array.from(hiddenBy).sort().join(',');
 
 // Android draws real blur only from Android 12 (API 31)
 const ANDROID_BLUR = Platform.OS === 'android' && Number(Platform.Version) >= 31;
+
+// Liquid Glass (iOS 26+). Loaded defensively: if the native module is missing
+// from the installed app binary, requiring it throws, and the bar keeps the
+// blur look instead of crashing. Ships safely by OTA either way.
+type GlassViewType = React.ComponentType<GlassViewProps>;
+let LiquidGlassView: GlassViewType | null = null;
+if (Platform.OS === 'ios') {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const glass = require('expo-glass-effect');
+    if (glass.isLiquidGlassAvailable() && glass.isGlassEffectAPIAvailable()) {
+      LiquidGlassView = glass.GlassView;
+    }
+  } catch {
+    LiquidGlassView = null;
+  }
+}
+const LIQUID_GLASS = LiquidGlassView !== null;
 
 export default function GlassTabBar({ basePath, blurTarget }: {
   basePath: '/member' | '/resident';
@@ -227,7 +248,17 @@ export default function GlassTabBar({ basePath, blurTarget }: {
       pointerEvents="box-none"
     >
       <View style={styles.shadow}>
-        <View ref={barRef} style={styles.bar} onLayout={onBarLayout} {...responder.panHandlers}>
+        <View ref={barRef} style={[styles.bar, LIQUID_GLASS && styles.barLiquid]} onLayout={onBarLayout} {...responder.panHandlers}>
+          {LiquidGlassView ? (
+            /* iOS 26+: real Liquid Glass */
+            <LiquidGlassView
+              pointerEvents="none"
+              glassEffectStyle="regular"
+              colorScheme="light"
+              style={[StyleSheet.absoluteFill, { borderRadius: BAR_HEIGHT / 2 }]}
+            />
+          ) : (
+          <>
           {/* Frosted glass */}
           <BlurView
             style={StyleSheet.absoluteFill}
@@ -247,10 +278,25 @@ export default function GlassTabBar({ basePath, blurTarget }: {
             colors={['rgba(255,255,255,0.75)', 'rgba(255,255,255,0)']}
             style={styles.sheen}
           />
+          </>
+          )}
 
           {/* Sliding glass pill */}
           {tabWidth > 0 && (
-            <Animated.View pointerEvents="none" style={[styles.pill, { width: tabWidth }, pillStyle]} />
+            LiquidGlassView ? (
+              // Lens-like clear glass pill, lightly tinted with the app blue
+              <Animated.View pointerEvents="none" style={[styles.pillLiquid, { width: tabWidth }, pillStyle]}>
+                <LiquidGlassView
+                  pointerEvents="none"
+                  glassEffectStyle="clear"
+                  colorScheme="light"
+                  tintColor="rgba(37,99,235,0.18)"
+                  style={[StyleSheet.absoluteFill, { borderRadius: (BAR_HEIGHT - BAR_PAD * 2) / 2 }]}
+                />
+              </Animated.View>
+            ) : (
+              <Animated.View pointerEvents="none" style={[styles.pill, { width: tabWidth }, pillStyle]} />
+            )
           )}
 
           {TABS.map((tab, i) => {
@@ -333,7 +379,16 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: Platform.OS === 'ios' ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.10)',
   },
+  // Liquid Glass draws its own edge and depth, so no border or clipping
+  barLiquid: { borderWidth: 0, overflow: 'visible' },
   sheen: { position: 'absolute', left: 0, right: 0, top: 0, height: BAR_HEIGHT / 2 },
+  pillLiquid: {
+    position: 'absolute',
+    left: 0,
+    top: BAR_PAD,
+    bottom: BAR_PAD,
+    borderRadius: (BAR_HEIGHT - BAR_PAD * 2) / 2,
+  },
   pill: {
     position: 'absolute',
     left: 0,
