@@ -929,23 +929,28 @@ function CommunityScreenContent({
 
   return (
     <SafeAreaView edges={embeddedStaffChat ? ['bottom'] : undefined} style={[styles.safeArea, !activeSection && { backgroundColor: '#F4F6FA' }]}>
-      {!embeddedStaffChat && <StatusBar barStyle={activeSection ? 'light-content' : 'dark-content'} />}
+      {!embeddedStaffChat && <StatusBar barStyle="dark-content" />}
 
-      {/* HEADER (only inside a channel; the list view has its own light header) */}
+      {/* HEADER (only inside a channel; the list view has its own light header).
+          Light, like an official's page: back button, logo, name and a sub line. */}
       {activeSection && (
-      <View style={[styles.headerBar, { backgroundColor: headerThemeColor }, embeddedStaffChat && { paddingTop: 14 }]}>
+      <View style={[styles.headerBar, embeddedStaffChat && { paddingTop: 12 }]}>
         <TouchableOpacity
           onPress={closeSection}
           style={styles.backButton}
           activeOpacity={0.7}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+          <Ionicons name="chevron-back" size={22} color="#0F172A" />
         </TouchableOpacity>
 
-        {!!activeSection.logo && (
-          <ProfileAvatar uri={activeSection.logo} size={34} name={activeSection.name} style={{ marginLeft: 6, backgroundColor: '#FFFFFF' }} />
-        )}
+        <ProfileAvatar
+          uri={activeSection.logo || undefined}
+          size={40}
+          name={activeSection.name}
+          style={{ backgroundColor: '#E0E7FF' }}
+          fallback={<Text style={styles.headerAvatarText}>{getSenderInitials(activeSection.name, 'C')}</Text>}
+        />
 
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle} numberOfLines={1}>{activeSection.name}</Text>
@@ -955,8 +960,6 @@ function CommunityScreenContent({
               : (areaName || activeParentComm?.name || 'Community')}
           </Text>
         </View>
-
-        <View style={{ width: 36 }} />
       </View>
       )}
 
@@ -1339,43 +1342,46 @@ const styles = StyleSheet.create({
     flex: 1, 
     backgroundColor: '#F8FAFC' 
   },
-  headerBar: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between',
-    paddingHorizontal: 16, 
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 18, 
-    paddingBottom: 14, 
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
+  // Same look as the header of an official's page (OfficialProfile)
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingTop: Platform.OS === 'android' ? 12 : 8,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
     zIndex: 1,
   },
-  backButton: { 
-    width: 36, 
-    height: 36, 
-    borderRadius: 18, 
-    justifyContent: 'center', 
-    alignItems: 'center' 
+  backButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+    marginRight: 10,
   },
+  headerAvatarText: { fontWeight: '800', fontSize: 14, color: '#3730A3' },
   headerTitleWrap: {
     flex: 1,
-    alignItems: 'center',
-    marginHorizontal: 8,
+    marginHorizontal: 10,
   },
-  headerTitle: { 
-    fontSize: 18, 
-    fontWeight: '700', 
-    color: '#FFFFFF', 
-    textAlign: 'center' 
+  headerTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
   },
   headerSubtitle: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: 12,
+    color: '#64748B',
     marginTop: 1,
-    textAlign: 'center'
   },
 
   contentContainer: {

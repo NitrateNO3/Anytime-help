@@ -1178,11 +1178,12 @@ export default function StaffScreen() {
   ];
 
   const tabBarBottom = Math.max(insets.bottom, 8) + 10;
-  // The open staff chat has a blue header, so the status bar area turns blue too
-  const topIsBlue = barIsBlue || (isCommunity && staffChatOpen);
+  // The open staff chat has a white header, so the status bar area turns white too
+  const staffChatOnTop = isCommunity && staffChatOpen;
+  const topIsBlue = barIsBlue && !staffChatOnTop;
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: topIsBlue ? C.hero : C.bg }]}>
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: staffChatOnTop ? '#FFFFFF' : topIsBlue ? C.hero : C.bg }]}>
       <StatusBar barStyle={topIsBlue ? 'light-content' : 'dark-content'} />
 
       {isOffline && (
