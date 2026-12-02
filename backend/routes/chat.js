@@ -635,8 +635,8 @@ router.post('/groups/:id/upload', auth, (req, res, next) => {
   });
 }, async (req, res) => {
   try {
-    const group = await ChatGroup.findById(req.params.id)
-      .select('_id members view_only_members can_other_members_view can_residents_view is_active');
+    // Full document: with send=1 the message is created here too
+    const group = await ChatGroup.findById(req.params.id);
     if (!group || !group.is_active) return res.status(404).json({ msg: 'Chat group not found' });
     if (!getGroupPermissions(group, req.user).can_send) {
       return res.status(403).json({ msg: 'Read-only access: You are not authorized to send messages in this group' });
@@ -660,21 +660,118 @@ router.post('/groups/:id/upload', auth, (req, res, next) => {
     const ext = MEDIA_EXT[mime] || (type === 'video' ? 'mp4' : 'm4a');
     const result = await uploadToS3(file.buffer, `chat/${type === 'video' ? 'videos' : 'voice'}`, { mimeType: mime, ext });
 
-    res.status(201).json({
-      success: true,
-      attachment: {
-        url: result.secure_url,
-        type,
-        mime,
-        name: type === 'video' ? 'Video' : 'Voice message',
-        duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
-      },
-    });
+    const attachment = {
+      url: result.secure_url,
+      type,
+      mime,
+      name: type === 'video' ? 'Video' : 'Voice message',
+      duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+    };
+
+    // send=1: also post the message now, saving the app a second round trip
+    // to the server. Older apps leave it out and call /messages themselves.
+    let message;
+    if (req.body.send === '1') {
+      try {
+        message = await createGroupMessage(req, group, {
+          text: '',
+          attachments: [attachment],
+          reply_to_message_id: req.body.reply_to_message_id || undefined,
+        });
+      } catch (e) {
+        // The file is on S3; the app falls back to POST /messages with it
+        console.error('Error sending chat media message:', e);
+      }
+    }
+
+    res.status(201).json({ success: true, attachment, ...(message ? { message } : {}) });
   } catch (err) {
     console.error('Error uploading chat media:', err);
     res.status(500).json({ msg: 'Could not upload the file. Please try again.' });
   }
 });
+
+// Create a message in a group, update the group preview, broadcast it and
+// schedule the push. Used by POST /groups/:id/messages and by the media
+// upload route (which can send the message in the same request).
+const createGroupMessage = async (req, group, { text, attachments, reply_to_message_id }) => {
+  // Handle WhatsApp-like Reply if provided
+  let replyPayload = undefined;
+  if (reply_to_message_id) {
+    const parentMsg = await ChatMessage.findById(reply_to_message_id).populate('sender', 'member_id role name');
+    if (parentMsg && parentMsg.group_id.toString() === group._id.toString()) {
+      let replySenderName = parentMsg.sender_name;
+      if (parentMsg.sender && typeof parentMsg.sender === 'object') {
+        const parentIsAdmin = parentMsg.sender.role === 'Admin' || parentMsg.sender.role === 'SubAdmin' || parentMsg.sender.role === 'SuperAdmin';
+        if (parentIsAdmin) {
+          replySenderName = (parentMsg.sender.role === 'Admin' || parentMsg.sender.role === 'SuperAdmin') ? 'Super Admin' : 'Admin';
+        } else if (parentMsg.sender.member_id && parentMsg.sender.member_id.trim()) {
+          replySenderName = parentMsg.sender.member_id.trim();
+        }
+      }
+      replyPayload = {
+        message_id: parentMsg._id,
+        sender_name: replySenderName,
+        text: messagePreview(parentMsg)
+      };
+    }
+  }
+
+  const isAdmin = req.user.role === 'Admin' || req.user.role === 'SubAdmin' || req.user.role === 'SuperAdmin';
+  let senderName = '';
+  if (isAdmin) {
+    senderName = (req.user.role === 'Admin' || req.user.role === 'SuperAdmin') ? 'Super Admin' : 'Admin';
+  } else if (req.user.member_id && req.user.member_id.trim()) {
+    senderName = req.user.member_id.trim();
+  } else {
+    senderName = (req.user.name || 'Member').trim();
+  }
+
+  const senderDesignation = req.user.designation || (req.user.role === 'Admin' ? 'Management' : req.user.role === 'SubAdmin' ? 'Office' : '');
+
+  const newMsg = new ChatMessage({
+    group_id: group._id,
+    sender: req.user._id,
+    sender_name: senderName,
+    sender_role: req.user.role,
+    sender_designation: senderDesignation,
+    text: text.trim(),
+    attachments,
+    reply_to: replyPayload,
+    read_by: [req.user._id]
+  });
+
+  await newMsg.save();
+  await newMsg.populate('sender', 'name designation role member_id profile_pic');
+
+  // Update last_message in group for fast preview
+  group.last_message = {
+    text: messagePreview(newMsg),
+    sender_id: req.user._id,
+    sender_name: senderName,
+    sender_role: req.user.role,
+    timestamp: new Date()
+  };
+  await group.save();
+
+  // Real-time broadcast via Socket.io to the group room and globally
+  const io = req.app.get('io');
+  if (io) {
+    io.to(`chat_group_${group._id}`).emit('new_message', newMsg);
+    io.emit('new_message', newMsg);
+    io.emit('chat_group_last_message', {
+      group_id: group._id,
+      last_message: group.last_message
+    });
+  }
+
+  // Push notification after the response, so sending never waits for it
+  setImmediate(() => {
+    notifyGroupMessage(group, newMsg, req.user).catch((e) => console.error('Chat push failed:', e.message));
+  });
+
+  return newMsg;
+};
 
 // @route   POST api/chat/groups/:id/messages
 // @desc    Send a message (Supports WhatsApp-style Reply)
@@ -700,82 +797,8 @@ router.post('/groups/:id/messages', auth, async (req, res) => {
       return res.status(400).json({ msg: 'Message text or attachment is required' });
     }
 
-    // Handle WhatsApp-like Reply if provided
-    let replyPayload = undefined;
-    if (reply_to_message_id) {
-      const parentMsg = await ChatMessage.findById(reply_to_message_id).populate('sender', 'member_id role name');
-      if (parentMsg && parentMsg.group_id.toString() === group._id.toString()) {
-        let replySenderName = parentMsg.sender_name;
-        if (parentMsg.sender && typeof parentMsg.sender === 'object') {
-          const parentIsAdmin = parentMsg.sender.role === 'Admin' || parentMsg.sender.role === 'SubAdmin' || parentMsg.sender.role === 'SuperAdmin';
-          if (parentIsAdmin) {
-            replySenderName = (parentMsg.sender.role === 'Admin' || parentMsg.sender.role === 'SuperAdmin') ? 'Super Admin' : 'Admin';
-          } else if (parentMsg.sender.member_id && parentMsg.sender.member_id.trim()) {
-            replySenderName = parentMsg.sender.member_id.trim();
-          }
-        }
-        replyPayload = {
-          message_id: parentMsg._id,
-          sender_name: replySenderName,
-          text: messagePreview(parentMsg)
-        };
-      }
-    }
-
-    const isAdmin = req.user.role === 'Admin' || req.user.role === 'SubAdmin' || req.user.role === 'SuperAdmin';
-    let senderName = '';
-    if (isAdmin) {
-      senderName = (req.user.role === 'Admin' || req.user.role === 'SuperAdmin') ? 'Super Admin' : 'Admin';
-    } else if (req.user.member_id && req.user.member_id.trim()) {
-      senderName = req.user.member_id.trim();
-    } else {
-      senderName = (req.user.name || 'Member').trim();
-    }
-
-    const senderDesignation = req.user.designation || (req.user.role === 'Admin' ? 'Management' : req.user.role === 'SubAdmin' ? 'Office' : '');
-
-    const newMsg = new ChatMessage({
-      group_id: group._id,
-      sender: req.user._id,
-      sender_name: senderName,
-      sender_role: req.user.role,
-      sender_designation: senderDesignation,
-      text: text.trim(),
-      attachments,
-      reply_to: replyPayload,
-      read_by: [req.user._id]
-    });
-
-    await newMsg.save();
-    await newMsg.populate('sender', 'name designation role member_id profile_pic');
-
-    // Update last_message in group for fast preview
-    group.last_message = {
-      text: messagePreview(newMsg),
-      sender_id: req.user._id,
-      sender_name: senderName,
-      sender_role: req.user.role,
-      timestamp: new Date()
-    };
-    await group.save();
-
-    // Real-time broadcast via Socket.io to the group room and globally
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`chat_group_${group._id}`).emit('new_message', newMsg);
-      io.emit('new_message', newMsg);
-      io.emit('chat_group_last_message', {
-        group_id: group._id,
-        last_message: group.last_message
-      });
-    }
-
+    const newMsg = await createGroupMessage(req, group, { text, attachments, reply_to_message_id });
     res.status(201).json({ success: true, message: newMsg });
-
-    // Push notification after the response, so sending never waits for it
-    setImmediate(() => {
-      notifyGroupMessage(group, newMsg, req.user).catch((e) => console.error('Chat push failed:', e.message));
-    });
   } catch (err) {
     console.error('Error sending message:', err);
     res.status(500).json({ msg: 'Server error sending message' });
