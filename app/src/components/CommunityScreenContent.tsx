@@ -954,11 +954,6 @@ function CommunityScreenContent({
 
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle} numberOfLines={1}>{activeSection.name}</Text>
-          <Text style={styles.headerSubtitle} numberOfLines={1}>
-            {isStaffChat
-              ? t('community.staffChatMembers', { defaultValue: 'Staff & residents' })
-              : (areaName || activeParentComm?.name || 'Community')}
-          </Text>
         </View>
       </View>
       )}
@@ -1377,11 +1372,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 1,
   },
 
   contentContainer: {
