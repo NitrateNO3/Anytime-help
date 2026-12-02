@@ -10,6 +10,7 @@
 // Routes keep calling `req.app.get('io').emit(...)`; the wrapper sends that
 // only to the current request's area. `io.to(room)` (chat rooms) is untouched.
 const jwt = require('jsonwebtoken');
+const { verifyToken } = require('./verifyToken');
 const User = require('../models/User');
 const { currentArea, getDefaultArea, runUnscoped, toObjectId } = require('./areaContext');
 
@@ -20,7 +21,7 @@ function attachAreaRooms(io) {
       const { auth = {}, query = {} } = socket.handshake;
       const token = auth.token || query.token;
       if (token) {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const decoded = verifyToken(token);
         const user = await runUnscoped(() => User.findById(decoded.user.id).select('role area').lean().exec());
         if (user && user.role === 'SuperAdmin') {
           const areaId = toObjectId(auth.areaId || query.areaId);

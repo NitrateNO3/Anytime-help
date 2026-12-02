@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { signOptions } = require('../utils/verifyToken');
 const axios = require('axios');
 const mongoose = require('mongoose');
 const { takeSmsSlot, smsCooldown } = require('../utils/otpRateLimit');
@@ -178,7 +179,7 @@ router.post('/login', async (req, res) => {
 
     const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, permissions: user.permissions } };
     
-    jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' }, (err, token) => {
+    jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
       if (err) throw err;
       res.json({ token, user: { id: user.id, name: user.name, role: user.role, email: user.email, area: user.area || null, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, assigned_locations: user.assigned_locations || [], permissions: user.permissions } });
     });
@@ -308,7 +309,7 @@ router.post('/admin/verify-otp', async (req, res) => {
     await user.save();
 
     const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, permissions: user.permissions } };
-    jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' }, (err, token) => {
+    jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
       if (err) return res.status(500).json({ msg: 'Server error' });
       res.json({ token, user: { id: user.id, name: user.name, role: user.role, email: user.email, phone_number: user.phone_number, area: user.area || null, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, assigned_locations: user.assigned_locations || [], permissions: user.permissions } });
     });
@@ -367,7 +368,7 @@ router.post('/firebase-login', async (req, res) => {
 
     const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, member_id: user.member_id } };
     
-    jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' }, (err, token) => {
+    jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
       if (err) throw err;
       res.json({ token, user: { id: user.id, name: user.name, role: user.role, phone_number: user.phone_number, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, assigned_locations: user.assigned_locations || [], member_id: user.member_id } });
     });
@@ -679,7 +680,7 @@ router.post('/verify-otp', async (req, res) => {
     const displayName = matchingFamilyMember ? matchingFamilyMember.name : user.name;
     const displayPhone = matchingFamilyMember ? dbPhoneNumber : user.phone_number;
 
-    jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' }, (err, token) => {
+    jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
       if (err) throw err;
       res.json({ 
         token, 

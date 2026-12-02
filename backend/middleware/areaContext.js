@@ -5,6 +5,7 @@
 //   - Logged-in SuperAdmin      -> area from `x-area-id` header (none = all areas)
 //   - Not logged in             -> area from `x-area-id` header, if any
 const jwt = require('jsonwebtoken');
+const { verifyToken } = require('../utils/verifyToken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const { als, toObjectId } = require('../utils/areaContext');
@@ -26,7 +27,7 @@ module.exports = function areaContext(req, res, next) {
     }
 
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = verifyToken(token);
       // store.area is still null here, so this lookup is unscoped.
       const user = await User.findById(decoded.user.id).select('role area').lean();
       if (user) {
