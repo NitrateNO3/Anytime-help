@@ -64,13 +64,17 @@ interface HeaderProps {
   offerFor?: 'residents' | 'members';
   // Lets a screen wrap the avatar (e.g. in a tutorial step)
   wrapAvatar?: (node: React.ReactElement) => React.ReactElement;
+  // False until the banner list is known (saved copy or server). Until then a
+  // neutral placeholder is shown, not the plain teal header.
+  bannersReady?: boolean;
 }
 
-export default function HomeHeader({ user, portalLabel, unreadCount, banners, onBell, onAvatar, onBannerPress, onSearch, offerFor = 'residents', wrapAvatar }: HeaderProps) {
+export default function HomeHeader({ user, portalLabel, unreadCount, banners, onBell, onAvatar, onBannerPress, onSearch, offerFor = 'residents', wrapAvatar, bannersReady = true }: HeaderProps) {
   const width = Dimensions.get('window').width;
   const [index, setIndex] = useState(0);
   const listRef = useRef<FlatList<Banner>>(null);
   const hasBanners = banners.length > 0;
+  const placeholder = !hasBanners && !bannersReady;
   const heroH = Math.max(Math.round(width * HERO_RATIO), TOP_PART + CARD_H + DOTS_H + LIP_H);
 
   // Auto-advance using each banner's own duration (seconds, default 4)
@@ -86,6 +90,14 @@ export default function HomeHeader({ user, portalLabel, unreadCount, banners, on
   }, [banners, index, width]);
 
   useEffect(() => { if (index >= banners.length) setIndex(0); }, [banners.length, index]);
+
+  // Download every banner picture to the phone's cache at once, so the first one
+  // shows fast and the next slides are ready before they slide in
+  const urlKey = banners.map(b => b.url).filter(Boolean).join('|');
+  useEffect(() => {
+    const urls = urlKey ? urlKey.split('|') : [];
+    if (urls.length) ExpoImage.prefetch(urls, 'memory-disk').catch(() => {});
+  }, [urlKey]);
 
   const avatar = (
     <TouchableOpacity style={s.avatar} onPress={onAvatar} activeOpacity={0.8}>
@@ -134,8 +146,10 @@ export default function HomeHeader({ user, portalLabel, unreadCount, banners, on
   return (
     <LinearGradient
       colors={[HERO_TOP, HERO_BOTTOM]} start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }}
-      style={[s.hero, hasBanners && { height: heroH, paddingTop: 0 }]}
+      style={[s.hero, (hasBanners || placeholder) && { height: heroH, paddingTop: 0 }]}
     >
+      {/* Neutral backdrop while banners load, so the teal header never flashes first */}
+      {placeholder && <View style={[StyleSheet.absoluteFill, s.imgBg]} />}
       {/* Soft rings in the background */}
       <View style={[s.ring, { width: 300, height: 300, borderRadius: 150, top: 90, right: -80 }]} />
       <View style={[s.ring, { width: 170, height: 170, borderRadius: 85, top: 235, right: 0, borderWidth: 14, borderColor: 'rgba(255,255,255,0.05)' }]} />
@@ -171,7 +185,7 @@ export default function HomeHeader({ user, portalLabel, unreadCount, banners, on
                 <View>
                   <View style={s.tile}>
                     {item.url ? (
-                      <Image source={{ uri: item.url }} style={s.tileImg} resizeMode="cover" />
+                      <ExpoImage source={{ uri: item.url }} style={s.tileImg} contentFit="cover" cachePolicy="memory-disk" priority="high" transition={150} />
                     ) : (
                       <Ionicons name={(item.icon || 'sparkles-outline') as any} size={46} color="#FFFFFF" />
                     )}
@@ -180,8 +194,8 @@ export default function HomeHeader({ user, portalLabel, unreadCount, banners, on
                 </View>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity activeOpacity={0.95} onPress={() => pressBanner(item)} style={{ width, height: heroH }}>
-                <Image source={{ uri: item.url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <TouchableOpacity activeOpacity={0.95} onPress={() => pressBanner(item)} style={[s.imgBg, { width, height: heroH }]}>
+                <ExpoImage source={{ uri: item.url }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" priority="high" transition={200} />
                 {/* Dark fade at the top keeps the logo, bell and search readable on any picture */}
                 <LinearGradient
                   colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']}
@@ -205,6 +219,13 @@ export default function HomeHeader({ user, portalLabel, unreadCount, banners, on
           )}
 
           {/* White sheet edge the page content starts on */}
+          <View style={[s.sheetLip, s.sheetLipAbs]} pointerEvents="none" />
+        </>
+      ) : placeholder ? (
+        <>
+          <View style={{ paddingTop: TOP_PAD }} pointerEvents="box-none">
+            {topBar}
+          </View>
           <View style={[s.sheetLip, s.sheetLipAbs]} pointerEvents="none" />
         </>
       ) : (
@@ -281,6 +302,8 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)',
   },
   tileImg: { width: '100%', height: '100%' },
+  // Shown behind a picture banner until it has loaded
+  imgBg: { backgroundColor: '#1E293B' },
   cardAd: { position: 'absolute', bottom: -10, right: -2, backgroundColor: 'rgba(8,30,40,0.85)', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 2 },
 
   adTag: { position: 'absolute', bottom: LIP_H + 10, right: 14, backgroundColor: 'rgba(15,23,42,0.55)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },

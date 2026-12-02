@@ -2,7 +2,7 @@
 // Everything on this page comes from the banner's `offer` fields, set in the admin panel.
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Share, ActivityIndicator, Dimensions,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Share, ActivityIndicator,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import axios from 'axios';
 import { cachedOfferBanner, offerTheme, type OfferBanner } from '../utils/offerBanner';
+import useImageRatio from '../utils/useImageRatio';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const HERO_H = 236;
@@ -36,6 +37,8 @@ export default function OfferDetailsScreen() {
   const [banner, setBanner] = useState<OfferBanner | undefined>(() => cachedOfferBanner(id));
   const [loading, setLoading] = useState(!banner);
   const [codeShown, setCodeShown] = useState(false);
+  // Show the banner photo at its real shape (member banners are 1080 x 1200), never cropped
+  const imageRatio = useImageRatio(banner?.url, 1080 / 1200, 0.5, 3.5);
 
   useEffect(() => {
     let alive = true;
@@ -132,7 +135,7 @@ export default function OfferDetailsScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: (hasCta ? 96 : 24) + insets.bottom }} showsVerticalScrollIndicator={false}>
         {/* Hero: the banner itself */}
         {isImageBanner ? (
-          <Image source={{ uri: banner!.url }} style={{ width: '100%', height: Math.round(Dimensions.get('window').width * 0.7) }} resizeMode="cover" />
+          <Image source={{ uri: banner!.url }} style={{ width: '100%', aspectRatio: imageRatio, backgroundColor: '#E2E8F0' }} resizeMode="contain" />
         ) : (
           <LinearGradient colors={t.hero} start={{ x: 0, y: 0 }} end={{ x: 0.5, y: 1 }} style={s.hero}>
             <View style={[s.ring, { width: 240, height: 240, borderRadius: 120, top: -40, right: -70 }]} />
@@ -157,7 +160,7 @@ export default function OfferDetailsScreen() {
           </LinearGradient>
         )}
 
-        <View style={s.sheet}>
+        <View style={[s.sheet, isImageBanner && s.sheetBelowImage]}>
           {/* Offer + partner */}
           <View style={s.card}>
             {!!offer.tag && (
@@ -302,6 +305,8 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)',
   },
 
+  // Below a photo banner the sheet must not overlap it, or the bottom of the photo is hidden
+  sheetBelowImage: { marginTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   sheet: { marginTop: -24, backgroundColor: '#F1F5F9', borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 16, gap: 14 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#EEF2F6' },
   tagPill: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 10 },

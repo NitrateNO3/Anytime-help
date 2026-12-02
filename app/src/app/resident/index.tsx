@@ -8,6 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image as ExpoImage } from 'expo-image';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
@@ -49,6 +50,8 @@ export default function ResidentHome() {
 
   // Resident Banners State
   const [banners, setBanners] = useState<any[]>([]);
+  // True once the banner list is known (saved copy or server answer)
+  const [bannersReady, setBannersReady] = useState(false);
   const [bannerIndex, setBannerIndex] = useState(0);
   const bannerFlatListRef = useRef<FlatList>(null);
   const [bannerCardWidth, setBannerCardWidth] = useState(Dimensions.get('window').width - 32);
@@ -83,7 +86,7 @@ export default function ResidentHome() {
       if (!snap) return;
       const f = fetchedRef.current;
       if (snap.stats && !f.stats) { setStats(snap.stats); setStatsLoaded(true); }
-      if (Array.isArray(snap.banners) && !f.banners) setBanners(snap.banners);
+      if (Array.isArray(snap.banners) && !f.banners) { setBanners(snap.banners); setBannersReady(true); }
       if (Array.isArray(snap.bottomBanners) && !f.bottomBanners) setBottomBanners(snap.bottomBanners);
       if (!f.announcement && 'latestAnnouncement' in snap) setLatestAnnouncement(snap.latestAnnouncement ?? null);
       if (Array.isArray(snap.bottomBanners) && 'latestAnnouncement' in snap) setNoticeLoaded(true);
@@ -106,6 +109,8 @@ export default function ResidentHome() {
       }
     } catch (e) {
       console.log('Error fetching resident banners:', e);
+    } finally {
+      setBannersReady(true);
     }
   };
 
@@ -437,6 +442,7 @@ export default function ResidentHome() {
             offerFor="residents"
             unreadCount={unreadCount}
             banners={banners}
+            bannersReady={bannersReady}
             onBell={() => router.push('/resident-announcements' as any)}
             onAvatar={() => router.navigate('/resident/settings')}
             onSearch={() => router.push('/resident-search' as any)}
@@ -603,10 +609,12 @@ export default function ResidentHome() {
                 activeOpacity={0.88}
               >
                 <View style={[styles.noticeBannerContainer, { height: Math.round(bottomBannerCardWidth / featuredRatio) }]}>
-                  <Image 
-                    source={{ uri: bottomBanners[0].url }} 
-                    style={styles.noticeBannerImage} 
-                    resizeMode="contain"
+                  <ExpoImage
+                    source={{ uri: bottomBanners[0].url }}
+                    style={styles.noticeBannerImage}
+                    contentFit="contain"
+                    cachePolicy="memory-disk"
+                    transition={200}
                   />
                   <LinearGradient
                     colors={['transparent', 'rgba(15, 23, 42, 0.65)']}
@@ -662,10 +670,12 @@ export default function ResidentHome() {
                       onPress={() => setPreviewImage({ url: item.url, title: item.title, link: item.link })}
                       style={[styles.featuredCard, { width: featuredCardWidth, height: Math.round(featuredCardWidth / featuredRatio) }]}
                     >
-                      <Image 
-                        source={{ uri: item.url }} 
-                        style={styles.noticeBannerImage} 
-                        resizeMode="contain"
+                      <ExpoImage
+                        source={{ uri: item.url }}
+                        style={styles.noticeBannerImage}
+                        contentFit="contain"
+                        cachePolicy="memory-disk"
+                        transition={200}
                       />
                       <LinearGradient
                         colors={['transparent', 'rgba(15, 23, 42, 0.65)']}
@@ -700,10 +710,12 @@ export default function ResidentHome() {
               activeOpacity={0.88}
             >
               <View style={[styles.noticeBannerContainer, { height: Math.round(bottomBannerCardWidth / noticeRatio) }]}>
-                <Image 
-                  source={{ uri: latestAnnouncement.image || NOTICE_FALLBACK_IMAGE }} 
-                  style={styles.noticeBannerImage} 
-                  resizeMode="contain"
+                <ExpoImage
+                  source={{ uri: latestAnnouncement.image || NOTICE_FALLBACK_IMAGE }}
+                  style={styles.noticeBannerImage}
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
+                  transition={200}
                 />
                 {/* No dark overlay or tag on the poster: they hid its text. The
                     section title above already says it is the latest notice. */}

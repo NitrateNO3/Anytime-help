@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, Linking, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Linking, StyleProp, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image as ExpoImage } from 'expo-image';
 import { useRouter } from 'expo-router';
 import axios from 'axios';
 import useImageRatio from '../utils/useImageRatio';
@@ -70,7 +71,7 @@ export default function FeaturedBanners({ target, style }: { target: 'Resident' 
             }}
             renderItem={({ item }) => (
               <TouchableOpacity activeOpacity={item.link ? 0.9 : 1} disabled={!item.link} onPress={() => openLink(item.link)} style={{ width, height }}>
-                <Image source={{ uri: item.url }} style={styles.image} resizeMode="contain" />
+                <ExpoImage source={{ uri: item.url }} style={styles.image} contentFit="contain" cachePolicy="memory-disk" transition={200} />
                 {!!item.title && (
                   <>
                     <LinearGradient colors={['transparent', 'rgba(15, 23, 42, 0.65)']} style={styles.gradient} />
