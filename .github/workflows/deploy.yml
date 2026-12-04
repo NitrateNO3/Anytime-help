@@ -29,9 +29,15 @@ jobs:
             # 1. Navigate to project root
             cd ~/Anytime-help
             
-            # 2. Pull the latest code from GitHub main
+            # 2. Pull the latest code from GitHub main.
+            # backend/.env is no longer in git (it holds the server's secrets),
+            # so keep a copy, let the pull go through, then put it back.
             echo "📥 Pulling latest changes from main..."
+            if [ -f backend/.env ]; then cp backend/.env ~/backend.env.backup; fi
+            git checkout -- backend/.env 2>/dev/null || true
             git pull origin main
+            if [ -f ~/backend.env.backup ]; then cp ~/backend.env.backup backend/.env; fi
+            if [ ! -f backend/.env ]; then echo "backend/.env is missing on the server"; exit 1; fi
             
             # 3. Install backend dependencies
             echo "📦 Installing backend dependencies..."
