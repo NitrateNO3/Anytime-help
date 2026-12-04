@@ -221,7 +221,7 @@ To prevent duplicate folder creation in S3, `s3Uploader.js` automatically maps l
 In `/home/ubuntu/Anytime-help/backend/.env`:
 
 ```env
-MONGODB_URI=mongodb://anytimehelpadmin:anytimehelpdb2026@anytimehelp-db.cluster-c5iso4g2mcoq.ap-southeast-2.docdb.amazonaws.com:27017/anytime_help?tls=true&tlsCAFile=/home/ubuntu/Anytime-help/backend/global-bundle.pem&replicaSet=rs0&readPreference=secondaryPreferred&retryWrites=false
+MONGODB_URI=mongodb://anytimehelpadmin:<password>@anytimehelp-db.cluster-c5iso4g2mcoq.ap-southeast-2.docdb.amazonaws.com:27017/anytime_help?tls=true&tlsCAFile=/home/ubuntu/Anytime-help/backend/global-bundle.pem&replicaSet=rs0&readPreference=secondaryPreferred&retryWrites=false
 ```
 
 ### 6.2 Critical Connection Parameters for DocumentDB
@@ -253,7 +253,7 @@ ssh -i /path/to/anytime-help-key.pem -L 27017:anytimehelp-db.cluster-c5iso4g2mco
 ```
 Then connect locally using:
 ```env
-MONGODB_URI=mongodb://anytimehelpadmin:anytimehelpdb2026@localhost:27017/anytime_help?tls=true&tlsCAFile=./global-bundle.pem&replicaSet=rs0&readPreference=secondaryPreferred&retryWrites=false
+MONGODB_URI=mongodb://anytimehelpadmin:<password>@localhost:27017/anytime_help?tls=true&tlsCAFile=./global-bundle.pem&replicaSet=rs0&readPreference=secondaryPreferred&retryWrites=false
 ```
 
 ---

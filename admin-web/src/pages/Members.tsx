@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Pagination } from '../components/Pagination';
 import axios from 'axios';
-import { UserPlus, Users, Trash2, Edit2, Search, Filter, RotateCcw, X } from 'lucide-react';
+import { UserPlus, Users, Trash2, Edit2, Search, Filter, RotateCcw, X, IndianRupee } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ExportButtons } from '../components/ExportButtons';
+import { MemberFeesModal, formatINR } from '../components/MemberFeesModal';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../lib/area';
 
@@ -45,7 +46,23 @@ export default function Members() {
   const [isCreating, setIsCreating] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
   const [isSaving, setIsSaving] = useState(false);
-  
+  const [feesMember, setFeesMember] = useState<any>(null);
+  const [feeTotals, setFeeTotals] = useState<Record<string, { total: number; count: number }>>({});
+
+  // Total fee paid by each member on the current page (shown in the Fees column)
+  const fetchFeeTotals = async (list: any[]) => {
+    const ids = list.map(m => m._id).filter(Boolean);
+    if (!ids.length) { setFeeTotals({}); return; }
+    try {
+      const res = await axios.get(`${API_URL}/member-fees/summary`, { params: { members: ids.join(',') } });
+      setFeeTotals(res.data || {});
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => { fetchFeeTotals(members); }, [members]);
+
   const availablePermissions = [
     'All Complaints', 
     'Resident', 
@@ -468,6 +485,7 @@ export default function Members() {
                       <th>Permissions</th>
                       <th>Address</th>
                       <th>Status</th>
+                      <th>Fees</th>
                       {!isSubAdmin && <th style={{ width: 100, textAlign: 'center' }}>Actions</th>}
                     </tr>
                   </thead>
@@ -506,6 +524,21 @@ export default function Members() {
                               <span style={{ width: 6, height: 6, borderRadius: 3, background: '#9CA3AF' }}></span> Pending
                             </span>
                           )}
+                        </td>
+                        <td>
+                          <button
+                            onClick={() => setFeesMember(member)}
+                            title="View fee records"
+                            style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap',
+                              padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border-color)',
+                              background: 'white', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                              color: feeTotals[member._id] ? '#047857' : 'var(--text-muted)'
+                            }}
+                          >
+                            <IndianRupee size={14} />
+                            {feeTotals[member._id] ? formatINR(feeTotals[member._id].total).slice(1) : 'Records'}
+                          </button>
                         </td>
                         {!isSubAdmin && (
                           <td style={{ textAlign: 'center' }}>
@@ -679,6 +712,15 @@ export default function Members() {
           </form>
         </div>
       )}
+      {feesMember && (
+        <MemberFeesModal
+          member={feesMember}
+          canEdit={!isSubAdmin}
+          onClose={() => setFeesMember(null)}
+          onChanged={() => fetchFeeTotals(members)}
+        />
+      )}
+
       {/* Edit Modal */}
       {editingUser && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>

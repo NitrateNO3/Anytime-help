@@ -1,0 +1,179 @@
+const express = require('express');
+const mongoose = require('mongoose');
+const router = express.Router();
+const auth = require('../middleware/auth');
+const User = require('../models/User');
+const MemberFee = require('../models/MemberFee');
+const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+
+// Fee records of committee members (admin panel only).
+// Admin: view + add/edit/delete. SubAdmin with member access: view only.
+// All queries are limited to the request's area by the areaScope plugin.
+
+const canView = (user) =>
+  user.role === 'Admin' ||
+  (user.role === 'SubAdmin' && Array.isArray(user.permissions) && user.permissions.includes('Committee Members'));
+
+const canEdit = (user) => user.role === 'Admin';
+
+const MODES = ['Online', 'Offline'];
+const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ''));
+
+const fail = (res, err, where) => {
+  console.error(`[member-fees] ${where}:`, err);
+  res.status(500).json({ message: 'Something went wrong. Please try again.' });
+};
+
+// Validates and normalises the editable fields. Returns { data } or { error }.
+const readBody = (body) => {
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return { error: 'Please enter a valid amount.' };
+  if (!MODES.includes(body.mode)) return { error: 'Please choose Online or Offline.' };
+  const paidOn = body.paid_on ? new Date(body.paid_on) : new Date();
+  if (Number.isNaN(paidOn.getTime())) return { error: 'Please choose a valid payment date.' };
+  const str = (v, max) => String(v ?? '').trim().slice(0, max);
+  return {
+    data: {
+      amount: Math.round(amount * 100) / 100,
+      mode: body.mode,
+      method: str(body.method, 60),
+      transaction_id: str(body.transaction_id, 100),
+      purpose: str(body.purpose, 120),
+      paid_on: paidOn,
+      note: str(body.note, 500),
+    },
+  };
+};
+
+// Receipt sent as a data URI in `receipt`: a payment screenshot or a PDF.
+const RECEIPT_MAX_MB = 5;
+const RECEIPT_TYPES = {
+  'image/jpeg': 'image',
+  'image/png': 'image',
+  'image/webp': 'image',
+  'application/pdf': 'pdf',
+};
+
+// Returns { receipt: null } when none was sent, { receipt: { dataUri, mime, type } }
+// when a valid one was sent, or { error } when it cannot be accepted.
+const readReceipt = (value) => {
+  if (!value) return { receipt: null };
+  if (typeof value !== 'string') return { error: 'Please attach an image or PDF receipt.' };
+  const match = value.match(/^data:([a-z]+\/[a-z0-9.+-]+);base64,/i);
+  const mime = match ? match[1].toLowerCase() : '';
+  if (!RECEIPT_TYPES[mime]) return { error: 'Receipt must be a JPG, PNG, WebP image or a PDF.' };
+  const base64Part = value.slice(value.indexOf(',') + 1);
+  if ((base64Part.length * 3) / 4 > RECEIPT_MAX_MB * 1024 * 1024) {
+    return { error: `Receipt is too large. It can be up to ${RECEIPT_MAX_MB} MB.` };
+  }
+  return { receipt: { dataUri: value, mime, type: RECEIPT_TYPES[mime] } };
+};
+
+const uploadReceipt = async (receipt) => {
+  const result = await uploadToS3(receipt.dataUri, 'member-fee-receipts', { mimeType: receipt.mime });
+  return { receipt_url: result.secure_url, receipt_type: receipt.type };
+};
+
+// @route  GET api/member-fees/summary?members=id1,id2
+// @desc   Total paid per member (for the members list)
+router.get('/summary', auth, async (req, res) => {
+  try {
+    if (!canView(req.user)) return res.status(403).json({ message: 'You do not have access to fee records.' });
+    const ids = String(req.query.members || '')
+      .split(',').filter(isId).slice(0, 200)
+      .map((id) => new mongoose.Types.ObjectId(id));
+    if (!ids.length) return res.json({});
+    const rows = await MemberFee.aggregate([
+      { $match: { member: { $in: ids } } },
+      { $group: { _id: '$member', total: { $sum: '$amount' }, count: { $sum: 1 }, last_paid_on: { $max: '$paid_on' } } },
+    ]);
+    const out = {};
+    rows.forEach((r) => { out[String(r._id)] = { total: r.total, count: r.count, last_paid_on: r.last_paid_on }; });
+    res.json(out);
+  } catch (err) { fail(res, err, 'summary'); }
+});
+
+// @route  GET api/member-fees?member=<id>&mode=Online|Offline
+// @desc   All fee records of one member, with totals
+router.get('/', auth, async (req, res) => {
+  try {
+    if (!canView(req.user)) return res.status(403).json({ message: 'You do not have access to fee records.' });
+    const { member, mode } = req.query;
+    if (!isId(member)) return res.status(400).json({ message: 'Member not found.' });
+
+    const all = await MemberFee.find({ member }).sort({ paid_on: -1, createdAt: -1 }).lean();
+    const summary = { total: 0, online: 0, offline: 0, count: all.length };
+    all.forEach((r) => {
+      summary.total += r.amount;
+      if (r.mode === 'Online') summary.online += r.amount; else summary.offline += r.amount;
+    });
+    const records = MODES.includes(mode) ? all.filter((r) => r.mode === mode) : all;
+    res.json({ records, summary });
+  } catch (err) { fail(res, err, 'list'); }
+});
+
+// @route  POST api/member-fees
+router.post('/', auth, async (req, res) => {
+  try {
+    if (!canEdit(req.user)) return res.status(403).json({ message: 'Only the admin can add fee records.' });
+    if (!isId(req.body.member)) return res.status(400).json({ message: 'Member not found.' });
+    const member = await User.findOne({ _id: req.body.member, role: 'Member' }).select('_id').lean();
+    if (!member) return res.status(404).json({ message: 'Member not found.' });
+
+    const { data, error } = readBody(req.body);
+    if (error) return res.status(400).json({ message: error });
+    const { receipt, error: receiptError } = readReceipt(req.body.receipt);
+    if (receiptError) return res.status(400).json({ message: receiptError });
+
+    const receiptFields = receipt ? await uploadReceipt(receipt) : {};
+    const record = await MemberFee.create({
+      ...data,
+      ...receiptFields,
+      member: member._id,
+      recorded_by: req.user._id,
+      recorded_by_name: req.user.name || '',
+    });
+    res.status(201).json(record);
+  } catch (err) { fail(res, err, 'create'); }
+});
+
+// @route  PUT api/member-fees/:id
+router.put('/:id', auth, async (req, res) => {
+  try {
+    if (!canEdit(req.user)) return res.status(403).json({ message: 'Only the admin can edit fee records.' });
+    if (!isId(req.params.id)) return res.status(404).json({ message: 'Record not found.' });
+    const { data, error } = readBody(req.body);
+    if (error) return res.status(400).json({ message: error });
+    const { receipt, error: receiptError } = readReceipt(req.body.receipt);
+    if (receiptError) return res.status(400).json({ message: receiptError });
+
+    const existing = await MemberFee.findOne({ _id: req.params.id }).select('receipt_url').lean();
+    if (!existing) return res.status(404).json({ message: 'Record not found.' });
+
+    // New file replaces the old one; remove_receipt clears it.
+    if (receipt) Object.assign(data, await uploadReceipt(receipt));
+    else if (req.body.remove_receipt === true) Object.assign(data, { receipt_url: '', receipt_type: '' });
+
+    const record = await MemberFee.findOneAndUpdate({ _id: req.params.id }, { $set: data }, { new: true });
+    if (!record) return res.status(404).json({ message: 'Record not found.' });
+
+    if (existing.receipt_url && existing.receipt_url !== record.receipt_url) {
+      deleteFromS3(existing.receipt_url).catch(() => {});
+    }
+    res.json(record);
+  } catch (err) { fail(res, err, 'update'); }
+});
+
+// @route  DELETE api/member-fees/:id
+router.delete('/:id', auth, async (req, res) => {
+  try {
+    if (!canEdit(req.user)) return res.status(403).json({ message: 'Only the admin can delete fee records.' });
+    if (!isId(req.params.id)) return res.status(404).json({ message: 'Record not found.' });
+    const record = await MemberFee.findOneAndDelete({ _id: req.params.id });
+    if (!record) return res.status(404).json({ message: 'Record not found.' });
+    if (record.receipt_url) deleteFromS3(record.receipt_url).catch(() => {});
+    res.json({ ok: true });
+  } catch (err) { fail(res, err, 'delete'); }
+});
+
+module.exports = router;
