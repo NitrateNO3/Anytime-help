@@ -5,6 +5,7 @@ const auth = require('../middleware/auth');
 const User = require('../models/User');
 const MemberFee = require('../models/MemberFee');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+const { sendPushMessages } = require('../utils/push');
 
 // Fee records of committee members (admin panel only).
 // Admin: view + add/edit/delete. SubAdmin with member access: view only.
@@ -162,6 +163,96 @@ router.get('/all', auth, async (req, res) => {
       totalPages: Math.ceil(summary.count / limitNum) || 1,
     });
   } catch (err) { fail(res, err, 'all'); }
+});
+
+// ---------- Fee reminders ----------
+// The admin picks members and sends them a reminder as an app notification.
+// {name} and {member_id} in the text are replaced for each member. Members
+// without the app (or with notifications off) are returned so the admin can
+// remind them another way, for example on WhatsApp.
+
+const REMINDER_TITLE_MAX = 60;
+const REMINDER_MESSAGE_MAX = 500;
+
+const fillReminder = (text, member) => String(text)
+  .replace(/\{name\}/gi, member.name || 'Member')
+  .replace(/\{member_id\}/gi, member.member_id || '');
+
+// @route  GET api/member-fees/reminder-members
+// @desc   Every member of the area with their last payment and whether an app
+//         notification can reach them (for the reminder picker)
+router.get('/reminder-members', auth, async (req, res) => {
+  try {
+    if (!canEdit(req.user)) return res.status(403).json({ message: 'Only the admin can send fee reminders.' });
+    const members = await User.find({ role: 'Member' })
+      .select('name member_id phone_number address expoPushToken fee_reminded_at')
+      .sort({ name: 1 })
+      .lean();
+    const ids = members.map((m) => m._id);
+    const paid = ids.length ? await MemberFee.aggregate([
+      { $match: { member: { $in: ids } } },
+      { $group: { _id: '$member', total: { $sum: '$amount' }, last_paid_on: { $max: '$paid_on' } } },
+    ]) : [];
+    const paidBy = new Map(paid.map((p) => [String(p._id), p]));
+    res.json(members.map((m) => {
+      const p = paidBy.get(String(m._id));
+      return {
+        _id: m._id,
+        name: m.name || '',
+        member_id: m.member_id || '',
+        phone_number: m.phone_number || '',
+        address: m.address || '',
+        has_app: !!m.expoPushToken,
+        last_paid_on: p ? p.last_paid_on : null,
+        total_paid: p ? p.total : 0,
+        reminded_at: m.fee_reminded_at || null,
+      };
+    }));
+  } catch (err) { fail(res, err, 'reminder-members'); }
+});
+
+// @route  POST api/member-fees/remind
+// @body   { members: [ids], title, message }
+// @desc   Send the reminder as an app notification to the chosen members
+router.post('/remind', auth, async (req, res) => {
+  try {
+    if (!canEdit(req.user)) return res.status(403).json({ message: 'Only the admin can send fee reminders.' });
+    const ids = (Array.isArray(req.body.members) ? req.body.members : []).filter(isId).slice(0, 2000);
+    if (!ids.length) return res.status(400).json({ message: 'Please choose at least one member.' });
+    const title = String(req.body.title ?? '').trim().slice(0, REMINDER_TITLE_MAX) || 'Fee Reminder';
+    const message = String(req.body.message ?? '').trim().slice(0, REMINDER_MESSAGE_MAX);
+    if (!message) return res.status(400).json({ message: 'Please write the reminder message.' });
+
+    const members = await User.find({ _id: { $in: ids }, role: 'Member' })
+      .select('name member_id phone_number expoPushToken')
+      .lean();
+    if (!members.length) return res.status(404).json({ message: 'Member not found.' });
+
+    const withApp = members.filter((m) => m.expoPushToken);
+    const withoutApp = members.filter((m) => !m.expoPushToken);
+
+    const sent = await sendPushMessages(withApp.map((m) => ({
+      to: m.expoPushToken,
+      title: fillReminder(title, m),
+      body: fillReminder(message, m),
+      data: { type: 'fee_reminder' },
+    })));
+
+    if (withApp.length) {
+      await User.updateMany({ _id: { $in: withApp.map((m) => m._id) } }, { $set: { fee_reminded_at: new Date() } });
+    }
+
+    res.json({
+      sent,
+      total: members.length,
+      no_app: withoutApp.map((m) => ({
+        _id: m._id,
+        name: m.name || '',
+        member_id: m.member_id || '',
+        phone_number: m.phone_number || '',
+      })),
+    });
+  } catch (err) { fail(res, err, 'remind'); }
 });
 
 // @route  GET api/member-fees?member=<id>&mode=Online|Offline

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { X, Plus, Edit2, Trash2, IndianRupee, Receipt, Paperclip, FileText } from 'lucide-react';
+import { X, Plus, Edit2, Trash2, IndianRupee, Receipt, Paperclip, FileText, BellRing } from 'lucide-react';
 import { API_URL } from '../lib/area';
 import { confirmDialog } from './ConfirmDialog';
 import { ExportButtons } from './ExportButtons';
+import { FeeReminderModal } from './FeeReminderModal';
 
 // Fee record book of one committee member. Payments are collected by the
 // society itself; the admin only records them here (online or offline).
@@ -104,6 +105,7 @@ export function MemberFeesModal({ member, canEdit, onClose, onChanged, startAddi
   const [records, setRecords] = useState<FeeRecord[]>([]);
   const [summary, setSummary] = useState<Summary>({ total: 0, online: 0, offline: 0, count: 0 });
   const [loading, setLoading] = useState(true);
+  const [reminding, setReminding] = useState(false);
   const [filter, setFilter] = useState<'ALL' | Mode>('ALL');
   const [form, setForm] = useState<ReturnType<typeof emptyForm> | null>(startAdding && canEdit ? emptyForm() : null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -127,10 +129,10 @@ export function MemberFeesModal({ member, canEdit, onClose, onChanged, startAddi
   useEffect(() => { load(); }, [member._id]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !form) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !form && !reminding) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [form, onClose]);
+  }, [form, reminding, onClose]);
 
   const shown = filter === 'ALL' ? records : records.filter(r => r.mode === filter);
 
@@ -256,10 +258,18 @@ export function MemberFeesModal({ member, canEdit, onClose, onChanged, startAddi
               {member.name}{member.member_id ? ` · ${member.member_id}` : ''}{member.phone_number ? ` · ${member.phone_number}` : ''}
             </p>
           </div>
-          <button type="button" onClick={onClose} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 8, display: 'flex' }} title="Close">
-            <X size={20} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {canEdit && (
+              <button type="button" className="btn btn-secondary" onClick={() => setReminding(true)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 13 }}>
+                <BellRing size={15} /> Remind
+              </button>
+            )}
+            <button type="button" onClick={onClose} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 8, display: 'flex' }} title="Close">
+              <X size={20} />
+            </button>
+          </div>
         </div>
+        {reminding && <FeeReminderModal preselect={[member._id]} onClose={() => setReminding(false)} />}
 
         <div style={{ padding: 24, overflowY: 'auto' }}>
           {/* Summary */}

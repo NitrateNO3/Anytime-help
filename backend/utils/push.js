@@ -138,6 +138,42 @@ const sendPushNotifications = async (tokensOrObjects, title, body, data = {}, de
   await clearDeadTokens(deadTokens);
 };
 
+/**
+ * Send push notifications where each person gets their own title and body
+ * (for example a reminder that starts with their name).
+ * @param {Array<{to:string,title:string,body:string,data?:object}>} items
+ * @returns {Promise<number>} how many messages were handed to Expo
+ */
+const sendPushMessages = async (items) => {
+  const seenTokens = new Set();
+  const messages = [];
+  for (const item of items || []) {
+    const tokenStr = item && item.to;
+    const isValidExpoToken = tokenStr && (tokenStr.startsWith('ExponentPushToken[') || tokenStr.startsWith('ExpoPushToken['));
+    if (!isValidExpoToken || seenTokens.has(tokenStr)) continue;
+    seenTokens.add(tokenStr);
+    messages.push({
+      to: tokenStr,
+      sound: 'default',
+      title: item.title,
+      body: item.body,
+      data: item.data || {},
+      channelId: 'default',
+      priority: 'high',
+      _displayInForeground: true
+    });
+  }
+  if (messages.length === 0) return 0;
+
+  const deadTokens = [];
+  for (const chunk of chunkArray(messages, CHUNK_SIZE)) {
+    await sendBatch(chunk, deadTokens);
+  }
+  await clearDeadTokens(deadTokens);
+  return messages.length;
+};
+
 module.exports = {
-  sendPushNotifications
+  sendPushNotifications,
+  sendPushMessages
 };
