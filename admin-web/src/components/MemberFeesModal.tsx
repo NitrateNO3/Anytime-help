@@ -96,14 +96,16 @@ interface Props {
   canEdit: boolean;
   onClose: () => void;
   onChanged?: () => void;
+  // Open with the "Record a Payment" form already showing
+  startAdding?: boolean;
 }
 
-export function MemberFeesModal({ member, canEdit, onClose, onChanged }: Props) {
+export function MemberFeesModal({ member, canEdit, onClose, onChanged, startAdding }: Props) {
   const [records, setRecords] = useState<FeeRecord[]>([]);
   const [summary, setSummary] = useState<Summary>({ total: 0, online: 0, offline: 0, count: 0 });
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'ALL' | Mode>('ALL');
-  const [form, setForm] = useState<ReturnType<typeof emptyForm> | null>(null);
+  const [form, setForm] = useState<ReturnType<typeof emptyForm> | null>(startAdding && canEdit ? emptyForm() : null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptDraft>(null);

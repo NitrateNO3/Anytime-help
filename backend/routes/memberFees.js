@@ -93,6 +93,77 @@ router.get('/summary', auth, async (req, res) => {
   } catch (err) { fail(res, err, 'summary'); }
 });
 
+// @route  GET api/member-fees/all?page&limit&mode&search&from&to
+// @desc   Every fee record of the area (Fees tab), newest first, with totals
+//         for the same filters. `search` matches the member's name, ID or phone.
+router.get('/all', auth, async (req, res) => {
+  try {
+    if (!canView(req.user)) return res.status(403).json({ message: 'You do not have access to fee records.' });
+    const { mode, search, from, to } = req.query;
+    const match = {};
+
+    if (MODES.includes(mode)) match.mode = mode;
+
+    const dateFilter = {};
+    if (from && !Number.isNaN(new Date(from).getTime())) dateFilter.$gte = new Date(from);
+    if (to && !Number.isNaN(new Date(to).getTime())) {
+      const end = new Date(to);
+      end.setHours(23, 59, 59, 999);
+      dateFilter.$lte = end;
+    }
+    if (Object.keys(dateFilter).length) match.paid_on = dateFilter;
+
+    if (search && String(search).trim()) {
+      const s = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const members = await User.find({
+        role: 'Member',
+        $or: [
+          { name: { $regex: s, $options: 'i' } },
+          { member_id: { $regex: s, $options: 'i' } },
+          { phone_number: { $regex: s, $options: 'i' } },
+        ],
+      }).select('_id').lean();
+      match.member = { $in: members.map((m) => m._id) };
+    }
+
+    const pageNum = Math.max(parseInt(req.query.page || '1', 10) || 1, 1);
+    const limitNum = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 50);
+    const all = req.query.all === 'true';
+
+    let listQuery = MemberFee.find(match)
+      .sort({ paid_on: -1, createdAt: -1 })
+      .populate('member', 'name member_id phone_number address');
+    if (!all) listQuery = listQuery.skip((pageNum - 1) * limitNum).limit(limitNum);
+
+    const [records, totals] = await Promise.all([
+      listQuery.lean(),
+      MemberFee.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: '$amount' },
+            online: { $sum: { $cond: [{ $eq: ['$mode', 'Online'] }, '$amount', 0] } },
+            offline: { $sum: { $cond: [{ $eq: ['$mode', 'Offline'] }, '$amount', 0] } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const summary = totals[0]
+      ? { total: totals[0].total, online: totals[0].online, offline: totals[0].offline, count: totals[0].count }
+      : { total: 0, online: 0, offline: 0, count: 0 };
+
+    res.json({
+      records,
+      summary,
+      page: pageNum,
+      totalPages: Math.ceil(summary.count / limitNum) || 1,
+    });
+  } catch (err) { fail(res, err, 'all'); }
+});
+
 // @route  GET api/member-fees?member=<id>&mode=Online|Offline
 // @desc   All fee records of one member, with totals
 router.get('/', auth, async (req, res) => {

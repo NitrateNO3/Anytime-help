@@ -5,13 +5,14 @@ import { UserPlus, Users, Trash2, Edit2, Search, Filter, RotateCcw, X, IndianRup
 import toast from 'react-hot-toast';
 import { ExportButtons } from '../components/ExportButtons';
 import { MemberFeesModal, formatINR } from '../components/MemberFeesModal';
+import { MemberFeesTab } from '../components/MemberFeesTab';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../lib/area';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
 export default function Members() {
-  const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
+  const [activeTab, setActiveTab] = useState<'list' | 'create' | 'fees'>('list');
   const [members, setMembers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -290,7 +291,17 @@ export default function Members() {
   };
 
   return (
-    <div style={{ maxWidth: 1000, margin: '0 auto' }}>
+    <div style={{ width: '100%', margin: '0 auto' }}>
+      <style>{`
+        .members-table th { white-space: nowrap; }
+        .members-table td { vertical-align: middle; }
+        .members-table .nowrap { white-space: nowrap; }
+        .members-table .perm-chip {
+          display: inline-block; white-space: nowrap; background: var(--bg-light);
+          padding: 2px 8px; border-radius: 4px; font-size: 12px; color: var(--text-main);
+          border: 1px solid var(--border-color);
+        }
+      `}</style>
       <header className="page-header" style={{ marginBottom: 24 }}>
         <div>
           <h1 className="page-title">Members</h1>
@@ -326,6 +337,18 @@ export default function Members() {
             <UserPlus size={18} /> <span>Add New Member</span>
           </button>
         )}
+        <button
+          onClick={() => setActiveTab('fees')}
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '10px 16px',
+            background: activeTab === 'fees' ? 'var(--primary)' : 'white',
+            color: activeTab === 'fees' ? 'white' : 'var(--text-muted)',
+            border: activeTab === 'fees' ? 'none' : '1px solid var(--border-color)',
+            borderRadius: 12, cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s'
+          }}
+        >
+          <IndianRupee size={18} /> <span>Fees</span>
+        </button>
       </div>
 
       {activeTab === 'list' && (
@@ -475,7 +498,7 @@ export default function Members() {
           ) : (
             <>
               <div style={{ overflowX: 'auto' }}>
-                <table className="data-table">
+                <table className="data-table members-table">
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -492,29 +515,40 @@ export default function Members() {
                   <tbody>
                     {members.map(member => (
                       <tr key={member._id}>
-                        <td>
+                        <td className="nowrap">
                           <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{member.name}</div>
                         </td>
-                        <td>{member.member_id || '-'}</td>
-                        <td>{member.phone_number}</td>
-                        <td>
+                        <td className="nowrap">{member.member_id || '-'}</td>
+                        <td className="nowrap">{member.phone_number}</td>
+                        <td className="nowrap">
                           <span style={{ background: 'var(--primary-light)', color: 'var(--primary)', padding: '4px 10px', borderRadius: 12, fontSize: 13, fontWeight: 600 }}>
                             {member.designation || 'Member'}
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {member.permissions && member.permissions.length > 0 ? member.permissions.map((p: string) => (
-                              <span key={p} style={{ background: 'var(--bg-light)', padding: '2px 8px', borderRadius: 4, fontSize: 12, color: 'var(--text-main)', border: '1px solid var(--border-color)' }}>
-                                {p}
-                              </span>
-                            )) : (
+                          {/* Show 2 permissions, the rest as "+N more" (full list on hover) */}
+                          <div
+                            style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 200, maxWidth: 280 }}
+                            title={(member.permissions || []).join(', ')}
+                          >
+                            {member.permissions && member.permissions.length > 0 ? (
+                              <>
+                                {member.permissions.slice(0, 2).map((p: string) => (
+                                  <span key={p} className="perm-chip">{p}</span>
+                                ))}
+                                {member.permissions.length > 2 && (
+                                  <span className="perm-chip" style={{ background: 'var(--primary-light)', color: 'var(--primary)', borderColor: 'transparent', fontWeight: 600, cursor: 'help' }}>
+                                    +{member.permissions.length - 2} more
+                                  </span>
+                                )}
+                              </>
+                            ) : (
                               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>None</span>
                             )}
                           </div>
                         </td>
-                        <td>{member.address || '-'}</td>
-                        <td>
+                        <td style={{ minWidth: 200, maxWidth: 300, lineHeight: 1.45 }}>{member.address || '-'}</td>
+                        <td className="nowrap">
                           {member.has_logged_in ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#10B981', background: '#D1FAE5', padding: '4px 8px', borderRadius: 12, fontSize: 12, fontWeight: 600 }}>
                               <span style={{ width: 6, height: 6, borderRadius: 3, background: '#10B981' }}></span> Active
@@ -712,6 +746,8 @@ export default function Members() {
           </form>
         </div>
       )}
+      {activeTab === 'fees' && <MemberFeesTab canEdit={!isSubAdmin} />}
+
       {feesMember && (
         <MemberFeesModal
           member={feesMember}
