@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Search, X, Plus, RotateCcw, IndianRupee, Paperclip, FileText, BellRing } from 'lucide-react';
@@ -277,29 +277,75 @@ export function MemberFeesTab({ canEdit }: Props) {
 }
 
 // Small search popup to choose which member a new payment belongs to.
+// Loads 20 members at a time; scrolling near the end loads the next 20.
+const PICKER_PAGE = 20;
+
 function MemberPicker({ onClose, onPick }: { onClose: () => void; onPick: (member: any) => void }) {
   const [q, setQ] = useState('');
   const [list, setList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  // Each new search gets an id so a slow older answer cannot overwrite it
+  const searchRef = useRef(0);
 
+  const fetchPage = async (pageNum: number, query: string) => {
+    const params: Record<string, string> = { page: String(pageNum), limit: String(PICKER_PAGE) };
+    if (query.trim()) params.search = query.trim();
+    const res = await axios.get(`${API_URL}/users/members`, { params });
+    return {
+      members: res.data?.members || (Array.isArray(res.data) ? res.data : []),
+      totalPages: res.data?.totalPages || 1,
+    };
+  };
+
+  // First page whenever the search changes
   useEffect(() => {
-    let alive = true;
+    const id = ++searchRef.current;
     const t = setTimeout(async () => {
       setLoading(true);
       try {
-        const params: Record<string, string> = { page: '1', limit: '10' };
-        if (q.trim()) params.search = q.trim();
-        const res = await axios.get(`${API_URL}/users/members`, { params });
-        if (alive) setList(res.data?.members || (Array.isArray(res.data) ? res.data : []));
+        const data = await fetchPage(1, q);
+        if (id !== searchRef.current) return;
+        setList(data.members);
+        setPage(1);
+        setTotalPages(data.totalPages);
       } catch (err) {
         console.error(err);
-        if (alive) toast.error('Could not load members');
+        if (id === searchRef.current) toast.error('Could not load members');
       } finally {
-        if (alive) setLoading(false);
+        if (id === searchRef.current) setLoading(false);
       }
     }, 300);
-    return () => { alive = false; clearTimeout(t); };
+    return () => clearTimeout(t);
   }, [q]);
+
+  const loadMore = async () => {
+    if (loading || loadingMore || page >= totalPages) return;
+    const id = searchRef.current;
+    setLoadingMore(true);
+    try {
+      const data = await fetchPage(page + 1, q);
+      if (id !== searchRef.current) return;
+      setList((prev) => {
+        const seen = new Set(prev.map((m) => m._id));
+        return prev.concat(data.members.filter((m: any) => !seen.has(m._id)));
+      });
+      setPage(page + 1);
+      setTotalPages(data.totalPages);
+    } catch (err) {
+      console.error(err);
+      toast.error('Could not load more members');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadMore();
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -329,7 +375,7 @@ function MemberPicker({ onClose, onPick }: { onClose: () => void; onPick: (membe
             />
           </div>
         </div>
-        <div style={{ padding: '8px 16px 16px', overflowY: 'auto' }}>
+        <div onScroll={onListScroll} style={{ padding: '8px 16px 16px', overflowY: 'auto', flex: 1, minHeight: 0 }}>
           {loading ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Loading...</div>
           ) : list.length === 0 ? (
@@ -349,6 +395,14 @@ function MemberPicker({ onClose, onPick }: { onClose: () => void; onPick: (membe
               <span style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.address || ''}</span>
             </button>
           ))}
+          {!loading && loadingMore && (
+            <div style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Loading more...</div>
+          )}
+          {!loading && !loadingMore && page < totalPages && (
+            <button type="button" onClick={loadMore} style={{ display: 'block', margin: '8px auto 0', padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-color)', background: '#FFFFFF', color: 'var(--primary)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+              Show more members
+            </button>
+          )}
         </div>
       </div>
     </div>

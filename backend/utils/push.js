@@ -145,13 +145,16 @@ const sendPushNotifications = async (tokensOrObjects, title, body, data = {}, de
  * @returns {Promise<number>} how many messages were handed to Expo
  */
 const sendPushMessages = async (items) => {
-  const seenTokens = new Set();
+  // Skip only exact repeats: two accounts on one phone (same number) can each
+  // get their own message
+  const seen = new Set();
   const messages = [];
   for (const item of items || []) {
     const tokenStr = item && item.to;
     const isValidExpoToken = tokenStr && (tokenStr.startsWith('ExponentPushToken[') || tokenStr.startsWith('ExpoPushToken['));
-    if (!isValidExpoToken || seenTokens.has(tokenStr)) continue;
-    seenTokens.add(tokenStr);
+    const key = [tokenStr, item.title, item.body].join('|');
+    if (!isValidExpoToken || seen.has(key)) continue;
+    seen.add(key);
     messages.push({
       to: tokenStr,
       sound: 'default',
