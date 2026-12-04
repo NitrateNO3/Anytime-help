@@ -5,6 +5,14 @@ import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { getActiveChatGroup, refreshChatUnreadSoon } from '../utils/chatUnread';
 
+// Screens that show the fee reminder count (the bell) listen here so the
+// number updates as soon as a reminder arrives while the app is open.
+const feeReminderListeners = new Set<() => void>();
+export function onFeeReminderReceived(fn: () => void) {
+  feeReminderListeners.add(fn);
+  return () => { feeReminderListeners.delete(fn); };
+}
+
 let Notifications: any = null;
 try {
   if (Constants.appOwnership !== 'expo') {
@@ -13,6 +21,9 @@ try {
       Notifications.setNotificationHandler({
         handleNotification: async (notification: any) => {
           const data = notification?.request?.content?.data;
+          if (data?.type === 'fee_reminder') {
+            feeReminderListeners.forEach((fn) => fn());
+          }
           if (data?.type === 'chat') {
             refreshChatUnreadSoon(300);
             // Already looking at this chat: no banner or sound

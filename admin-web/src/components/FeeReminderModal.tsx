@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { X, Search, BellRing, Send, CheckCircle2, MessageCircle, Smartphone } from 'lucide-react';
+import { X, Search, BellRing, Send, CheckCircle2, Smartphone } from 'lucide-react';
 import { API_URL } from '../lib/area';
 import { confirmDialog } from './ConfirmDialog';
 
 // Fee reminder: the admin picks members, writes a message and sends it as an
 // app notification. {name} / {member_id} are filled in for each member.
-// Members who cannot get an app notification are listed afterwards with a
-// WhatsApp button that opens a chat with the same message ready to send.
+// Every reminder is also saved and shown on the member's Reminders page in
+// the app (the bell icon), so members without notifications see it there.
 
 type ReminderMember = {
   _id: string;
@@ -23,7 +23,7 @@ type ReminderMember = {
 };
 
 type NoAppMember = { _id: string; name: string; member_id: string; phone_number: string };
-type Result = { sent: number; total: number; no_app: NoAppMember[] };
+type Result = { saved: number; sent: number; total: number; no_app: NoAppMember[] };
 type Filter = 'all' | 'due30' | 'never';
 
 const DEFAULT_TITLE = 'Fee Reminder';
@@ -37,12 +37,6 @@ const formatDate = (d: string) =>
 
 const fill = (text: string, m: { name: string; member_id: string }) =>
   text.replace(/\{name\}/gi, m.name || 'Member').replace(/\{member_id\}/gi, m.member_id || '');
-
-export const whatsappLink = (phone: string, text: string) => {
-  let digits = phone.replace(/\D/g, '');
-  if (digits.length === 10) digits = `91${digits}`;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-};
 
 const errorText = (err: any, fallback: string) => {
   const msg = err?.response?.data?.message;
@@ -123,8 +117,8 @@ export function FeeReminderModal({ onClose, preselect }: Props) {
     const ok = await confirmDialog({
       title: `Send reminder to ${count} member${count === 1 ? '' : 's'}?`,
       message: reachable === count
-        ? 'Each of them will get an app notification.'
-        : `${reachable} will get an app notification. The other ${count - reachable} do not have the app or notifications on; you can remind them on WhatsApp next.`,
+        ? 'It will show under the bell icon in their app, and each of them will get a notification.'
+        : `It will show under the bell icon in their app. ${reachable} will also get a notification; the other ${count - reachable} will see it when they open the app.`,
       confirmText: 'Send Reminder',
     });
     if (!ok) return;
@@ -168,7 +162,7 @@ export function FeeReminderModal({ onClose, preselect }: Props) {
               <BellRing size={20} color="var(--primary)" /> Send Fee Reminder
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4 }}>
-              Choose members and write your message. It reaches them as a notification in the app.
+              Choose members and write your message. It shows under the bell icon in their app, with a notification.
             </p>
           </div>
           <button type="button" onClick={onClose} disabled={sending} title="Close" style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 8, display: 'flex' }}>
@@ -183,13 +177,11 @@ export function FeeReminderModal({ onClose, preselect }: Props) {
               <CheckCircle2 size={24} color="#059669" />
               <div>
                 <div style={{ fontWeight: 700, color: '#065F46' }}>
-                  {result.sent > 0
-                    ? `Reminder sent to ${result.sent} member${result.sent === 1 ? '' : 's'} on the app.`
-                    : 'No app notification could be sent.'}
+                  {`Reminder sent to ${result.saved} member${result.saved === 1 ? '' : 's'}. They can see it under the bell icon in the app.`}
                 </div>
                 {result.no_app.length > 0 && (
                   <div style={{ fontSize: 13, color: '#047857', marginTop: 2 }}>
-                    {result.no_app.length} member{result.no_app.length === 1 ? ' does' : 's do'} not have the app or notifications on. Remind them on WhatsApp below.
+                    {result.no_app.length} member{result.no_app.length === 1 ? ' does' : 's do'} not have notifications on. They will see it when they open the app.
                   </div>
                 )}
               </div>
@@ -203,16 +195,6 @@ export function FeeReminderModal({ onClose, preselect }: Props) {
                       <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{m.name}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{[m.member_id, m.phone_number].filter(Boolean).join(' · ')}</div>
                     </div>
-                    {m.phone_number ? (
-                      <a
-                        href={whatsappLink(m.phone_number, `${fill(title, m)}\n\n${fill(message, m)}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, background: '#16A34A', color: '#FFFFFF', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}
-                      >
-                        <MessageCircle size={15} /> WhatsApp
-                      </a>
-                    ) : <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>No phone number</span>}
                   </div>
                 ))}
               </div>
@@ -263,7 +245,7 @@ export function FeeReminderModal({ onClose, preselect }: Props) {
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <span style={{ fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
                             {!m.has_app && (
-                              <span title="Cannot get app notifications" style={{ fontSize: 11, fontWeight: 600, color: '#B45309', background: '#FEF3C7', padding: '1px 7px', borderRadius: 10, whiteSpace: 'nowrap' }}>No app</span>
+                              <span title="Cannot get notifications; will see it in the app" style={{ fontSize: 11, fontWeight: 600, color: '#B45309', background: '#FEF3C7', padding: '1px 7px', borderRadius: 10, whiteSpace: 'nowrap' }}>No app</span>
                             )}
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{[m.member_id, m.phone_number].filter(Boolean).join(' · ')}</div>
@@ -325,7 +307,7 @@ export function FeeReminderModal({ onClose, preselect }: Props) {
               <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                 {selected.size === 0
                   ? 'No member selected'
-                  : `${selected.size} selected · ${reachable} will get an app notification`}
+                  : `${selected.size} selected · ${reachable} will also get a notification`}
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" className="btn btn-secondary" onClick={onClose} disabled={sending}>Cancel</button>

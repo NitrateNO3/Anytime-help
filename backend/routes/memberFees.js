@@ -4,6 +4,7 @@ const router = express.Router();
 const auth = require('../middleware/auth');
 const User = require('../models/User');
 const MemberFee = require('../models/MemberFee');
+const FeeReminder = require('../models/FeeReminder');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const { sendPushMessages } = require('../utils/push');
 
@@ -166,10 +167,10 @@ router.get('/all', auth, async (req, res) => {
 });
 
 // ---------- Fee reminders ----------
-// The admin picks members and sends them a reminder as an app notification.
-// {name} and {member_id} in the text are replaced for each member. Members
-// without the app (or with notifications off) are returned so the admin can
-// remind them another way, for example on WhatsApp.
+// The admin picks members and sends them a reminder. Every reminder is saved
+// and shown on the member's Reminders page in the app (the bell icon); members
+// with the app also get it as a push notification. {name} and {member_id} in
+// the text are replaced for each member.
 
 const REMINDER_TITLE_MAX = 60;
 const REMINDER_MESSAGE_MAX = 500;
@@ -228,21 +229,34 @@ router.post('/remind', auth, async (req, res) => {
       .lean();
     if (!members.length) return res.status(404).json({ message: 'Member not found.' });
 
+    // Saved for everyone, so it waits on the Reminders page even without a push
+    await FeeReminder.insertMany(members.map((m) => ({
+      member: m._id,
+      title: fillReminder(title, m),
+      message: fillReminder(message, m),
+      sent_by: req.user._id,
+      sent_by_name: req.user.name || '',
+    })));
+    await User.updateMany({ _id: { $in: members.map((m) => m._id) } }, { $set: { fee_reminded_at: new Date() } });
+
     const withApp = members.filter((m) => m.expoPushToken);
     const withoutApp = members.filter((m) => !m.expoPushToken);
 
-    const sent = await sendPushMessages(withApp.map((m) => ({
-      to: m.expoPushToken,
-      title: fillReminder(title, m),
-      body: fillReminder(message, m),
-      data: { type: 'fee_reminder' },
-    })));
-
-    if (withApp.length) {
-      await User.updateMany({ _id: { $in: withApp.map((m) => m._id) } }, { $set: { fee_reminded_at: new Date() } });
+    let sent = 0;
+    try {
+      sent = await sendPushMessages(withApp.map((m) => ({
+        to: m.expoPushToken,
+        title: fillReminder(title, m),
+        body: fillReminder(message, m),
+        data: { type: 'fee_reminder' },
+      })));
+    } catch (pushErr) {
+      // The reminders are saved; only the phone notification failed
+      console.error('[member-fees] remind push:', pushErr);
     }
 
     res.json({
+      saved: members.length,
       sent,
       total: members.length,
       no_app: withoutApp.map((m) => ({
@@ -253,6 +267,43 @@ router.post('/remind', auth, async (req, res) => {
       })),
     });
   } catch (err) { fail(res, err, 'remind'); }
+});
+
+// ---------- Member app: my reminders (bell icon) ----------
+
+const isMember = (user) => user.role === 'Member';
+
+// @route  GET api/member-fees/my-reminders
+// @desc   The signed-in member's fee reminders, newest first
+router.get('/my-reminders', auth, async (req, res) => {
+  try {
+    if (!isMember(req.user)) return res.json({ reminders: [], unread: 0 });
+    const reminders = await FeeReminder.find({ member: req.user._id })
+      .select('title message read_at createdAt sent_by_name')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ reminders, unread: reminders.filter((r) => !r.read_at).length });
+  } catch (err) { fail(res, err, 'my-reminders'); }
+});
+
+// @route  GET api/member-fees/my-reminders/unread-count
+router.get('/my-reminders/unread-count', auth, async (req, res) => {
+  try {
+    if (!isMember(req.user)) return res.json({ unread: 0 });
+    const unread = await FeeReminder.countDocuments({ member: req.user._id, read_at: null });
+    res.json({ unread });
+  } catch (err) { fail(res, err, 'my-reminders-count'); }
+});
+
+// @route  POST api/member-fees/my-reminders/read
+// @desc   Mark all of the member's reminders as read (Reminders page opened)
+router.post('/my-reminders/read', auth, async (req, res) => {
+  try {
+    if (!isMember(req.user)) return res.json({ ok: true });
+    await FeeReminder.updateMany({ member: req.user._id, read_at: null }, { $set: { read_at: new Date() } });
+    res.json({ ok: true });
+  } catch (err) { fail(res, err, 'my-reminders-read'); }
 });
 
 // @route  GET api/member-fees?member=<id>&mode=Online|Offline

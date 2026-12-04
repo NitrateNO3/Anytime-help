@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Search, X, Plus, RotateCcw, IndianRupee, Paperclip, FileText, BellRing, MessageCircle } from 'lucide-react';
+import { Search, X, Plus, RotateCcw, IndianRupee, Paperclip, FileText, BellRing } from 'lucide-react';
 import { API_URL } from '../lib/area';
 import { Pagination } from './Pagination';
 import { ExportButtons } from './ExportButtons';
 import { MemberFeesModal, formatINR } from './MemberFeesModal';
 import { FeeReminderModal } from './FeeReminderModal';
-import { WhatsAppMessageModal } from './WhatsAppMessageModal';
 
 // "Fees" tab of the Members page: every fee payment recorded in the area,
 // with totals, filters and a quick way to record a new payment for a member.
@@ -39,8 +38,6 @@ export function MemberFeesTab({ canEdit }: Props) {
   const [openMember, setOpenMember] = useState<{ member: any; adding: boolean } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
-  // Fee record whose member gets a WhatsApp message
-  const [whatsappFor, setWhatsappFor] = useState<any | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => { setDebouncedSearch(search); setPage(1); }, 350);
@@ -206,7 +203,6 @@ export function MemberFeesTab({ canEdit }: Props) {
                   <th style={{ whiteSpace: 'nowrap' }}>Txn / Ref No.</th>
                   <th style={{ textAlign: 'right' }}>Amount</th>
                   <th>Receipt</th>
-                  {canEdit && <th style={{ textAlign: 'center' }}>Message</th>}
                 </tr>
               </thead>
               <tbody>
@@ -249,20 +245,6 @@ export function MemberFeesTab({ canEdit }: Props) {
                         </a>
                       ) : <span style={{ color: 'var(--text-muted)' }}>-</span>}
                     </td>
-                    {canEdit && (
-                      <td style={{ textAlign: 'center' }}>
-                        {r.member?.phone_number ? (
-                          <button
-                            type="button"
-                            title={`Message ${r.member.name || 'member'} on WhatsApp`}
-                            onClick={(e) => { e.stopPropagation(); setWhatsappFor(r); }}
-                            style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: '#DCFCE7', color: '#16A34A', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <MessageCircle size={17} />
-                          </button>
-                        ) : <span style={{ color: 'var(--text-muted)' }}>-</span>}
-                      </td>
-                    )}
                   </tr>
                 ))}
               </tbody>
@@ -280,13 +262,6 @@ export function MemberFeesTab({ canEdit }: Props) {
       )}
 
       {reminderOpen && <FeeReminderModal onClose={() => setReminderOpen(false)} />}
-
-      {whatsappFor?.member && (
-        <WhatsAppMessageModal
-          member={whatsappFor.member}
-          onClose={() => setWhatsappFor(null)}
-        />
-      )}
 
       {openMember && (
         <MemberFeesModal
