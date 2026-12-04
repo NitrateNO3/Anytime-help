@@ -11,6 +11,8 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator, StatusBar, Keyboard, Animated, Easing, BackHandler, AppState, Modal, LayoutAnimation, Linking, PanResponder, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
 import ProfileAvatar from '../../components/ProfileAvatar';
+import GlassSurface from '../../components/GlassSurface';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -340,6 +342,9 @@ export default function MemberChatRoomScreen() {
   // from the keyboard itself, minus the bottom safe area the screen already
   // pads, so the input sits right on top of the keyboard with no gap.
   const [iosKeyboardSpace, setIosKeyboardSpace] = useState(0);
+  // The composer floats over the messages (they scroll behind its glass), so
+  // the list keeps this much room at the bottom. Measured on layout.
+  const [composerHeight, setComposerHeight] = useState(58 + (Platform.OS === 'ios' ? insets.bottom : 0));
 
   const [replyingTo, setReplyingTo] = useState<ChatMessageItem | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessageItem | null>(null);
@@ -1461,8 +1466,12 @@ export default function MemberChatRoomScreen() {
 
   // ---------- render ----------
 
+  const listBottomSpace = isWriteAllowed ? composerHeight : 0;
+
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+    // iOS: no bottom edge, messages run under the floating composer down to the
+    // screen edge; the composer pads the home indicator itself
+    <SafeAreaView style={styles.container} edges={Platform.OS === 'ios' ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
       <StatusBar barStyle="dark-content" />
 
       {searchOpen ? (
@@ -1528,7 +1537,7 @@ export default function MemberChatRoomScreen() {
             </View>
           ) : messages.length === 0 ? (
             // Rendered outside the inverted list so it is never drawn upside down
-            <Pressable style={styles.empty} onPress={Keyboard.dismiss}>
+            <Pressable style={[styles.empty, { paddingBottom: 40 + listBottomSpace }]} onPress={Keyboard.dismiss}>
               <View style={styles.emptyIcon}>
                 <Ionicons name="chatbubbles-outline" size={34} color="#2563EB" />
               </View>
@@ -1544,7 +1553,8 @@ export default function MemberChatRoomScreen() {
               inverted
               keyExtractor={(r) => r.key}
               renderItem={renderRow}
-              contentContainerStyle={styles.listContent}
+              // Inverted list: paddingTop is the visual bottom, under the composer
+              contentContainerStyle={[styles.listContent, { paddingTop: 10 + listBottomSpace }]}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
               onScroll={onScroll}
@@ -1567,6 +1577,120 @@ export default function MemberChatRoomScreen() {
                 ) : undefined
               }
             />
+          )}
+
+          {/* Floating glass composer: the messages scroll behind it */}
+          {isWriteAllowed && (
+            <View
+              style={[styles.composer, { paddingBottom: 8 + (Platform.OS === 'ios' ? insets.bottom : 0) }]}
+              onLayout={(e) => {
+                const h = Math.round(e.nativeEvent.layout.height);
+                setComposerHeight((prev) => (prev === h ? prev : h));
+              }}
+              pointerEvents="box-none"
+            >
+              {/* Soft fade so text passing behind the buttons stays calm */}
+              <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(238,242,247,0)', 'rgba(238,242,247,0.85)']}
+                style={StyleSheet.absoluteFill}
+              />
+
+              {(replyingTo || editingMessage) && (
+                <GlassSurface radius={18} style={styles.contextGlass}>
+                  <View style={[styles.contextBar, editingMessage && styles.contextBarEdit]}>
+                    <Ionicons
+                      name={editingMessage ? 'create-outline' : 'arrow-undo'}
+                      size={16}
+                      color={editingMessage ? '#B45309' : '#2563EB'}
+                      style={{ marginRight: 8 }}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.contextTitle, editingMessage && { color: '#B45309' }]} numberOfLines={1}>
+                        {editingMessage ? 'Edit message' : `Replying to ${displayNameFor(replyingTo!)}`}
+                      </Text>
+                      <Text style={styles.contextText} numberOfLines={1}>{previewText((editingMessage || replyingTo)!)}</Text>
+                    </View>
+                    <TouchableOpacity
+                      hitSlop={10}
+                      onPress={() => {
+                        if (editingMessage) { setEditingMessage(null); setInputText(''); } else setReplyingTo(null);
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={20} color="#94A3B8" />
+                    </TouchableOpacity>
+                  </View>
+                </GlassSurface>
+              )}
+
+              {isRecording ? (
+                <View style={styles.inputRow}>
+                  <GlassSurface radius={23} interactive style={styles.roundGlass}>
+                    <TouchableOpacity style={styles.roundTouch} onPress={cancelRecording} hitSlop={6} activeOpacity={0.7}>
+                      <Ionicons name="trash-outline" size={21} color="#DC2626" />
+                    </TouchableOpacity>
+                  </GlassSurface>
+                  <GlassSurface radius={23} style={styles.inputGlass}>
+                    <View style={styles.recBar}>
+                      <View style={styles.recDot} />
+                      <Text style={styles.recTime}>{formatDuration(recorderState.durationMillis / 1000)}</Text>
+                      <Text style={styles.recHint} numberOfLines={1}>Recording voice message</Text>
+                    </View>
+                  </GlassSurface>
+                  <GlassSurface radius={23} interactive tint="#2563EB" style={styles.roundGlass}>
+                    <TouchableOpacity style={styles.roundTouch} onPress={() => finishRecording(true)} activeOpacity={0.8}>
+                      <Ionicons name="send" size={19} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                    </TouchableOpacity>
+                  </GlassSurface>
+                </View>
+              ) : (
+                <View style={styles.inputRow}>
+                  {!editingMessage && (
+                    <GlassSurface radius={23} interactive style={styles.roundGlass}>
+                      <TouchableOpacity
+                        style={styles.roundTouch}
+                        onPress={() => { Keyboard.dismiss(); setAttachOpen(true); }}
+                        hitSlop={6}
+                        activeOpacity={0.7}
+                        accessibilityLabel="Send a photo or video"
+                      >
+                        <Ionicons name="add" size={28} color="#0F172A" />
+                      </TouchableOpacity>
+                    </GlassSurface>
+                  )}
+                  <GlassSurface radius={23} interactive style={styles.inputGlass}>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Message"
+                      placeholderTextColor="#64748B"
+                      value={inputText}
+                      onChangeText={handleTextChange}
+                      multiline
+                      maxLength={1000}
+                    />
+                  </GlassSurface>
+                  {inputText.trim() || editingMessage ? (
+                    <GlassSurface radius={23} interactive tint={inputText.trim() ? '#2563EB' : '#CBD5E1'} style={styles.roundGlass}>
+                      <TouchableOpacity
+                        style={styles.roundTouch}
+                        onPress={handleSendOrUpdate}
+                        disabled={!inputText.trim()}
+                        activeOpacity={0.8}
+                        accessibilityLabel={editingMessage ? 'Save changes' : 'Send message'}
+                      >
+                        <Ionicons name={editingMessage ? 'checkmark' : 'send'} size={19} color="#FFFFFF" style={!editingMessage && { marginLeft: 2 }} />
+                      </TouchableOpacity>
+                    </GlassSurface>
+                  ) : (
+                    <GlassSurface radius={23} interactive tint="#2563EB" style={styles.roundGlass}>
+                      <TouchableOpacity style={styles.roundTouch} onPress={startRecording} activeOpacity={0.8} accessibilityLabel="Record a voice message">
+                        <Ionicons name="mic" size={21} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    </GlassSurface>
+                  )}
+                </View>
+              )}
+            </View>
           )}
 
           {searchOpen && (
@@ -1601,7 +1725,7 @@ export default function MemberChatRoomScreen() {
           )}
 
           {showJump && !searchOpen && (
-            <TouchableOpacity style={styles.jumpBtn} onPress={() => scrollToLatest()} activeOpacity={0.85}>
+            <TouchableOpacity style={[styles.jumpBtn, { bottom: listBottomSpace + 12 }]} onPress={() => scrollToLatest()} activeOpacity={0.85}>
               <Ionicons name="chevron-down" size={22} color="#334155" />
               {unseenCount > 0 && (
                 <View style={styles.jumpBadge}><Text style={styles.jumpBadgeText}>{unseenCount > 99 ? '99+' : unseenCount}</Text></View>
@@ -1610,87 +1734,8 @@ export default function MemberChatRoomScreen() {
           )}
         </View>
 
-        {isWriteAllowed ? (
-          <View style={styles.composer}>
-            {(replyingTo || editingMessage) && (
-              <View style={[styles.contextBar, editingMessage && styles.contextBarEdit]}>
-                <Ionicons
-                  name={editingMessage ? 'create-outline' : 'arrow-undo'}
-                  size={16}
-                  color={editingMessage ? '#B45309' : '#2563EB'}
-                  style={{ marginRight: 8 }}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.contextTitle, editingMessage && { color: '#B45309' }]} numberOfLines={1}>
-                    {editingMessage ? 'Edit message' : `Replying to ${displayNameFor(replyingTo!)}`}
-                  </Text>
-                  <Text style={styles.contextText} numberOfLines={1}>{previewText((editingMessage || replyingTo)!)}</Text>
-                </View>
-                <TouchableOpacity
-                  hitSlop={10}
-                  onPress={() => {
-                    if (editingMessage) { setEditingMessage(null); setInputText(''); } else setReplyingTo(null);
-                  }}
-                >
-                  <Ionicons name="close-circle" size={20} color="#94A3B8" />
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {isRecording ? (
-              <View style={styles.inputRow}>
-                <TouchableOpacity style={styles.recCancelBtn} onPress={cancelRecording} hitSlop={6} activeOpacity={0.8}>
-                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
-                </TouchableOpacity>
-                <View style={styles.recBar}>
-                  <View style={styles.recDot} />
-                  <Text style={styles.recTime}>{formatDuration(recorderState.durationMillis / 1000)}</Text>
-                  <Text style={styles.recHint} numberOfLines={1}>Recording voice message</Text>
-                </View>
-                <TouchableOpacity style={styles.sendBtn} onPress={() => finishRecording(true)} activeOpacity={0.8}>
-                  <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.inputRow}>
-                {!editingMessage && (
-                  <TouchableOpacity
-                    style={styles.attachBtn}
-                    onPress={() => { Keyboard.dismiss(); setAttachOpen(true); }}
-                    hitSlop={6}
-                    activeOpacity={0.7}
-                  >
-                    <Ionicons name="attach" size={25} color="#475569" style={{ transform: [{ rotate: '45deg' }] }} />
-                  </TouchableOpacity>
-                )}
-                <TextInput
-                  style={styles.input}
-                  placeholder="Message"
-                  placeholderTextColor="#94A3B8"
-                  value={inputText}
-                  onChangeText={handleTextChange}
-                  multiline
-                  maxLength={1000}
-                />
-                {inputText.trim() || editingMessage ? (
-                  <TouchableOpacity
-                    style={[styles.sendBtn, !inputText.trim() && styles.sendBtnDisabled]}
-                    onPress={handleSendOrUpdate}
-                    disabled={!inputText.trim()}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons name={editingMessage ? 'checkmark' : 'send'} size={18} color="#FFFFFF" style={!editingMessage && { marginLeft: 2 }} />
-                  </TouchableOpacity>
-                ) : (
-                  <TouchableOpacity style={styles.sendBtn} onPress={startRecording} activeOpacity={0.8}>
-                    <Ionicons name="mic" size={20} color="#FFFFFF" />
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-          </View>
-        ) : (
-          <View style={styles.viewOnlyFooter}>
+        {!isWriteAllowed && (
+          <View style={[styles.viewOnlyFooter, Platform.OS === 'ios' && { paddingBottom: 14 + insets.bottom }]}>
             <Ionicons name="lock-closed-outline" size={15} color="#92400E" />
             <Text style={styles.viewOnlyFooterText}>Only RWA members can send messages in this group.</Text>
           </View>
@@ -2019,41 +2064,32 @@ const styles = StyleSheet.create({
   jumpBadgeText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' },
 
   // composer
+  // Floats over the bottom of the chat area, no background of its own
   composer: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    paddingBottom: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E2E8F0',
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 4,
+    paddingHorizontal: 8,
+    paddingTop: 10,
   },
+  contextGlass: { marginBottom: 8, marginHorizontal: 2 },
   contextBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: 'rgba(219,234,254,0.55)',
     borderLeftWidth: 3,
     borderLeftColor: '#2563EB',
-    borderRadius: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    marginBottom: 8,
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
-  contextBarEdit: { backgroundColor: '#FFFBEB', borderLeftColor: '#D97706' },
+  contextBarEdit: { backgroundColor: 'rgba(254,243,199,0.6)', borderLeftColor: '#D97706' },
   contextTitle: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   contextText: { fontSize: 12.5, color: '#475569', marginTop: 1 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  input: {
-    flex: 1,
-    minHeight: 42,
-    maxHeight: 120,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 21,
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 11 : 9,
-    paddingBottom: Platform.OS === 'ios' ? 11 : 9,
-    fontSize: 15,
-    color: '#0F172A',
-  },
+  // Photo preview send button
   sendBtn: {
     width: 42,
     height: 42,
@@ -2062,27 +2098,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendBtnDisabled: { backgroundColor: '#CBD5E1' },
-  attachBtn: { width: 36, height: 42, alignItems: 'center', justifyContent: 'center' },
 
-  // voice recording bar
-  recCancelBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#FEF2F2',
-    alignItems: 'center',
-    justifyContent: 'center',
+  // Glass pieces: round buttons and the message pill
+  roundGlass: { width: 46, height: 46 },
+  roundTouch: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  inputGlass: { flex: 1, minHeight: 46, justifyContent: 'center' },
+  input: {
+    minHeight: 46,
+    maxHeight: 120,
+    paddingHorizontal: 18,
+    paddingTop: Platform.OS === 'ios' ? 13 : 11,
+    paddingBottom: Platform.OS === 'ios' ? 13 : 11,
+    fontSize: 15.5,
+    color: '#0F172A',
   },
+
+  // voice recording bar (inside the glass pill)
   recBar: {
-    flex: 1,
-    height: 42,
+    height: 46,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 21,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
   },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#DC2626' },
   recTime: { fontSize: 15, fontWeight: '700', color: '#0F172A', fontVariant: ['tabular-nums'] },

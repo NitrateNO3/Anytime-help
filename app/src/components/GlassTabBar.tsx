@@ -21,7 +21,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import { walkthroughable, CopilotStep } from 'react-native-copilot';
 import { useChatUnread } from '../utils/chatUnread';
-import type { GlassViewProps } from 'expo-glass-effect';
+import { LiquidGlassView, LIQUID_GLASS } from './GlassSurface';
 
 const WalkthroughableView = walkthroughable(View);
 
@@ -62,23 +62,8 @@ const getHidden = () => Array.from(hiddenBy).sort().join(',');
 // Android draws real blur only from Android 12 (API 31)
 const ANDROID_BLUR = Platform.OS === 'android' && Number(Platform.Version) >= 31;
 
-// Liquid Glass (iOS 26+). Loaded defensively: if the native module is missing
-// from the installed app binary, requiring it throws, and the bar keeps the
-// blur look instead of crashing. Ships safely by OTA either way.
-type GlassViewType = React.ComponentType<GlassViewProps>;
-let LiquidGlassView: GlassViewType | null = null;
-if (Platform.OS === 'ios') {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const glass = require('expo-glass-effect');
-    if (glass.isLiquidGlassAvailable() && glass.isGlassEffectAPIAvailable()) {
-      LiquidGlassView = glass.GlassView;
-    }
-  } catch {
-    LiquidGlassView = null;
-  }
-}
-const LIQUID_GLASS = LiquidGlassView !== null;
+// Liquid Glass (iOS 26+), loaded defensively in GlassSurface: if the native
+// module is missing, the bar keeps the blur look instead of crashing.
 
 export default function GlassTabBar({ basePath, blurTarget }: {
   basePath: '/member' | '/resident';
