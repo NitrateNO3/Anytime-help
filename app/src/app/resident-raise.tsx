@@ -14,6 +14,7 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
 import ComplaintSuccess, { ComplaintSuccessData } from '../components/ComplaintSuccess';
 import FeaturedBanners from '../components/FeaturedBanners';
+import { ComplaintVoiceRecorder, uploadComplaintVoice, LocalVoice } from '../components/ComplaintVoice';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -35,6 +36,8 @@ export default function ResidentRaiseComplaint() {
   const [subCategory, setSubCategory] = useState('');
   const [description, setDescription] = useState('');
   const [image, setImage] = useState<string | null>(null);
+  // Optional voice note; it can replace the written description
+  const [voice, setVoice] = useState<LocalVoice | null>(null);
   const [loading, setLoading] = useState(false);
   const [successModalVisible, setSuccessModalVisible] = useState(false);
   // Animated full-screen success (replaces the old success modal)
@@ -257,7 +260,7 @@ export default function ResidentRaiseComplaint() {
       return;
     }
 
-    if (!description || description.trim().length < 5) {
+    if ((!description || description.trim().length < 5) && !voice) {
       setErrorMessage(t('raise.descriptionRequired', { defaultValue: 'Please provide a brief description of the issue.' }));
       setErrorModalVisible(true);
       return;
@@ -267,6 +270,19 @@ export default function ResidentRaiseComplaint() {
     try {
       const token = await SecureStore.getItemAsync('userToken');
       const mockDepartmentId = '60d5ecb8b392d700153ee123';
+
+      let voiceNote: { url: string; duration: number | null } | null = null;
+      if (voice) {
+        try {
+          voiceNote = await uploadComplaintVoice(voice);
+        } catch (e) {
+          console.log('Complaint voice upload failed:', e);
+          setErrorMessage(t('raise.voiceUploadFailed', { defaultValue: 'Could not upload the voice note. Please check your internet and try again.' }));
+          setErrorModalVisible(true);
+          setLoading(false);
+          return;
+        }
+      }
 
       const res = await axios.post(
         `${API_URL}/complaints`,
@@ -279,7 +295,8 @@ export default function ResidentRaiseComplaint() {
           subCategory,
           department: mockDepartmentId,
           before_image: image || '',
-          priority: 'Medium'
+          priority: 'Medium',
+          ...(voiceNote ? { voice_note: voiceNote.url, voice_duration: voiceNote.duration } : {})
         },
         { headers: { 'x-auth-token': token } }
       );
@@ -478,6 +495,12 @@ export default function ResidentRaiseComplaint() {
                   textAlignVertical="top"
                 />
                 <Text style={styles.charCount}>{description.length}/250</Text>
+                <ComplaintVoiceRecorder
+                  value={voice}
+                  onChange={setVoice}
+                  disabled={loading}
+                  label={t('raise.recordVoice', { defaultValue: 'Or record a voice note' })}
+                />
 
                 <Text style={styles.label}>{t('raise.addPhotos')}{!imageRequired && <Text style={{ color: '#94A3B8', fontWeight: '500' }}> ({t('raise.optional', { defaultValue: 'Optional' })})</Text>}</Text>
                 <View style={styles.photosContainer}>
@@ -605,6 +628,7 @@ export default function ResidentRaiseComplaint() {
                 setSuccessModalVisible(false);
                 setStep(1);
                 setDescription('');
+                setVoice(null);
                 setImage(null);
                 router.replace({ pathname: '/resident-complaints', params: { view: 'mine' } } as any);
               }}
@@ -655,6 +679,7 @@ export default function ResidentRaiseComplaint() {
                 setOtherModalVisible(false);
                 setStep(1);
                 setDescription('');
+                setVoice(null);
                 setImage(null);
                 Linking.openURL(category?.toLowerCase().includes('electricity') ? 'https://www.dhbvn.org.in/web/portal/home' : 'https://www.slerwa.in/');
                 showPendingSuccess();
@@ -669,6 +694,7 @@ export default function ResidentRaiseComplaint() {
                 setOtherModalVisible(false);
                 setStep(1);
                 setDescription('');
+                setVoice(null);
                 setImage(null);
                 showPendingSuccess();
               }}

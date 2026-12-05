@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, StatusBar, ActivityIndicator, Modal, Platform, Linking, TextInput, Share, KeyboardAvoidingView } from 'react-native';
 import { AppAlert } from '../components/AppAlert';
+import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../components/ComplaintVoice';
 import ZoomableImage from '../components/ZoomableImage';
 import ProfileAvatar from '../components/ProfileAvatar';
 import { Ionicons } from '@expo/vector-icons';
@@ -104,6 +105,7 @@ export default function TaskDetailsScreen() {
   // Replies
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
+  const [replyVoice, setReplyVoice] = useState<LocalVoice | null>(null);
   const [isPhotoLoading, setIsPhotoLoading] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
 
@@ -274,14 +276,29 @@ export default function TaskDetailsScreen() {
   };
 
   const handleReply = async () => {
-    if ((!replyText.trim() && !replyImage) || isReplying) return;
+    if ((!replyText.trim() && !replyImage && !replyVoice) || isReplying) return;
     setIsReplying(true);
     try {
       const token = await SecureStore.getItemAsync('userToken');
-      const res = await axios.post(`${API_URL}/complaints/${id}/reply`, { text: replyText.trim(), image: replyImage }, { headers: { 'x-auth-token': token } });
+      let voice: { url: string; duration: number | null } | null = null;
+      if (replyVoice) {
+        try {
+          voice = await uploadComplaintVoice(replyVoice);
+        } catch (e) {
+          console.log('Reply voice upload failed:', e);
+          Toast.show({ type: 'error', text1: 'Error', text2: 'Could not upload the voice note. Please try again.' });
+          return;
+        }
+      }
+      const res = await axios.post(`${API_URL}/complaints/${id}/reply`, {
+        text: replyText.trim(),
+        image: replyImage,
+        ...(voice ? { voice: voice.url, voice_duration: voice.duration } : {})
+      }, { headers: { 'x-auth-token': token } });
       setComplaint(res.data);
       setReplyText('');
       setReplyImage(null);
+      setReplyVoice(null);
       Toast.show({ type: 'success', text1: 'Reply sent', text2: 'The resident has been notified' });
     } catch (err: any) {
       console.error(err);
@@ -463,6 +480,13 @@ export default function TaskDetailsScreen() {
             </View>
           ) : null}
 
+          {complaint.voice_note ? (
+            <View style={styles.block}>
+              <Text style={styles.label}>Voice Note</Text>
+              <ComplaintVoicePlayer uri={complaint.voice_note} duration={complaint.voice_duration} />
+            </View>
+          ) : null}
+
           {complaint.user && (
             <View style={styles.block}>
               <Text style={styles.label}>Reported By</Text>
@@ -551,6 +575,9 @@ export default function TaskDetailsScreen() {
                     </TouchableOpacity>
                   ) : null}
                   {bodyText ? <Text style={styles.replyText} numberOfLines={4}>{bodyText}</Text> : null}
+                  {reply.voice ? (
+                    <ComplaintVoicePlayer uri={reply.voice} duration={reply.voice_duration} style={{ marginTop: 6, backgroundColor: '#FFFFFF' }} />
+                  ) : null}
                 </TouchableOpacity>
               );
             })
@@ -558,6 +585,15 @@ export default function TaskDetailsScreen() {
 
           {!isResolved && (
             <>
+              <View style={{ marginBottom: 10 }}>
+                <ComplaintVoiceRecorder
+                  value={replyVoice}
+                  onChange={setReplyVoice}
+                  disabled={isReplying}
+                  label="Record voice reply"
+                  compact
+                />
+              </View>
               {replyImage ? (
                 <View style={styles.replyPreview}>
                   <Image source={{ uri: replyImage }} style={styles.replyPreviewImg} />
@@ -588,8 +624,8 @@ export default function TaskDetailsScreen() {
                 <TouchableOpacity
                   accessibilityLabel="Send reply"
                   onPress={handleReply}
-                  disabled={(!replyText.trim() && !replyImage) || isReplying}
-                  style={[styles.replySend, (!replyText.trim() && !replyImage) && { opacity: 0.5 }]}
+                  disabled={(!replyText.trim() && !replyImage && !replyVoice) || isReplying}
+                  style={[styles.replySend, (!replyText.trim() && !replyImage && !replyVoice) && { opacity: 0.5 }]}
                 >
                   {isReplying ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="send" size={18} color="#FFFFFF" />}
                 </TouchableOpacity>

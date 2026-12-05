@@ -116,6 +116,8 @@
     "deleteBtn": "Delete"
   },
   "raise": {
+    "recordVoice": "Or record a voice note",
+    "voiceUploadFailed": "Could not upload the voice note. Please check your internet and try again.",
     "categoryUnavailableTitle": "Temporarily Unavailable",
     "categoryUnavailableMsg": "This service is temporarily unavailable. Please try again later.",
     "title": "Raise a Complaint",

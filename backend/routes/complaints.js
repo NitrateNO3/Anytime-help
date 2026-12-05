@@ -5,6 +5,24 @@ const Category = require('../models/Category');
 const User = require('../models/User');
 const auth = require('../middleware/auth');
 const { uploadToS3 } = require('../utils/s3Uploader');
+const multer = require('multer');
+const { als } = require('../utils/areaContext');
+
+// Voice notes on complaints and replies (recorded in the app as AAC .m4a)
+const MAX_VOICE_BYTES = 10 * 1024 * 1024;
+const MAX_VOICE_SECONDS = 3 * 60;
+const VOICE_FOLDER = 'complaint-voice';
+const voiceUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_VOICE_BYTES, files: 1 } });
+const VOICE_EXT = {
+  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
+  'audio/mpeg': 'mp3', 'audio/3gpp': '3gp', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
+};
+// Only accept voice URLs this server uploaded
+const isOwnVoiceUrl = (url) => typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\.amazonaws\.com\/complaint-voice\//i.test(url);
+const cleanVoiceDuration = (d) => {
+  const n = Number(d);
+  return Number.isFinite(n) && n > 0 ? Math.round(Math.min(n, MAX_VOICE_SECONDS) * 10) / 10 : null;
+};
 
 // Escape text so it is matched literally inside a RegExp
 // (category names like "Electricity (Street Light)" contain regex characters).
@@ -31,10 +49,43 @@ const storeAfterImage = async (afterImage) => {
   return afterImage;
 };
 
+// POST /api/complaints/voice
+// Upload a voice note for a new complaint or a reply (multipart field "file").
+// Returns { url, duration }; send them as voice_note / voice (+ voice_duration).
+router.post('/voice', auth, (req, res, next) => {
+  // Multer calls back outside this request's area context; re-enter it
+  const store = als.getStore();
+  voiceUpload.single('file')(req, res, (err) => {
+    if (!err) return store ? als.run(store, next) : next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ msg: 'Voice note is too large.' });
+    return res.status(400).json({ msg: 'Could not read the voice note.' });
+  });
+}, async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file) return res.status(400).json({ msg: 'No voice note received.' });
+    const mime = (file.mimetype || '').toLowerCase();
+    if (!mime.startsWith('audio/')) return res.status(400).json({ msg: 'Only voice notes can be uploaded here.' });
+    const duration = Number(req.body.duration);
+    if (Number.isFinite(duration) && duration > MAX_VOICE_SECONDS + 1) {
+      return res.status(400).json({ msg: 'Voice note must be 3 minutes or shorter.' });
+    }
+    const result = await uploadToS3(file.buffer, VOICE_FOLDER, { mimeType: mime, ext: VOICE_EXT[mime] || 'm4a' });
+    res.status(201).json({ url: result.secure_url, duration: cleanVoiceDuration(duration) });
+  } catch (err) {
+    console.error('Error uploading complaint voice note:', err);
+    res.status(500).json({ msg: 'Could not upload the voice note. Please try again.' });
+  }
+});
+
 // POST /api/complaints
 router.post('/', auth, async (req, res) => {
   try {
     const { title, description, location, address, category, department, priority, before_image, subCategory } = req.body;
+    const voiceNote = isOwnVoiceUrl(req.body.voice_note) ? req.body.voice_note : null;
+    if ((!description || !String(description).trim()) && !voiceNote) {
+      return res.status(400).json({ msg: 'Please describe the issue or record a voice note.' });
+    }
     
     // If subCategory is provided, use it as the title so it displays on the card
     const finalTitle = subCategory || title;
@@ -122,7 +173,9 @@ router.post('/', auth, async (req, res) => {
       priority,
       user: req.user.id,
       before_image: imageUrl,
-      phase: userPhase
+      phase: userPhase,
+      voice_note: voiceNote,
+      voice_duration: voiceNote ? cleanVoiceDuration(req.body.voice_duration) : null
     });
     const createdComplaint = await complaint.save();
     
@@ -1022,8 +1075,9 @@ router.post('/:id/reply', auth, async (req, res) => {
       role = 'Resident';
     }
     
-    if ((!req.body.text || !req.body.text.trim()) && !req.body.image) {
-      return res.status(400).json({ message: 'Reply must include text or an image' });
+    const replyVoice = isOwnVoiceUrl(req.body.voice) ? req.body.voice : null;
+    if ((!req.body.text || !req.body.text.trim()) && !req.body.image && !replyVoice) {
+      return res.status(400).json({ message: 'Reply must include text, a photo or a voice note' });
     }
     
     // Store reply photos on S3, not as base64 inside the complaint
@@ -1041,6 +1095,8 @@ router.post('/:id/reply', auth, async (req, res) => {
       user: req.user.id,
       text: req.body.text ? req.body.text.trim() : '',
       image: replyImage,
+      voice: replyVoice,
+      voice_duration: replyVoice ? cleanVoiceDuration(req.body.voice_duration) : null,
       role: role
     });
     
@@ -1061,7 +1117,9 @@ router.post('/:id/reply', auth, async (req, res) => {
       const { sendPushNotifications } = require('../utils/push');
       const senderName = req.user.name || (role === 'Member' ? 'Member' : (role === 'Staff' ? 'Staff' : (role === 'Admin' ? 'Admin' : 'Resident')));
       const senderDesignation = req.user.designation ? ` (${req.user.designation})` : '';
-      const notificationBody = (req.body.text && req.body.text.trim()) ? req.body.text.trim() : 'Sent an image attachment';
+      const notificationBody = (req.body.text && req.body.text.trim())
+        ? req.body.text.trim()
+        : (replyVoice ? 'Sent a voice message' : 'Sent an image attachment');
       
       const userPhase = complaint.phase;
       const category = complaint.category;

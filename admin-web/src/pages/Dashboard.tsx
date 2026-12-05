@@ -1086,9 +1086,17 @@ export default function Dashboard() {
 
               <div style={{ marginBottom: 20 }}>
                 <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8, color: 'var(--text-main)' }}>{selectedComplaint.title}</h3>
-                <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6, background: '#f8fafc', padding: 16, borderRadius: 12 }}>
-                  {selectedComplaint.description}
-                </p>
+                {selectedComplaint.description ? (
+                  <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6, background: '#f8fafc', padding: 16, borderRadius: 12 }}>
+                    {selectedComplaint.description}
+                  </p>
+                ) : null}
+                {selectedComplaint.voice_note ? (
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Voice note</div>
+                    <audio controls preload="none" src={selectedComplaint.voice_note} style={{ width: '100%', maxWidth: 360 }} />
+                  </div>
+                ) : null}
               </div>
 
               {isFetchingDetails && !selectedComplaint.before_image ? (
@@ -1183,6 +1191,9 @@ export default function Dashboard() {
                           </div>
                         </div>
                         {reply.text ? <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{reply.text}</div> : null}
+                        {reply.voice ? (
+                          <audio controls preload="none" src={reply.voice} style={{ marginTop: 8, width: '100%', maxWidth: 320, display: 'block' }} />
+                        ) : null}
                         {reply.image ? (
                           <div style={{ marginTop: 8 }}>
                             <img 

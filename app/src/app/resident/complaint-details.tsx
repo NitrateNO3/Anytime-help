@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, Modal, Platform, StatusBar, Animated, Linking, TextInput, KeyboardAvoidingView, Share, RefreshControl } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
+import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../../components/ComplaintVoice';
 import ZoomableImage from '../../components/ZoomableImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,6 +53,7 @@ export default function ComplaintDetails() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
+  const [replyVoice, setReplyVoice] = useState<LocalVoice | null>(null);
   const [isPhotoLoading, setIsPhotoLoading] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
   const [fullTextModal, setFullTextModal] = useState<{title: string, text: string} | null>(null);
@@ -193,19 +195,31 @@ export default function ComplaintDetails() {
   };
 
   const handleReply = async () => {
-    if (!replyText.trim() && !replyImage) return;
+    if (!replyText.trim() && !replyImage && !replyVoice) return;
     setIsReplying(true);
     try {
       const token = await SecureStore.getItemAsync('userToken');
+      let voice: { url: string; duration: number | null } | null = null;
+      if (replyVoice) {
+        try {
+          voice = await uploadComplaintVoice(replyVoice);
+        } catch (e) {
+          console.log('Reply voice upload failed:', e);
+          Toast.show({ type: 'error', text1: 'Error', text2: 'Could not upload the voice note. Please try again.' });
+          return;
+        }
+      }
       const res = await axios.post(`${API_URL}/complaints/${id}/reply`, { 
         text: replyText.trim(),
-        image: replyImage
+        image: replyImage,
+        ...(voice ? { voice: voice.url, voice_duration: voice.duration } : {})
       }, {
         headers: { 'x-auth-token': token }
       });
       setComplaint(res.data);
       setReplyText('');
       setReplyImage(null);
+      setReplyVoice(null);
       Toast.show({ type: 'success', text1: 'Success', text2: 'Reply sent successfully!' });
     } catch (err: any) {
       console.error(err);
@@ -394,6 +408,14 @@ export default function ComplaintDetails() {
             <TouchableOpacity onPress={() => setFullTextModal({ title: 'Description', text: complaint.description })}>
               <Text style={styles.descriptionText} numberOfLines={3}>{complaint.description}</Text>
             </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* Voice note recorded with the complaint */}
+        {complaint.voice_note ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Voice Note</Text>
+            <ComplaintVoicePlayer uri={complaint.voice_note} duration={complaint.voice_duration} />
           </View>
         ) : null}
 
@@ -622,6 +644,9 @@ export default function ComplaintDetails() {
                     {reply.text ? (
                       <Text style={{ color: '#334155', fontSize: 14, lineHeight: 20 }}>{reply.text}</Text>
                     ) : null}
+                    {reply.voice ? (
+                      <ComplaintVoicePlayer uri={reply.voice} duration={reply.voice_duration} style={{ marginTop: reply.text ? 8 : 4, backgroundColor: '#FFFFFF' }} />
+                    ) : null}
                     {reply.image ? (
                       <TouchableOpacity 
                         activeOpacity={0.85} 
@@ -643,6 +668,17 @@ export default function ComplaintDetails() {
 
           {complaint.status !== 'DONE' && complaint.status !== 'RESOLVED' && (
             <View style={{ marginTop: 8 }}>
+              {/* Voice reply */}
+              <View style={{ marginBottom: 12 }}>
+                <ComplaintVoiceRecorder
+                  value={replyVoice}
+                  onChange={setReplyVoice}
+                  disabled={isReplying}
+                  label="Record voice reply"
+                  compact
+                />
+              </View>
+
               {/* Selected Image Preview */}
               {replyImage ? (
                 <View style={{ marginBottom: 12, position: 'relative', alignSelf: 'flex-start' }}>
@@ -709,9 +745,9 @@ export default function ComplaintDetails() {
                 </View>
 
                 <TouchableOpacity 
-                  style={[styles.actionBtnPrimary, { flex: 1, marginTop: 0, opacity: (!replyText.trim() && !replyImage) ? 0.5 : 1 }]} 
+                  style={[styles.actionBtnPrimary, { flex: 1, marginTop: 0, opacity: (!replyText.trim() && !replyImage && !replyVoice) ? 0.5 : 1 }]} 
                   onPress={handleReply}
-                  disabled={(!replyText.trim() && !replyImage) || isReplying}
+                  disabled={(!replyText.trim() && !replyImage && !replyVoice) || isReplying}
                 >
                   {isReplying ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.actionBtnPrimaryText}>Send Reply</Text>}
                 </TouchableOpacity>

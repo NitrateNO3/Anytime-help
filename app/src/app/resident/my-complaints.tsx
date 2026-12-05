@@ -438,6 +438,12 @@ export default function MyComplaints() {
                       {item.description}
                     </Text>
                   ) : null}
+                  {!item.description && item.voice_note ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+                      <Ionicons name="mic" size={13} color="#2563EB" />
+                      <Text style={[styles.descText, { marginBottom: 0, marginLeft: 4 }]}>Voice note</Text>
+                    </View>
+                  ) : null}
 
                   {/* Replies badge if any */}
                   {item.replies && item.replies.length > 0 && (

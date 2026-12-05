@@ -70,6 +70,8 @@
     "deleteBtn": "Delete Karein"
   },
   "raise": {
+    "recordVoice": "Ya voice note record karein",
+    "voiceUploadFailed": "Voice note upload nahi ho paya. Internet check karke dobara try karein.",
     "categoryUnavailableTitle": "Abhi Uplabdh Nahi",
     "categoryUnavailableMsg": "Yeh service abhi temporarily band hai. Kripya baad mein try karein.",
     "title": "Shikayat Darj Karein",

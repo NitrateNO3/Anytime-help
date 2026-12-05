@@ -4,6 +4,9 @@ const replySchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   text: { type: String, required: false, default: '' },
   image: { type: String, default: null },
+  // Voice reply (S3 URL of an .m4a) and its length in seconds
+  voice: { type: String, default: null },
+  voice_duration: { type: Number, default: null },
   role: { type: String, required: true }, // 'Resident', 'Member', 'Staff', or 'Admin'
   created_at: { type: Date, default: Date.now }
 });
@@ -15,7 +18,18 @@ const complaintSchema = new mongoose.Schema({
   },
   description: {
     type: String,
-    required: true,
+    // A voice note can stand in for the written description
+    required: function () { return !this.voice_note; },
+    default: '',
+  },
+  // Voice note recorded while raising the complaint (S3 URL) and its length in seconds
+  voice_note: {
+    type: String,
+    default: null,
+  },
+  voice_duration: {
+    type: Number,
+    default: null,
   },
   location: {
     type: String,

@@ -152,6 +152,12 @@ const TaskCard = React.memo(function TaskCard({ item, t, onOpen, onImage, onStat
           </View>
         ) : null}
         {item.description ? <Text style={styles.taskDesc}>{item.description}</Text> : null}
+        {!item.description && item.voice_note ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Ionicons name="mic" size={13} color={C.primary} />
+            <Text style={styles.taskDesc}>Voice note</Text>
+          </View>
+        ) : null}
       </TouchableOpacity>
 
       {item.before_image ? (
