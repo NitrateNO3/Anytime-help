@@ -40,7 +40,7 @@ router.post('/', auth, async (req, res) => {
     const finalTitle = subCategory || title;
     const escCat = String(category || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const catDoc = category
-      ? await Category.findOne({ title: new RegExp(`^\\s*${escCat}\\s*$`, 'i') }).select('imageRequired isAvailable').lean()
+      ? await Category.findOne({ title: new RegExp(`^\\s*${escCat}\\s*$`, 'i') }).select('imageRequired isAvailable').read('primary').lean()
       : null;
     // Admin can mark a category "Temporarily Unavailable": no new complaints in it
     if (catDoc && catDoc.isAvailable === false) {

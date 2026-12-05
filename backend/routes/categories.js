@@ -77,7 +77,9 @@ const parseBool = (v) => {
 router.get('/', cache(300), async (req, res) => {
   try {
     if (!currentArea()) return res.json([]);
-    let categories = await Category.find().sort({ order: 1, createdAt: 1 });
+    // Read from the primary: the DB reads from replicas by default, and apps
+    // refetch right after 'categories_updated', before a replica has caught up
+    let categories = await Category.find().sort({ order: 1, createdAt: 1 }).read('primary');
 
     {
       // Auto-fill title_hi and subcategory translations for any category missing it
@@ -269,7 +271,8 @@ router.put('/:id', [auth, canManageCategories, upload.single('image')], async (r
     await category.save();
     clearCachePrefix('/api/categories');
     if (req.app.get('io')) {
-      req.app.get('io').emit('categories_updated');
+      // Send the changed category so apps can update it instantly without refetching
+      req.app.get('io').emit('categories_updated', { category: category.toObject() });
     }
     res.json(category);
   } catch (err) {

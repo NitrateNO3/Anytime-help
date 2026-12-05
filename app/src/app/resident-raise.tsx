@@ -108,7 +108,12 @@ export default function ResidentRaiseComplaint() {
 
   useEffect(() => {
     const socket = io(API_URL.replace('/api', ''), { ...socketAuth, transports: ['websocket', 'polling'] });
-    socket.on('categories_updated', () => {
+    socket.on('categories_updated', (data: any) => {
+      // Apply the changed category instantly (e.g. marked unavailable), then refetch
+      const changed = data?.category;
+      if (changed?._id) {
+        setCategoriesData((prev) => prev.map((c) => (c._id === changed._id ? { ...c, ...changed } : c)));
+      }
       fetchCategories();
     });
     return () => {
