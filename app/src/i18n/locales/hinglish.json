@@ -70,6 +70,8 @@
     "deleteBtn": "Delete Karein"
   },
   "raise": {
+    "categoryUnavailableTitle": "Abhi Uplabdh Nahi",
+    "categoryUnavailableMsg": "Yeh service abhi temporarily band hai. Kripya baad mein try karein.",
     "title": "Shikayat Darj Karein",
     "category": "Category",
     "location": "Location",

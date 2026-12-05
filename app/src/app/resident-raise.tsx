@@ -233,6 +233,13 @@ export default function ResidentRaiseComplaint() {
   };
 
   const handleSubmit = async () => {
+    // Admin may have marked this category unavailable while the form was open
+    if (liveSelectedCategory?.isAvailable === false) {
+      setErrorMessage(t('raise.categoryUnavailableMsg', { defaultValue: 'This service is temporarily unavailable. Please try again later.' }));
+      setErrorModalVisible(true);
+      return;
+    }
+
     if (!address || !address.trim()) {
       setErrorMessage(t('raise.addressRequired') || 'Please enter the location or address of the grievance.');
       setErrorModalVisible(true);
@@ -358,8 +365,17 @@ export default function ResidentRaiseComplaint() {
               categoriesData.map((cat, index) => (
                 <TouchableOpacity 
                   key={index} 
-                  style={styles.categoryCard}
-                  onPress={() => openSubCategories(cat)}
+                  style={[styles.categoryCard, cat.isAvailable === false && styles.categoryCardDisabled]}
+                  onPress={() => {
+                    if (cat.isAvailable === false) {
+                      AppAlert.alert(
+                        t('raise.categoryUnavailableTitle', { defaultValue: 'Temporarily Unavailable' }),
+                        t('raise.categoryUnavailableMsg', { defaultValue: 'This service is temporarily unavailable. Please try again later.' })
+                      );
+                      return;
+                    }
+                    openSubCategories(cat);
+                  }}
                 >
                   <View style={[styles.iconWrapper, { backgroundColor: cat.image ? '#F3F4F6' : (cat.bgColor || '#DBEAFE'), overflow: 'hidden' }]}>
                     {cat.image ? (
@@ -372,7 +388,14 @@ export default function ResidentRaiseComplaint() {
                     <Text style={[styles.categoryTitle, { color: cat.color || '#3B82F6' }]}>
                       {getLocalizedCategoryTitle(cat, i18n.language) || t(`categories.${cat.title}`, { defaultValue: cat.title })}
                     </Text>
-                    <Text style={styles.subCategoryCount}>{t('raise.subCategoriesCount', { count: cat.subCategories?.length || 0 })}</Text>
+                    {cat.isAvailable === false ? (
+                      <View style={styles.unavailableBadge}>
+                        <Ionicons name="time-outline" size={12} color="#B45309" />
+                        <Text style={styles.unavailableBadgeText}>{t('raise.categoryUnavailableTitle', { defaultValue: 'Temporarily Unavailable' })}</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.subCategoryCount}>{t('raise.subCategoriesCount', { count: cat.subCategories?.length || 0 })}</Text>
+                    )}
                   </View>
                 </TouchableOpacity>
               ))
@@ -727,6 +750,9 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flex: 1 },
   
   container: { paddingHorizontal: 16, paddingTop: 16, flex: 1 },
+  categoryCardDisabled: { opacity: 0.55 },
+  unavailableBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  unavailableBadgeText: { fontSize: 11, fontWeight: '700', color: '#B45309', marginLeft: 4 },
   categoryCard: { 
     flexDirection: 'row', 
     alignItems: 'center', 

@@ -116,6 +116,8 @@
     "deleteBtn": "हटाएँ"
   },
   "raise": {
+    "categoryUnavailableTitle": "अस्थायी रूप से उपलब्ध नहीं",
+    "categoryUnavailableMsg": "यह सेवा अभी अस्थायी रूप से उपलब्ध नहीं है। कृपया बाद में प्रयास करें।",
     "title": "शिकायत दर्ज करें",
     "category": "श्रेणी",
     "location": "स्थान",

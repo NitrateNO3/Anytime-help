@@ -116,6 +116,8 @@
     "deleteBtn": "Delete"
   },
   "raise": {
+    "categoryUnavailableTitle": "Temporarily Unavailable",
+    "categoryUnavailableMsg": "This service is temporarily unavailable. Please try again later.",
     "title": "Raise a Complaint",
     "category": "Category",
     "location": "Location",

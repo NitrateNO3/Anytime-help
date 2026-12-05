@@ -44,6 +44,12 @@ const categorySchema = new mongoose.Schema({
   imageRequired: {
     type: Boolean,
     default: true,
+  },
+  // When false, the category shows as "Temporarily Unavailable" in the apps
+  // and no new complaint can be raised in it
+  isAvailable: {
+    type: Boolean,
+    default: true,
   }
 }, { timestamps: true });
 

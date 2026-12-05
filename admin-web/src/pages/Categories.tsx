@@ -21,7 +21,8 @@ export default function Categories() {
     title: '',
     image: '',
     subCategories: [] as string[],
-    imageRequired: true
+    imageRequired: true,
+    isAvailable: true
   });
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [removeImageFlag, setRemoveImageFlag] = useState(false);
@@ -76,7 +77,8 @@ export default function Categories() {
         title: category.title || '',
         image: category.image || '',
         subCategories: category.subCategories || [],
-        imageRequired: category.imageRequired !== false
+        imageRequired: category.imageRequired !== false,
+        isAvailable: category.isAvailable !== false
       });
     } else {
       setEditingId(null);
@@ -84,7 +86,8 @@ export default function Categories() {
         title: '',
         image: '',
         subCategories: [],
-        imageRequired: true
+        imageRequired: true,
+        isAvailable: true
       });
     }
     setImageFile(null);
@@ -141,6 +144,7 @@ export default function Categories() {
 
     payload.append('subCategories', JSON.stringify(finalSubCategories));
     payload.append('imageRequired', String(formData.imageRequired));
+    payload.append('isAvailable', String(formData.isAvailable));
 
     if (imageFile) {
       payload.append('image', imageFile);
@@ -189,6 +193,22 @@ export default function Categories() {
       console.error(error);
       setCategories(prev => prev.map(c => (c._id === cat._id ? { ...c, imageRequired: !next } : c)));
       toast.error(error.response?.data?.msg || 'Failed to update photo setting');
+    }
+  };
+
+  const handleToggleAvailable = async (cat: any) => {
+    const next = cat.isAvailable === false;
+    setCategories(prev => prev.map(c => (c._id === cat._id ? { ...c, isAvailable: next } : c)));
+    try {
+      const token = localStorage.getItem('adminToken');
+      await axios.put(`${API_URL}/categories/${cat._id}`, { isAvailable: next }, {
+        headers: { 'x-auth-token': token }
+      });
+      toast.success(next ? `${cat.title} is available again` : `${cat.title} is now temporarily unavailable`);
+    } catch (error: any) {
+      console.error(error);
+      setCategories(prev => prev.map(c => (c._id === cat._id ? { ...c, isAvailable: !next } : c)));
+      toast.error(error.response?.data?.msg || 'Failed to update availability');
     }
   };
 
@@ -275,10 +295,27 @@ export default function Categories() {
                       }}>
                         {cat.imageRequired !== false ? 'Photo required' : 'Photo optional'}
                       </span>
+                      {cat.isAvailable === false && (
+                        <span style={{
+                          fontSize: '11px', fontWeight: 600, marginLeft: '8px', padding: '2px 8px', borderRadius: '999px',
+                          backgroundColor: '#FEF3C7', color: '#B45309'
+                        }}>
+                          Temporarily unavailable
+                        </span>
+                      )}
                     </div>
                   </div>
                   {!isSubAdmin && (
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <span style={{ fontSize: '12px', color: '#64748B' }}>Available</span>
+                      <ImageRequiredSwitch
+                        checked={cat.isAvailable !== false}
+                        onChange={() => handleToggleAvailable(cat)}
+                        title={cat.isAvailable !== false ? 'Available (click to mark temporarily unavailable)' : 'Temporarily unavailable (click to make available)'}
+                        onColor="#16A34A"
+                      />
+                      <div style={{ width: '1px', height: '24px', backgroundColor: '#E2E8F0', margin: '0 4px' }}></div>
+                      <span style={{ fontSize: '12px', color: '#64748B' }}>Photo</span>
                       <ImageRequiredSwitch
                         checked={cat.imageRequired !== false}
                         onChange={() => handleToggleImageRequired(cat)}
@@ -410,6 +447,26 @@ export default function Categories() {
                 />
               </div>
 
+              <div className="form-group" style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
+                padding: '12px 14px', backgroundColor: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0'
+              }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '14px', color: '#1E293B' }}>Available</div>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                    {formData.isAvailable
+                      ? 'Users can raise complaints in this category.'
+                      : 'Shown as "Temporarily unavailable" in the app. No new complaints can be raised.'}
+                  </div>
+                </div>
+                <ImageRequiredSwitch
+                  checked={formData.isAvailable}
+                  onChange={() => setFormData({ ...formData, isAvailable: !formData.isAvailable })}
+                  title={formData.isAvailable ? 'Available' : 'Temporarily unavailable'}
+                  onColor="#16A34A"
+                />
+              </div>
+
               <div className="form-group">
                 <label className="form-label">Sub Categories</label>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
@@ -482,18 +539,18 @@ export default function Categories() {
   );
 }
 
-function ImageRequiredSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
+function ImageRequiredSwitch({ checked, onChange, title, onColor }: { checked: boolean; onChange: () => void; title?: string; onColor?: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       onClick={onChange}
-      title={checked ? 'Photo mandatory (click to make optional)' : 'Photo optional (click to make mandatory)'}
+      title={title || (checked ? 'Photo mandatory (click to make optional)' : 'Photo optional (click to make mandatory)')}
       style={{
         position: 'relative', width: '40px', height: '22px', borderRadius: '999px', border: 'none',
         padding: 0, cursor: 'pointer', flexShrink: 0, transition: 'background-color 0.2s',
-        backgroundColor: checked ? 'var(--primary, #2563EB)' : '#CBD5E1'
+        backgroundColor: checked ? (onColor || 'var(--primary, #2563EB)') : '#CBD5E1'
       }}
     >
       <span style={{

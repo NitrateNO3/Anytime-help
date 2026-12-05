@@ -38,12 +38,16 @@ router.post('/', auth, async (req, res) => {
     
     // If subCategory is provided, use it as the title so it displays on the card
     const finalTitle = subCategory || title;
+    const escCat = String(category || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const catDoc = category
+      ? await Category.findOne({ title: new RegExp(`^\\s*${escCat}\\s*$`, 'i') }).select('imageRequired isAvailable').lean()
+      : null;
+    // Admin can mark a category "Temporarily Unavailable": no new complaints in it
+    if (catDoc && catDoc.isAvailable === false) {
+      return res.status(400).json({ msg: 'This service is temporarily unavailable. Please try again later.' });
+    }
     if (!before_image) {
       // Photo is mandatory unless the admin has turned it off for this category
-      const escCat = String(category || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const catDoc = category
-        ? await Category.findOne({ title: new RegExp(`^\\s*${escCat}\\s*$`, 'i') }).select('imageRequired').lean()
-        : null;
       if (!catDoc || catDoc.imageRequired !== false) {
         return res.status(400).json({ msg: 'A photo of the issue is mandatory.' });
       }

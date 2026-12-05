@@ -188,6 +188,7 @@ router.post('/', [auth, canManageCategories, upload.single('image')], async (req
       subCategories: subCategories || [],
       subCategoriesDetails: subCategoriesDetails || [],
       imageRequired: parseBool(req.body.imageRequired) !== false,
+      isAvailable: parseBool(req.body.isAvailable) !== false,
     });
 
     await category.save();
@@ -236,6 +237,8 @@ router.put('/:id', [auth, canManageCategories, upload.single('image')], async (r
     if (title_hinglish !== undefined) category.title_hinglish = title_hinglish;
     const imageRequired = parseBool(req.body.imageRequired);
     if (imageRequired !== undefined) category.imageRequired = imageRequired;
+    const isAvailable = parseBool(req.body.isAvailable);
+    if (isAvailable !== undefined) category.isAvailable = isAvailable;
     if (subCategoriesDetails !== undefined) {
       category.subCategoriesDetails = subCategoriesDetails;
     }
