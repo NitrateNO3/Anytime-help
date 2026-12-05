@@ -49,26 +49,56 @@ router.get('/me', auth, async (req, res) => {
   }
 });
 
+// Mirrors isProfileBlockUpdateRequired() in app/src/components/ForceBlockUpdateModal.tsx.
+// Keep both in sync: it decides when a user may still set their address.
+const BLOCK_PHASES = {
+  'Sushant Lok 2': ['C', 'D', 'E', 'F', 'G'],
+  'Sushant Lok 3': ['A', 'B', 'B1', 'C', 'D', 'E', 'F', 'G', 'H']
+};
+function isBlockUpdateRequired(user) {
+  if (!user || (user.role !== 'Resident' && user.role !== 'Member')) return false;
+  const phase = (user.phase || '').trim();
+  const address = (user.address || '').trim();
+  const block = (user.block || '').trim();
+
+  if (phase && !phase.toLowerCase().includes('sushant lok')) return false;
+  if (!phase || !BLOCK_PHASES[phase]) return true;
+  if (phase.includes(',') || phase.toLowerCase().includes('option') || phase.includes(' - ')) return true;
+  const lower = address.toLowerCase();
+  if (address.includes('C,D,E') || address.includes('F,G') || lower.includes('option 1') || lower.includes('option 2')) {
+    return true;
+  }
+  const validBlocks = BLOCK_PHASES[phase] || [];
+  if (block && validBlocks.includes(block)) return false;
+  const m = address.match(/Block\s+([A-H0-9]+)\b/i);
+  if (m && m[1] && validBlocks.includes(m[1].toUpperCase())) return false;
+  return true;
+}
+
 // @route   PUT api/users/me
 // @desc    Update current user profile
 // @access  Private
 router.put('/me', auth, async (req, res) => {
   try {
-    const { name, phone_number, address, gender, property_type, phase, block, house_no } = req.body;
+    // Self-service profile edit: only the name is editable. Phone number,
+    // gender and address are locked. The one exception is the mandatory
+    // block/address repair popup for legacy Sushant Lok accounts: while a
+    // Resident/Member still needs it, address fields are accepted once.
+    const { name, address, property_type, phase, block, house_no } = req.body;
     let user = await User.findById(req.user.id);
-    
+
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    if (name !== undefined) user.name = name;
-    if (phone_number !== undefined) {
-      user.phone_number = phone_number.startsWith('+') ? phone_number : `+91${phone_number}`;
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (!trimmed) return res.status(400).json({ message: 'Name is required' });
+      user.name = trimmed;
     }
-    if (address !== undefined) user.address = address;
-    if (gender !== undefined) user.gender = gender;
-    
-    if (user.role === 'Resident' || user.role === 'Member') {
+
+    if (isBlockUpdateRequired(user)) {
+      if (address !== undefined) user.address = address;
       if (property_type !== undefined) user.property_type = property_type;
       if (phase !== undefined) user.phase = phase;
       if (block !== undefined) user.block = block;

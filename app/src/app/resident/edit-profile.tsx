@@ -20,7 +20,7 @@ import axios from 'axios';
 import Toast from 'react-native-toast-message';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
-import ForceBlockUpdateModal, { useUserArea, landmarkFromAddress } from '../../components/ForceBlockUpdateModal';
+import { useUserArea, landmarkFromAddress } from '../../components/ForceBlockUpdateModal';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -37,7 +37,6 @@ export default function EditProfileScreen() {
   const [formattedAddress, setFormattedAddress] = useState('');
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState('');
-  const [showBlockModal, setShowBlockModal] = useState(false);
   const [rawUserData, setRawUserData] = useState<any>(null);
   // Village residents have no block: show village + landmark instead
   const { isVillage } = useUserArea(rawUserData);
@@ -225,21 +224,13 @@ export default function EditProfileScreen() {
           <View style={styles.formGroup}>
             <View style={styles.labelRow}>
               <Text style={styles.label}>Registered Address Details</Text>
-              <TouchableOpacity
-                style={styles.editableBadge}
-                onPress={() => setShowBlockModal(true)}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="pencil" size={11} color="#2563EB" />
-                <Text style={styles.editableBadgeText}>{isVillage ? 'Update Address' : 'Update Block'}</Text>
-              </TouchableOpacity>
+              <View style={styles.lockedBadge}>
+                <Ionicons name="lock-closed" size={11} color="#64748B" />
+                <Text style={styles.lockedBadgeText}>Locked</Text>
+              </View>
             </View>
 
-            <TouchableOpacity
-              style={styles.addressCard}
-              onPress={() => setShowBlockModal(true)}
-              activeOpacity={0.85}
-            >
+            <View style={styles.addressCard}>
               <View style={styles.addressRow}>
                 <View style={styles.addressCol}>
                   <Text style={styles.addressFieldLabel}>{isVillage ? 'Village' : 'Phase'}</Text>
@@ -270,19 +261,14 @@ export default function EditProfileScreen() {
                   <Text style={styles.fullAddressText}>{formattedAddress}</Text>
                 </View>
               ) : null}
-            </TouchableOpacity>
+            </View>
 
-            {/* Tap hint */}
-            <TouchableOpacity 
-              style={styles.noticeBox} 
-              onPress={() => setShowBlockModal(true)}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="information-circle-outline" size={16} color="#2563EB" style={{ marginRight: 6 }} />
-              <Text style={[styles.noticeText, { color: '#2563EB', fontWeight: '500' }]}>
-                {isVillage ? 'Tap here to update your house no. and landmark anytime.' : 'Tap here to update your Block and Flat details anytime.'}
+            <View style={styles.noticeBox}>
+              <Ionicons name="lock-closed-outline" size={15} color="#64748B" style={{ marginRight: 6 }} />
+              <Text style={styles.noticeText}>
+                Only your name can be changed here. To update other details, please contact the society office.
               </Text>
-            </TouchableOpacity>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -302,15 +288,6 @@ export default function EditProfileScreen() {
         </TouchableOpacity>
       </View>
 
-      <ForceBlockUpdateModal
-        visible={showBlockModal}
-        userData={rawUserData}
-        onClose={() => setShowBlockModal(false)}
-        onSuccess={() => {
-          setShowBlockModal(false);
-          loadUserData();
-        }}
-      />
     </SafeAreaView>
   );
 }

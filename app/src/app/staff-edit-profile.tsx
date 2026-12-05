@@ -139,24 +139,17 @@ export default function StaffEditProfileScreen() {
 
   const handleSave = async () => {
     const trimmedName = name.trim();
-    const cleanPhone = phoneNumber.replace(/\D/g, '');
 
     if (!trimmedName) {
       Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Name is required' });
       return;
     }
 
-    if (cleanPhone.length !== 10) {
-      Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Please enter a valid 10-digit phone number' });
-      return;
-    }
-
     setLoading(true);
     try {
+      // ONLY name is editable; phone and address are locked
       const payload: any = {
-        name: trimmedName,
-        phone_number: `+91${cleanPhone}`,
-        address: address.trim()
+        name: trimmedName
       };
 
       const res = await axios.put(`${API_URL}/users/me`, payload, {
@@ -269,8 +262,14 @@ export default function StaffEditProfileScreen() {
           <View style={styles.formSection}>
             {/* Full Name */}
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Full Name <Text style={{ color: '#EF4444' }}>*</Text></Text>
-              <View style={styles.inputBox}>
+              <View style={styles.labelRow}>
+                <Text style={[styles.label, { marginBottom: 0 }]}>Full Name <Text style={{ color: '#EF4444' }}>*</Text></Text>
+                <View style={styles.editableBadge}>
+                  <Ionicons name="pencil" size={11} color="#1D4ED8" />
+                  <Text style={styles.editableBadgeText}>Editable</Text>
+                </View>
+              </View>
+              <View style={[styles.inputBox, styles.editableInputBox]}>
                 <Ionicons name="person-outline" size={20} color="#64748B" style={styles.inputIcon} />
                 <TextInput 
                   style={styles.input}
@@ -285,37 +284,40 @@ export default function StaffEditProfileScreen() {
 
             {/* Phone Number */}
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Phone Number <Text style={{ color: '#EF4444' }}>*</Text></Text>
-              <View style={styles.inputBox}>
-                <Ionicons name="call-outline" size={20} color="#64748B" style={styles.inputIcon} />
-                <Text style={styles.prefixText}>+91</Text>
-                <TextInput 
-                  style={styles.input}
-                  value={phoneNumber}
-                  onChangeText={(val: string) => setPhoneNumber(val.replace(/\D/g, ''))}
-                  placeholder="9876543210"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="number-pad"
-                  maxLength={10}
-                />
+              <View style={styles.labelRow}>
+                <Text style={[styles.label, { marginBottom: 0 }]}>Phone Number</Text>
+                <View style={styles.lockedBadge}>
+                  <Ionicons name="lock-closed" size={11} color="#64748B" />
+                  <Text style={styles.lockedBadgeText}>Locked</Text>
+                </View>
+              </View>
+              <View style={[styles.inputBox, styles.lockedInputBox]}>
+                <Ionicons name="call-outline" size={20} color="#94A3B8" style={styles.inputIcon} />
+                <Text style={[styles.prefixText, { color: '#64748B' }]}>+91</Text>
+                <Text style={styles.lockedText}>{phoneNumber || '---'}</Text>
               </View>
             </View>
 
             {/* Address / Base Location */}
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Address / Office Location</Text>
-              <View style={[styles.inputBox, styles.addressInputBox]}>
-                <Ionicons name="location-outline" size={20} color="#64748B" style={[styles.inputIcon, { marginTop: 4 }]} />
-                <TextInput 
-                  style={[styles.input, { textAlignVertical: 'top' }]}
-                  value={address}
-                  onChangeText={setAddress}
-                  placeholder="Enter current address or base station"
-                  placeholderTextColor="#94A3B8"
-                  multiline
-                  numberOfLines={3}
-                />
+              <View style={styles.labelRow}>
+                <Text style={[styles.label, { marginBottom: 0 }]}>Address / Office Location</Text>
+                <View style={styles.lockedBadge}>
+                  <Ionicons name="lock-closed" size={11} color="#64748B" />
+                  <Text style={styles.lockedBadgeText}>Locked</Text>
+                </View>
               </View>
+              <View style={[styles.inputBox, styles.addressInputBox, styles.lockedInputBox]}>
+                <Ionicons name="location-outline" size={20} color="#94A3B8" style={[styles.inputIcon, { marginTop: 1 }]} />
+                <Text style={[styles.lockedText, { flex: 1, lineHeight: 20 }]}>{address || '---'}</Text>
+              </View>
+            </View>
+
+            <View style={styles.noticeBox}>
+              <Ionicons name="lock-closed-outline" size={15} color="#64748B" style={{ marginRight: 6 }} />
+              <Text style={styles.noticeText}>
+                Only your name can be changed here. To update other details, please contact your admin.
+              </Text>
             </View>
           </View>
 
@@ -521,6 +523,16 @@ const styles = StyleSheet.create({
   inputIcon: { 
     marginRight: 10 
   },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  editableBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  editableBadgeText: { fontSize: 11, fontWeight: '600', color: '#1D4ED8', marginLeft: 4 },
+  lockedBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F5F9', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  lockedBadgeText: { fontSize: 11, fontWeight: '600', color: '#64748B', marginLeft: 4 },
+  editableInputBox: { backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#1D4ED8' },
+  lockedInputBox: { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+  lockedText: { fontSize: 15, color: '#64748B', fontWeight: '600' },
+  noticeBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F5F9', padding: 10, borderRadius: 10 },
+  noticeText: { flex: 1, fontSize: 11, color: '#64748B', lineHeight: 16 },
   prefixText: { 
     fontSize: 15, 
     color: '#0F172A', 
