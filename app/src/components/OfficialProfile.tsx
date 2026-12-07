@@ -167,6 +167,8 @@ export default function OfficialProfile({
   // Space for the floating tab bar (follows the phone's navigation bar)
   const tabBarBottom = useTabBarBottom();
   const tabBarSpace = useTabBarSpace();
+  // Height of the floating glass composer; the posts scroll behind it
+  const [composerHeight, setComposerHeight] = useState(66);
   const [posts, setPosts] = useState<OfficialPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -522,24 +524,26 @@ export default function OfficialProfile({
               </View>
             )
           }
-          ListFooterComponent={loadingMore ? <ActivityIndicator color="#2563EB" style={{ marginVertical: 16 }} /> : <View style={{ height: canPost || !hasTabBar ? 20 : tabBarSpace }} />}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color="#2563EB" style={{ marginVertical: 16 }} /> : <View style={{ height: canPost ? composerHeight + 12 : !hasTabBar ? 20 : tabBarSpace }} />}
         />
       )}
 
       {/* Composer: only the official themself (or Super Admin) sees this */}
+      {/* Composer: only the official themself (or Super Admin) sees this.
+          Floating liquid glass like the chat; the posts scroll behind it. */}
       {canPost && (
-        <View style={{ marginBottom: keyboardOpen || !hasTabBar ? 12 : tabBarBottom + TAB_BAR_HEIGHT_AND_GAP }}>
-          <ChannelComposer
-            value={draft}
-            onChangeText={setDraft}
-            onSendText={submitPost}
-            onSendMedia={submitMediaPost}
-            placeholder="Post an update for your followers..."
-            maxLength={3000}
-            busy={posting}
-            barStyle={styles.composer}
-          />
-        </View>
+        <ChannelComposer
+          value={draft}
+          onChangeText={setDraft}
+          onSendText={submitPost}
+          onSendMedia={submitMediaPost}
+          placeholder="Post an update"
+          maxLength={3000}
+          busy={posting}
+          fadeColor="#EEF1F8"
+          bottomPadding={keyboardOpen || !hasTabBar ? 0 : tabBarBottom + TAB_BAR_HEIGHT_AND_GAP - 8}
+          onHeightChange={(h) => setComposerHeight((prev) => (prev === h ? prev : h))}
+        />
       )}
 
       <VideoViewer uri={viewerVideo} onClose={() => setViewerVideo(null)} />
@@ -585,10 +589,6 @@ const styles = StyleSheet.create({
   },
   reactCount: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
   popHeart: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  composer: {
-    backgroundColor: '#FFFFFF', marginHorizontal: 10, borderRadius: 22, padding: 6, borderTopWidth: 0,
-    shadowColor: '#0F172A', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4,
-  },
   cardMedia: { marginBottom: 6, paddingHorizontal: 2 },
   empty: { alignItems: 'center', marginTop: 50, paddingHorizontal: 30 },
   lockCircle: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },

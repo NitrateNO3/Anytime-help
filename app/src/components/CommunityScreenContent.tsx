@@ -331,6 +331,8 @@ function CommunityScreenContent({
 
   // Message input for assigned members / admins
   const [msgText, setMsgText] = useState('');
+  // Height of the floating glass composer; the messages scroll behind it
+  const [composerHeight, setComposerHeight] = useState(66);
   // Full-screen photo / video from a channel message
   const [viewerImage, setViewerImage] = useState<string | null>(null);
   const [viewerVideo, setViewerVideo] = useState<string | null>(null);
@@ -1287,7 +1289,10 @@ function CommunityScreenContent({
               ref={flatListRef}
               data={messages}
               keyExtractor={item => item._id}
-              contentContainerStyle={styles.messagesListContent}
+              contentContainerStyle={[
+                styles.messagesListContent,
+                (userAccess?.can_send ?? activeSection.user_access?.can_send) && { paddingBottom: composerHeight + 12 },
+              ]}
               showsVerticalScrollIndicator={false}
               ListFooterComponent={<TypingIndicator typingUsers={communityTypingUsers} />}
               ListEmptyComponent={
@@ -1370,6 +1375,7 @@ function CommunityScreenContent({
                               width={media?.width || item.local_media?.width}
                               height={media?.height || item.local_media?.height}
                               uploading={uploading}
+                              fill
                               onPress={() => setViewerImage(mediaUri)}
                               onLongPress={onLong}
                             />
@@ -1407,7 +1413,9 @@ function CommunityScreenContent({
               onSendText={handleSendMessage}
               onSendMedia={handleSendMedia}
               onRecordingStart={stopChannelTyping}
-              placeholder={isStaffChat ? t('community.staffChatPlaceholder', { defaultValue: 'Message staff & residents...' }) : 'Post update in this channel...'}
+              fadeColor="#F8FAFC"
+              onHeightChange={(h) => setComposerHeight((prev) => (prev === h ? prev : h))}
+              placeholder="Message"
             />
           ) : (
             /* Read-Only Notice Bar for Followers */

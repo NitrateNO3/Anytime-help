@@ -70,6 +70,13 @@ const chatMessageSchema = new mongoose.Schema({
     type: Date 
   },
 
+  // Reactions (one per person, like WhatsApp): like, love, haha, wow, sad, thanks
+  reactions: [{
+    _id: false,
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    type: { type: String, required: true }
+  }],
+
   // Read receipts / tracking
   read_by: [{ 
     type: mongoose.Schema.Types.ObjectId, 

@@ -888,6 +888,51 @@ router.put('/messages/:message_id', auth, async (req, res) => {
   }
 });
 
+// @route   POST api/chat/messages/:message_id/react   { type: 'like' | ... | null }
+// @desc    Set, change or remove (type null, or the same type again with toggle) the
+//          user's own reaction on a message. One reaction per person, like WhatsApp.
+// @access  Private (anyone who can view the group)
+const CHAT_REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'thanks'];
+router.post('/messages/:message_id/react', auth, async (req, res) => {
+  try {
+    const type = req.body.type == null || req.body.type === '' ? null : String(req.body.type);
+    if (type && !CHAT_REACTIONS.includes(type)) return res.status(400).json({ msg: 'Invalid reaction' });
+
+    const message = await ChatMessage.findById(req.params.message_id).select('group_id is_deleted reactions');
+    if (!message) return res.status(404).json({ msg: 'Message not found' });
+    if (message.is_deleted) return res.status(400).json({ msg: 'This message was deleted' });
+
+    const group = await ChatGroup.findById(message.group_id);
+    if (!group || !group.is_active) return res.status(404).json({ msg: 'Chat group not found' });
+    if (!getGroupPermissions(group, req.user).can_view) {
+      return res.status(403).json({ msg: 'You cannot react in this group' });
+    }
+
+    const me = String(req.user._id);
+    // Atomic: drop my old reaction, then add the new one (if any)
+    await ChatMessage.updateOne({ _id: message._id }, { $pull: { reactions: { user: req.user._id } } });
+    if (type) {
+      await ChatMessage.updateOne({ _id: message._id }, { $push: { reactions: { user: req.user._id, type } } });
+    }
+    const fresh = await ChatMessage.findById(message._id).select('group_id reactions').lean();
+    const reactions = (fresh?.reactions || []).map((r) => ({ user: String(r.user), type: r.type }));
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`chat_group_${message.group_id}`).emit('message_reacted', {
+        message_id: String(message._id),
+        group_id: String(message.group_id),
+        reactions,
+      });
+    }
+
+    res.json({ success: true, message_id: String(message._id), reactions, mine: type, user: me });
+  } catch (err) {
+    console.error('Error reacting to message:', err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+});
+
 // @route   DELETE api/chat/messages/:message_id
 // @desc    WhatsApp-style Soft Delete Message ("This message was deleted")
 // @access  Private (Sender or Admin)

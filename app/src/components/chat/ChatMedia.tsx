@@ -182,11 +182,19 @@ const photoBox = (width?: number, height?: number) => {
   return { width: PHOTO_MAX_W, height: Math.max(PHOTO_MIN_H, Math.min(PHOTO_MAX_H, h)) };
 };
 
-export function ImageTile({ uri, width, height, uploading, onPress, onLongPress }: {
+// Full width of its card (channels): keeps the photo's shape, within limits
+const fillBox = (width?: number, height?: number) => {
+  const ratio = width && height ? width / height : 1;
+  return { width: '100%' as const, aspectRatio: Math.max(0.75, Math.min(1.9, ratio)) };
+};
+
+export function ImageTile({ uri, width, height, uploading, onPress, onLongPress, fill = false }: {
   uri: string;
   width?: number;
   height?: number;
   uploading?: boolean;
+  // Fill the whole width instead of a fixed chat-bubble size
+  fill?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
 }) {
@@ -195,7 +203,7 @@ export function ImageTile({ uri, width, height, uploading, onPress, onLongPress 
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={280}
-      style={({ pressed }) => [styles.photoTile, photoBox(width, height), pressed && { opacity: 0.85 }]}
+      style={({ pressed }) => [styles.photoTile, fill ? fillBox(width, height) : photoBox(width, height), pressed && { opacity: 0.85 }]}
     >
       <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" />
       {uploading ? (

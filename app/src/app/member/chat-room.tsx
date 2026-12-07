@@ -94,6 +94,8 @@ interface ChatMessageItem {
   };
   is_edited?: boolean;
   is_deleted?: boolean;
+  // One reaction per person
+  reactions?: { user: string; type: string }[];
   createdAt: string;
   updatedAt?: string;
   // client-only
@@ -102,6 +104,17 @@ interface ChatMessageItem {
   reply_to_message_id?: string;
   local_media?: LocalMedia;
 }
+
+// Message reactions: icons, not emojis (the app uses no emojis)
+const REACTIONS: { type: string; icon: keyof typeof Ionicons.glyphMap; color: string; label: string }[] = [
+  { type: 'like', icon: 'thumbs-up', color: '#2563EB', label: 'Like' },
+  { type: 'love', icon: 'heart', color: '#E11D48', label: 'Love' },
+  { type: 'haha', icon: 'happy', color: '#F59E0B', label: 'Haha' },
+  { type: 'wow', icon: 'sparkles', color: '#8B5CF6', label: 'Wow' },
+  { type: 'sad', icon: 'sad', color: '#64748B', label: 'Sad' },
+  { type: 'thanks', icon: 'hand-left', color: '#0D9488', label: 'Thanks' },
+];
+const reactionOf = (type: string) => REACTIONS.find((r) => r.type === type);
 
 const mediaOf = (m: ChatMessageItem): ChatAttachment | undefined =>
   (m.attachments || []).find((a) => a.type === 'image' || a.type === 'video' || a.type === 'audio');
@@ -704,6 +717,11 @@ export default function MemberChatRoomScreen() {
     socket.on('message_edited', ({ message_id, group_id, new_text }: any) => {
       if (group_id && idOf(group_id) !== cleanGroupId) return;
       setMessages((prev) => prev.map((m) => (m._id === message_id ? { ...m, text: new_text, is_edited: true } : m)));
+    });
+
+    socket.on('message_reacted', ({ message_id, group_id, reactions }: any) => {
+      if (group_id && idOf(group_id) !== cleanGroupId) return;
+      setMessages((prev) => prev.map((m) => (m._id === String(message_id) ? { ...m, reactions: reactions || [] } : m)));
     });
 
     socket.on('message_deleted', ({ message_id, group_id }: any) => {
@@ -1353,6 +1371,7 @@ export default function MemberChatRoomScreen() {
           </View>
         )}
 
+        <View style={[styles.bubbleCol, { alignItems: isMe ? 'flex-end' : 'flex-start' }]}>
         <Pressable
           onPress={() => (m.failed ? retrySend(m) : Keyboard.dismiss())}
           onLongPress={openActions}
@@ -1436,6 +1455,25 @@ export default function MemberChatRoomScreen() {
           </View>
         </Pressable>
 
+        {/* Reactions under the bubble, like WhatsApp; tap to change yours */}
+        {!m.is_deleted && (m.reactions || []).length > 0 && (() => {
+          const list = m.reactions || [];
+          const types = REACTIONS.filter((r) => list.some((x) => x.type === r.type)).slice(0, 3);
+          const mineReacted = list.some((x) => String(x.user) === myId);
+          return (
+            <Pressable
+              onPress={openActions}
+              hitSlop={6}
+              style={[styles.reactChip, isMe ? styles.reactChipMe : styles.reactChipOther, mineReacted && styles.reactChipMine]}
+              accessibilityLabel={`${list.length} reactions`}
+            >
+              {types.map((r) => <Ionicons key={r.type} name={r.icon} size={13} color={r.color} />)}
+              {list.length > 1 ? <Text style={styles.reactChipCount}>{list.length}</Text> : null}
+            </Pressable>
+          );
+        })()}
+        </View>
+
         {m.failed && (
           <TouchableOpacity onPress={() => retrySend(m)} style={styles.retryBtn} hitSlop={8}>
             <Ionicons name="refresh" size={16} color="#DC2626" />
@@ -1454,6 +1492,33 @@ export default function MemberChatRoomScreen() {
     : participantNames.length
       ? participantNames.join(', ')
       : `${groupType ? `${groupType} • ` : ''}${isWriteAllowed ? 'Tap a message to reply' : 'View only'}`;
+
+  // ---------- reactions ----------
+
+  // Set my reaction (the same one again removes it). Shown at once, then saved.
+  const reactToMessage = async (msg: ChatMessageItem, type: string) => {
+    if (!myId || msg.is_deleted || isTemp(msg)) return;
+    const before = msg.reactions || [];
+    const mine = before.find((r) => String(r.user) === myId)?.type;
+    const next = mine === type ? null : type;
+    const updated = [...before.filter((r) => String(r.user) !== myId), ...(next ? [{ user: myId, type: next }] : [])];
+    setMessages((prev) => prev.map((m) => (m._id === msg._id ? { ...m, reactions: updated } : m)));
+    try {
+      const token = await getToken();
+      const res = await axios.post(
+        `${API_URL}/chat/messages/${msg._id}/react`,
+        { type: next },
+        { headers: { 'x-auth-token': token || '' } },
+      );
+      if (Array.isArray(res.data?.reactions)) {
+        const fresh = res.data.reactions;
+        setMessages((prev) => prev.map((m) => (m._id === msg._id ? { ...m, reactions: fresh } : m)));
+      }
+    } catch {
+      setMessages((prev) => prev.map((m) => (m._id === msg._id ? { ...m, reactions: before } : m)));
+      AppAlert.alert('Not sent', 'Your reaction could not be saved. Please try again.');
+    }
+  };
 
   // ---------- action sheet ----------
 
@@ -1754,8 +1819,37 @@ export default function MemberChatRoomScreen() {
                 <Text style={styles.sheetPreviewText} numberOfLines={3}>{previewText(actionMessage)}</Text>
               </View>
             )}
+            {actionMessage && !actionMessage.is_deleted && (() => {
+              const mine = (actionMessage.reactions || []).find((r) => String(r.user) === myId)?.type;
+              return (
+                <View style={styles.reactBar}>
+                  {REACTIONS.map((r) => {
+                    const active = mine === r.type;
+                    return (
+                      <TouchableOpacity
+                        key={r.type}
+                        style={[styles.reactBarBtn, active && { backgroundColor: `${r.color}1F`, borderColor: r.color }]}
+                        onPress={() => { const msg = actionMessage; setActionMessage(null); reactToMessage(msg, r.type); }}
+                        activeOpacity={0.7}
+                        accessibilityLabel={active ? `Remove ${r.label}` : r.label}
+                      >
+                        <Ionicons name={r.icon} size={22} color={r.color} />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              );
+            })()}
+            {actionMessage && !actionMessage.is_deleted && (actionMessage.reactions || []).length > 0 && (
+              <Text style={styles.reactSummary} numberOfLines={1}>
+                {REACTIONS.map((r) => {
+                  const n = (actionMessage.reactions || []).filter((x) => x.type === r.type).length;
+                  return n ? `${r.label} ${n}` : '';
+                }).filter(Boolean).join('   ')}
+              </Text>
+            )}
             {actions.length === 0 ? (
-              <Text style={styles.sheetEmpty}>No actions available for this message.</Text>
+              actionMessage?.is_deleted ? <Text style={styles.sheetEmpty}>No actions available for this message.</Text> : null
             ) : actions.map((a) => (
               <TouchableOpacity
                 key={a.key}
@@ -2154,6 +2248,41 @@ const styles = StyleSheet.create({
   },
   sheetHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', marginBottom: 10 },
   sheetPreview: { backgroundColor: '#F8FAFC', borderRadius: 12, padding: 12, marginBottom: 6 },
+  // reactions
+  bubbleCol: { flexShrink: 1 },
+  reactChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: -6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
+  reactChipMe: { marginRight: 8 },
+  reactChipOther: { marginLeft: 8 },
+  reactChipMine: { borderColor: '#BFDBFE', backgroundColor: '#EFF6FF' },
+  reactChipCount: { fontSize: 11.5, fontWeight: '700', color: '#475569', marginLeft: 1 },
+  reactBar: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: 2 },
+  reactBarBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  reactSummary: { fontSize: 12, color: '#64748B', paddingHorizontal: 4, marginBottom: 4 },
   sheetPreviewName: { fontSize: 12, fontWeight: '700', color: '#2563EB', marginBottom: 2 },
   sheetPreviewText: { fontSize: 14, color: '#334155', lineHeight: 19 },
   sheetEmpty: { fontSize: 13, color: '#64748B', textAlign: 'center', paddingVertical: 16 },

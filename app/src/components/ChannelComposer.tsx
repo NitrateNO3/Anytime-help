@@ -22,7 +22,9 @@ import {
 } from 'expo-audio';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Image as ExpoImage } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { AppAlert } from './AppAlert';
+import GlassSurface from './GlassSurface';
 import { formatDuration, readVideoDuration, pauseVoiceNotes, MAX_VIDEO_SECONDS } from './chat/ChatMedia';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -37,6 +39,14 @@ const VOICE_RECORDING: RecordingOptions = {
   ...RecordingPresets.HIGH_QUALITY,
   numberOfChannels: 1,
   bitRate: 64000,
+};
+
+// '#RRGGBB' + alpha -> 'rgba(...)' for the fade behind the bar
+const hexToRgba = (hex: string, alpha: number) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return `rgba(238,242,247,${alpha})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 };
 
 export interface ChannelAttachment {
@@ -95,7 +105,7 @@ export async function uploadChannelMedia(sectionId: string, media: ChannelLocalM
   return { attachment: data.attachment, message: data.message };
 }
 
-export default function ChannelComposer({ value, onChangeText, onSendText, onSendMedia, placeholder, onRecordingStart, barStyle, maxLength = 4000, busy = false }: {
+export default function ChannelComposer({ value, onChangeText, onSendText, onSendMedia, placeholder, onRecordingStart, maxLength = 4000, busy = false, fadeColor = '#EEF2F7', bottomPadding = 0, onHeightChange }: {
   value: string;
   onChangeText: (text: string) => void;
   onSendText: () => void;
@@ -103,17 +113,26 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
   placeholder: string;
   // e.g. stop the typing indicator
   onRecordingStart?: () => void;
-  // Extra style for the bar (e.g. the floating card on an official's page)
-  barStyle?: any;
   maxLength?: number;
   // Something is still being posted: sending is paused
   busy?: boolean;
+  // Screen background: the soft fade behind the floating glass blends into it
+  fadeColor?: string;
+  // Extra space below the bar (e.g. the phone's bottom inset)
+  bottomPadding?: number;
+  // The bar floats over the list; the list pads its bottom by this height
+  onHeightChange?: (height: number) => void;
 }) {
   const insets = useSafeAreaInsets();
   const [attachOpen, setAttachOpen] = useState(false);
   const [photoDraft, setPhotoDraft] = useState<ChannelLocalMedia | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
-  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  // The preview opens at once with the picked photo; the shrunk copy that is
+  // sent (photoDraft) arrives a moment later. One modal only: a second modal
+  // for the spinner could stay stuck on Android, blocking touches and Back.
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoSource, setPhotoSource] = useState<string | null>(null);
+  const photoJob = useRef(0);
   const [isRecording, setIsRecording] = useState(false);
   const recorder = useAudioRecorder(VOICE_RECORDING);
   const recorderState = useAudioRecorderState(recorder, 250);
@@ -136,9 +155,13 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
     return true;
   };
 
-  // Shrink the photo and open the caption preview
+  // Open the caption preview and shrink the photo in the background
   const preparePhoto = async (asset: ImagePicker.ImagePickerAsset) => {
-    setPreparingPhoto(true);
+    const job = ++photoJob.current;
+    setPhotoDraft(null);
+    setPhotoSource(asset.uri);
+    setPhotoCaption(value.trim());
+    setPhotoOpen(true);
     try {
       const context = ImageManipulator.manipulate(asset.uri);
       const { width = 0, height = 0 } = asset;
@@ -148,7 +171,7 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
       const image = await context.renderAsync();
       try {
         const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY });
-        setPhotoCaption(value.trim());
+        if (job !== photoJob.current) return; // closed or replaced meanwhile
         setPhotoDraft({
           uri: saved.uri,
           type: 'image',
@@ -162,9 +185,18 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
       }
     } catch (e) {
       console.log('Photo prepare failed:', e);
-      AppAlert.alert('Error', 'Could not open the photo. Please try another one.');
-    } finally {
-      setPreparingPhoto(false);
+      if (job !== photoJob.current) return;
+      // Could not shrink it (rare): send the picked file as it is
+      const lower = (asset.fileName || asset.uri).toLowerCase();
+      const isPng = (asset.mimeType || '').includes('png') || lower.endsWith('.png');
+      setPhotoDraft({
+        uri: asset.uri,
+        type: 'image',
+        mime: asset.mimeType && asset.mimeType.startsWith('image/') ? asset.mimeType : (isPng ? 'image/png' : 'image/jpeg'),
+        name: asset.fileName || (isPng ? 'photo.png' : 'photo.jpg'),
+        width: asset.width || undefined,
+        height: asset.height || undefined,
+      });
     }
   };
 
@@ -172,7 +204,10 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
     if (!photoDraft) return;
     const draft = photoDraft;
     const caption = photoCaption.trim();
+    photoJob.current++;
+    setPhotoOpen(false);
     setPhotoDraft(null);
+    setPhotoSource(null);
     setPhotoCaption('');
     // The caption started from what was typed in the bar; it is sent with the photo
     if (value.trim()) onChangeText('');
@@ -220,8 +255,15 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
     videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
   };
 
-  const takePhoto = async () => {
+  // Close the attach sheet and wait for it to finish closing: opening the
+  // camera or gallery while a modal is still on screen can fail silently
+  const closeSheet = () => new Promise<void>((resolve) => {
     setAttachOpen(false);
+    setTimeout(resolve, 350);
+  });
+
+  const takePhoto = async () => {
+    await closeSheet();
     try {
       if (!(await askPermission(true, 'take a photo'))) return;
       const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
@@ -234,7 +276,7 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
   };
 
   const recordVideo = async () => {
-    setAttachOpen(false);
+    await closeSheet();
     try {
       if (!(await askPermission(true, 'record a video'))) return;
       const result = await ImagePicker.launchCameraAsync({ ...VIDEO_OPTIONS, mediaTypes: ['videos'] });
@@ -247,7 +289,7 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
   };
 
   const pickFromGallery = async () => {
-    setAttachOpen(false);
+    await closeSheet();
     try {
       if (!(await askPermission(false, ''))) return;
       const result = await ImagePicker.launchImageLibraryAsync({ ...VIDEO_OPTIONS, mediaTypes: ['images', 'videos'], quality: 1 });
@@ -341,59 +383,96 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRecording]);
 
-  const closePhotoDraft = () => { setPhotoDraft(null); setPhotoCaption(''); };
+  const closePhotoDraft = () => {
+    photoJob.current++;
+    setPhotoOpen(false);
+    setPhotoDraft(null);
+    setPhotoSource(null);
+    setPhotoCaption('');
+  };
 
+  // Same floating liquid-glass bar as the group chat: round + button, Message
+  // pill and mic / send button (Liquid Glass on iOS 26+, blur on older iOS,
+  // near-solid white on Android). The list scrolls behind it.
   return (
     <>
-      {isRecording ? (
-        <View style={[styles.bar, barStyle]}>
-          <TouchableOpacity style={styles.roundBtnLight} onPress={() => finishRecording(false)} hitSlop={6} activeOpacity={0.7} accessibilityLabel="Discard voice message">
-            <Ionicons name="trash-outline" size={20} color="#DC2626" />
-          </TouchableOpacity>
-          <View style={styles.recBar}>
-            <View style={styles.recDot} />
-            <Text style={styles.recTime}>{formatDuration(recorderState.durationMillis / 1000)}</Text>
-            <Text style={styles.recHint} numberOfLines={1}>Recording voice message</Text>
+      <View
+        style={[styles.composer, { paddingBottom: 8 + bottomPadding }]}
+        onLayout={(e) => onHeightChange?.(Math.round(e.nativeEvent.layout.height))}
+        pointerEvents="box-none"
+      >
+        {/* Soft fade so text passing behind the buttons stays calm */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={[hexToRgba(fadeColor, 0), hexToRgba(fadeColor, 0.85)]}
+          style={StyleSheet.absoluteFill}
+        />
+        {isRecording ? (
+          <View style={styles.inputRow}>
+            <GlassSurface radius={23} interactive style={styles.roundGlass}>
+              <TouchableOpacity style={styles.roundTouch} onPress={() => finishRecording(false)} hitSlop={6} activeOpacity={0.7} accessibilityLabel="Discard voice message">
+                <Ionicons name="trash-outline" size={21} color="#DC2626" />
+              </TouchableOpacity>
+            </GlassSurface>
+            <GlassSurface radius={23} style={styles.inputGlass}>
+              <View style={styles.recBar}>
+                <View style={styles.recDot} />
+                <Text style={styles.recTime}>{formatDuration(recorderState.durationMillis / 1000)}</Text>
+                <Text style={styles.recHint} numberOfLines={1}>Recording voice message</Text>
+              </View>
+            </GlassSurface>
+            <GlassSurface radius={23} interactive tint="#2563EB" style={styles.roundGlass}>
+              <TouchableOpacity style={styles.roundTouch} onPress={() => finishRecording(true)} activeOpacity={0.8} accessibilityLabel="Send voice message">
+                <Ionicons name="send" size={19} color="#FFFFFF" style={{ marginLeft: 2 }} />
+              </TouchableOpacity>
+            </GlassSurface>
           </View>
-          <TouchableOpacity style={styles.sendBtn} onPress={() => finishRecording(true)} activeOpacity={0.8} accessibilityLabel="Send voice message">
-            <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={[styles.bar, barStyle]}>
-          <TouchableOpacity
-            style={styles.roundBtnLight}
-            onPress={() => { Keyboard.dismiss(); setAttachOpen(true); }}
-            hitSlop={6}
-            activeOpacity={0.7}
-            accessibilityLabel="Send a photo or video"
-          >
-            <Ionicons name="add" size={26} color="#0F172A" />
-          </TouchableOpacity>
-          <TextInput
-            style={styles.input}
-            placeholder={placeholder}
-            placeholderTextColor="#94A3B8"
-            value={value}
-            onChangeText={onChangeText}
-            multiline
-            maxLength={maxLength}
-          />
-          {busy ? (
-            <View style={styles.sendBtn}>
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            </View>
-          ) : value.trim() ? (
-            <TouchableOpacity style={styles.sendBtn} onPress={onSendText} activeOpacity={0.8} accessibilityLabel="Send message">
-              <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={styles.sendBtn} onPress={startRecording} activeOpacity={0.8} accessibilityLabel="Record a voice message">
-              <Ionicons name="mic" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
+        ) : (
+          <View style={styles.inputRow}>
+            <GlassSurface radius={23} interactive style={styles.roundGlass}>
+              <TouchableOpacity
+                style={styles.roundTouch}
+                onPress={() => { Keyboard.dismiss(); setAttachOpen(true); }}
+                hitSlop={6}
+                activeOpacity={0.7}
+                accessibilityLabel="Send a photo or video"
+              >
+                <Ionicons name="add" size={28} color="#0F172A" />
+              </TouchableOpacity>
+            </GlassSurface>
+            <GlassSurface radius={23} interactive style={styles.inputGlass}>
+              <TextInput
+                style={styles.input}
+                placeholder={placeholder}
+                placeholderTextColor="#64748B"
+                value={value}
+                onChangeText={onChangeText}
+                multiline
+                maxLength={maxLength}
+              />
+            </GlassSurface>
+            {busy ? (
+              <GlassSurface radius={23} tint="#2563EB" style={styles.roundGlass}>
+                <View style={styles.roundTouch}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                </View>
+              </GlassSurface>
+            ) : value.trim() ? (
+              <GlassSurface radius={23} interactive tint="#2563EB" style={styles.roundGlass}>
+                <TouchableOpacity style={styles.roundTouch} onPress={onSendText} activeOpacity={0.8} accessibilityLabel="Send message">
+                  <Ionicons name="send" size={19} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                </TouchableOpacity>
+              </GlassSurface>
+            ) : (
+              <GlassSurface radius={23} interactive tint="#2563EB" style={styles.roundGlass}>
+                <TouchableOpacity style={styles.roundTouch} onPress={startRecording} activeOpacity={0.8} accessibilityLabel="Record a voice message">
+                  <Ionicons name="mic" size={21} color="#FFFFFF" />
+                </TouchableOpacity>
+              </GlassSurface>
+            )}
+          </View>
+        )}
+      </View>
 
       {/* Send a photo or video */}
       <Modal visible={attachOpen} transparent animationType="fade" onRequestClose={() => setAttachOpen(false)}>
@@ -424,100 +503,88 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
         </Pressable>
       </Modal>
 
-      {/* Photo preview with an optional caption */}
-      <Modal visible={!!photoDraft} animationType="slide" onRequestClose={closePhotoDraft}>
+      {/* Photo preview with an optional caption, like WhatsApp */}
+      <Modal visible={photoOpen} animationType="slide" onRequestClose={closePhotoDraft} statusBarTranslucent>
         <KeyboardAvoidingView style={styles.photoPreview} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <StatusBar barStyle="light-content" />
           <View style={[styles.photoPreviewTop, { paddingTop: insets.top + 8 }]}>
-            <TouchableOpacity onPress={closePhotoDraft} hitSlop={10} style={styles.photoPreviewClose}>
+            <TouchableOpacity onPress={closePhotoDraft} hitSlop={10} style={styles.photoPreviewClose} accessibilityLabel="Close">
               <Ionicons name="close" size={26} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
           <View style={{ flex: 1 }}>
-            {photoDraft ? <ExpoImage source={{ uri: photoDraft.uri }} style={StyleSheet.absoluteFill} contentFit="contain" /> : null}
+            {photoDraft || photoSource ? (
+              <ExpoImage source={{ uri: photoDraft?.uri || photoSource! }} style={StyleSheet.absoluteFill} contentFit="contain" />
+            ) : null}
+            {!photoDraft ? (
+              <View style={styles.photoPreparing} pointerEvents="none">
+                <ActivityIndicator size="large" color="#FFFFFF" />
+              </View>
+            ) : null}
           </View>
-          <View style={[styles.photoPreviewBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-            <TextInput
-              style={styles.photoCaptionInput}
-              value={photoCaption}
-              onChangeText={setPhotoCaption}
-              placeholder="Add a caption..."
-              placeholderTextColor="#94A3B8"
-              multiline
-              maxLength={maxLength}
-            />
-            <TouchableOpacity style={styles.sendBtn} onPress={sendPhotoDraft} activeOpacity={0.8} accessibilityLabel="Send photo">
-              <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
+          <View style={[styles.photoPreviewBar, { paddingBottom: Math.max(insets.bottom, 10) + 4 }]}>
+            <View style={styles.photoCaptionPill}>
+              <Ionicons name="image-outline" size={20} color="#CBD5E1" style={{ marginLeft: 14, marginBottom: 12 }} />
+              <TextInput
+                style={styles.photoCaptionInput}
+                value={photoCaption}
+                onChangeText={setPhotoCaption}
+                placeholder="Add a caption..."
+                placeholderTextColor="#94A3B8"
+                multiline
+                maxLength={maxLength}
+              />
+            </View>
+            <TouchableOpacity
+              style={[styles.photoSendBtn, !photoDraft && { opacity: 0.5 }]}
+              onPress={sendPhotoDraft}
+              disabled={!photoDraft}
+              activeOpacity={0.8}
+              accessibilityLabel="Send photo"
+            >
+              <Ionicons name="send" size={20} color="#FFFFFF" style={{ marginLeft: 3 }} />
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
-
-      <Modal visible={preparingPhoto} transparent animationType="none">
-        <View style={styles.photoPreparing}>
-          <ActivityIndicator size="large" color="#FFFFFF" />
-        </View>
       </Modal>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+  composer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 4,
+    paddingHorizontal: 8,
+    paddingTop: 10,
   },
-  roundBtnLight: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  roundGlass: { width: 46, height: 46 },
+  roundTouch: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  inputGlass: { flex: 1, minHeight: 46, justifyContent: 'center' },
   input: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingTop: Platform.OS === 'ios' ? 10 : 8,
-    paddingBottom: Platform.OS === 'ios' ? 10 : 8,
-    minHeight: 40,
-    fontSize: 14,
+    minHeight: 46,
+    maxHeight: 120,
+    paddingHorizontal: 18,
+    paddingTop: Platform.OS === 'ios' ? 13 : 11,
+    paddingBottom: Platform.OS === 'ios' ? 13 : 11,
+    fontSize: 15.5,
     color: '#0F172A',
-    maxHeight: 110,
   },
-  sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#2563EB',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  // voice recording bar (inside the glass pill)
   recBar: {
-    flex: 1,
-    height: 40,
+    height: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    gap: 8,
+    paddingHorizontal: 18,
   },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#DC2626' },
   recTime: { fontSize: 15, fontWeight: '700', color: '#0F172A', fontVariant: ['tabular-nums'] },
-  recHint: { flex: 1, fontSize: 13, color: '#64748B' },
+  recHint: { fontSize: 13, color: '#64748B', flexShrink: 1 },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 16, paddingTop: 8 },
   sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', marginBottom: 12 },
@@ -529,18 +596,33 @@ const styles = StyleSheet.create({
   photoPreview: { flex: 1, backgroundColor: '#000000' },
   photoPreviewTop: { paddingHorizontal: 14, paddingBottom: 8 },
   photoPreviewClose: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
-  photoPreviewBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 12, paddingTop: 10, backgroundColor: '#000000' },
+  photoPreviewBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10, paddingTop: 10, backgroundColor: '#000000' },
+  photoCaptionPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    minHeight: 48,
+    borderRadius: 24,
+    backgroundColor: '#1E293B',
+  },
   photoCaptionInput: {
     flex: 1,
-    minHeight: 40,
-    maxHeight: 110,
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingTop: Platform.OS === 'ios' ? 10 : 8,
-    paddingBottom: Platform.OS === 'ios' ? 10 : 8,
-    fontSize: 15,
+    minHeight: 48,
+    maxHeight: 120,
+    paddingHorizontal: 10,
+    paddingRight: 16,
+    paddingTop: Platform.OS === 'ios' ? 14 : 12,
+    paddingBottom: Platform.OS === 'ios' ? 14 : 12,
+    fontSize: 16,
     color: '#FFFFFF',
-    backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  photoPreparing: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
+  photoSendBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoPreparing: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' },
 });
