@@ -2,10 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { 
-  Plus, Edit2, Trash2, Search, X, Eye, 
+  Plus, Edit2, Trash2, Search, X,
   Send, Users, RefreshCw, Check, ArrowLeft,
   Megaphone, Zap, Shield, Droplets, Home,
-  MessageCircle, Building2, Layers, CheckCircle2, BadgeCheck, CircleDashed, ImagePlus
+  MessageCircle, Building2, Layers, BadgeCheck, CircleDashed, ImagePlus
 } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
 import { socketAuth } from '../lib/area';
@@ -176,16 +176,16 @@ export default function Communities() {
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [memberSearch, setMemberSearch] = useState('');
 
-  // Followers view Modal for a Section
   // Channel whose stories modal is open
   const [storiesSection, setStoriesSection] = useState<CommunitySectionItem | null>(null);
-  const [viewFollowersSection, setViewFollowersSection] = useState<CommunitySectionItem | null>(null);
 
   // Messenger / Live Channel State
   const [activeSection, setActiveSection] = useState<CommunitySectionItem | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [msgInput, setMsgInput] = useState('');
+  // Channel Admins picker tab
+  const [pickerTab, setPickerTab] = useState<'Member' | 'Resident' | 'Staff'>('Member');
   // Photo / video being uploaded from the channel chat
   const [mediaUploading, setMediaUploading] = useState(false);
   const mediaInputRef = useRef<HTMLInputElement>(null);
@@ -574,13 +574,19 @@ export default function Communities() {
     }
   };
 
-  // Staff channels only list staff in the Channel Admins picker
-  const pickerUsers = assigningSection?.staff_only_posting
-    ? allUsers.filter(u => u.role === 'Staff')
-    : allUsers;
+  // Channel Admins picker: one tab each for members, residents and staff.
+  // Staff channels list staff only.
+  const PICKER_TABS = [
+    { key: 'Member', label: 'Members' },
+    { key: 'Resident', label: 'Residents' },
+    { key: 'Staff', label: 'Staff' },
+  ] as const;
+  const activePickerTab = assigningSection?.staff_only_posting ? 'Staff' : pickerTab;
+  const pickerUsers = allUsers.filter(u => u.role === activePickerTab);
 
   // Open Assign Members Modal for Section
   const openAssignMembersModal = (sec: CommunitySectionItem) => {
+    setPickerTab(sec.staff_only_posting ? 'Staff' : 'Member');
     setAssigningSection(sec);
     const currentAssigned = (sec.assigned_members || []).map((m: any) => m._id || m);
     setSelectedMemberIds(currentAssigned);
@@ -951,10 +957,6 @@ export default function Communities() {
                         <Layers size={14} color="#2563EB" />
                         <span>{comm.sections_count || (comm.sections ? comm.sections.length : 0)} Channels</span>
                       </div>
-                      <div className="comm-stat-pill">
-                        <Eye size={14} color="#16A34A" />
-                        <span>{comm.total_followers || 0} Followers</span>
-                      </div>
                     </div>
 
                     {/* Target Roles */}
@@ -1067,7 +1069,7 @@ export default function Communities() {
               Channels
             </h3>
             <p style={{ fontSize: 13, color: '#64748b', margin: 0 }}>
-              Announcement: only admins and Channel Admins can post. Discussion: every follower can post too.
+              Announcement: only admins and Channel Admins can post. Discussion: everyone who can see the channel can post too.
             </p>
           </div>
 
@@ -1120,11 +1122,6 @@ export default function Communities() {
                     {/* Stats */}
                     <div className="section-stats-bar">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Eye size={14} color="#16A34A" />
-                        <span><strong>{sec.followers_count || 0}</strong> Followers {sec.followers_can_post ? '(Can Post)' : '(Read-Only)'}</span>
-                      </div>
-                      <div style={{ width: 4, height: 4, borderRadius: 2, background: '#cbd5e1' }} />
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Users size={14} color="#2563EB" />
                         <span><strong>{sec.assigned_count || 0}</strong> Channel Admins</span>
                       </div>
@@ -1139,63 +1136,57 @@ export default function Communities() {
                     )}
                   </div>
 
-                  {/* Actions */}
+                  {/* Actions: two rows so nothing spills out of the card */}
                   <div className="section-actions-row">
-                    <button 
-                      className="btn btn-primary"
-                      style={{ padding: '8px 14px', fontSize: 13, flex: 1, justifyContent: 'center' }}
-                      onClick={() => openMessenger(sec)}
-                    >
-                      <Send size={14} />
-                      Open Messenger
-                    </button>
+                    <div className="section-actions-line">
+                      <button
+                        className="btn btn-primary section-action-btn"
+                        style={{ flex: 1 }}
+                        onClick={() => openMessenger(sec)}
+                      >
+                        <Send size={14} />
+                        Open Messenger
+                      </button>
 
-                    <button 
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 10px', fontSize: 13 }}
-                      title="Add or manage 24-hour stories on this channel"
-                      onClick={() => setStoriesSection(sec)}
-                    >
-                      <CircleDashed size={15} />
-                      Story
-                    </button>
+                      <button
+                        className="btn btn-secondary section-action-icon"
+                        title="Edit Channel"
+                        onClick={() => openEditSectionModal(sec)}
+                      >
+                        <Edit2 size={15} />
+                      </button>
 
-                    <button 
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 10px', fontSize: 13 }}
-                      title="Channel Admins: members, residents or staff who can send messages in this channel (staff add stories only with the Post Stories permission)"
-                      onClick={() => openAssignMembersModal(sec)}
-                    >
-                      <Users size={15} />
-                      Channel Admins
-                    </button>
+                      <button
+                        className="btn btn-secondary section-action-icon"
+                        style={{ color: '#EF4444' }}
+                        title="Delete Channel"
+                        onClick={() => handleDeleteSection(sec._id, sec.name)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
 
-                    <button 
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 10px', fontSize: 13 }}
-                      title="View Followers"
-                      onClick={() => setViewFollowersSection(sec)}
-                    >
-                      <Eye size={15} />
-                    </button>
+                    <div className="section-actions-line">
+                      <button
+                        className="btn btn-secondary section-action-btn"
+                        style={{ flex: 1 }}
+                        title="Add or manage 24-hour stories on this channel"
+                        onClick={() => setStoriesSection(sec)}
+                      >
+                        <CircleDashed size={15} />
+                        Story
+                      </button>
 
-                    <button 
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 10px', fontSize: 13 }}
-                      title="Edit Channel"
-                      onClick={() => openEditSectionModal(sec)}
-                    >
-                      <Edit2 size={15} />
-                    </button>
-
-                    <button 
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 10px', fontSize: 13, color: '#EF4444' }}
-                      title="Delete Channel"
-                      onClick={() => handleDeleteSection(sec._id, sec.name)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                      <button
+                        className="btn btn-secondary section-action-btn"
+                        style={{ flex: 1 }}
+                        title="Channel Admins: members, residents or staff who can send messages in this channel (staff add stories only with the Post Stories permission)"
+                        onClick={() => openAssignMembersModal(sec)}
+                      >
+                        <Users size={15} />
+                        Channel Admins
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1423,8 +1414,8 @@ export default function Communities() {
                     Who can post?
                   </label>
                   {[
-                    { value: false, title: 'Announcement', desc: 'Only admins and the people you assign can post. Followers can only read.' },
-                    { value: true, title: 'Discussion', desc: 'Everyone who follows this channel can also post and reply.' },
+                    { value: false, title: 'Announcement', desc: 'Only admins and the people you assign can post. Everyone else can only read.' },
+                    { value: true, title: 'Discussion', desc: 'Everyone who can see this channel can also post and reply.' },
                   ].map(opt => (
                     <label
                       key={String(opt.value)}
@@ -1518,11 +1509,38 @@ export default function Communities() {
                 </div>
               ) : assigningSection.followers_can_post ? (
                 <div style={{ marginBottom: 14, padding: '10px 12px', background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 8, fontSize: 12.5, color: '#166534' }}>
-                  <strong>This is a Discussion channel.</strong> Every resident who follows it can already send messages. Make someone a Channel Admin only if they should also add stories, or post without following.
+                  <strong>This is a Discussion channel.</strong> Everyone who can see it can already send messages. Make someone a Channel Admin only if they should also add stories.
                 </div>
               ) : (
                 <div style={{ marginBottom: 14, padding: '10px 12px', background: '#EFF6FF', border: '1px solid #DBEAFE', borderRadius: 8, fontSize: 12.5, color: '#1E40AF' }}>
-                  <strong>Announcement channel.</strong> Only admins and the Channel Admins you select below can post. To let every follower post, edit the channel and choose <strong>Discussion</strong>.
+                  <strong>Announcement channel.</strong> Only admins and the Channel Admins you select below can post. To let everyone post, edit the channel and choose <strong>Discussion</strong>.
+                </div>
+              )}
+
+              {/* Members / Residents / Staff tabs (staff channels: staff only) */}
+              {!assigningSection.staff_only_posting && (
+                <div style={{ display: 'flex', gap: 6, padding: 4, background: '#F1F5F9', borderRadius: 10, marginBottom: 12 }}>
+                  {PICKER_TABS.map(tab => {
+                    const active = pickerTab === tab.key;
+                    const ofTab = allUsers.filter(u => u.role === tab.key);
+                    const picked = ofTab.filter(u => selectedMemberIds.includes(u._id)).length;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setPickerTab(tab.key)}
+                        style={{
+                          flex: 1, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '8px 6px',
+                          fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap',
+                          background: active ? '#FFFFFF' : 'transparent',
+                          color: active ? '#1D4ED8' : '#475569',
+                          boxShadow: active ? '0 1px 3px rgba(15,23,42,0.12)' : 'none',
+                        }}
+                      >
+                        {tab.label} ({ofTab.length}){picked > 0 ? ` · ${picked} selected` : ''}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               {/* Search */}
@@ -1531,7 +1549,7 @@ export default function Communities() {
                 <input 
                   type="text" 
                   className="form-input" 
-                  placeholder="Search members, residents or staff by name, phone, or ID..."
+                  placeholder={`Search ${activePickerTab === 'Member' ? 'members' : activePickerTab === 'Resident' ? 'residents' : 'staff'} by name, phone, or ID...`}
                   value={memberSearch}
                   onChange={e => setMemberSearch(e.target.value)}
                   style={{ paddingLeft: 36, fontSize: 13 }}
@@ -1651,57 +1669,6 @@ export default function Communities() {
         </div>
       )}
 
-      {/* MODAL 4: Followers List Modal */}
-      {viewFollowersSection && (
-        <div className="comm-modal-overlay">
-          <div className="comm-modal-box" style={{ maxWidth: 540 }}>
-            <div className="comm-modal-header">
-              <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-                  Channel Followers ({viewFollowersSection.followers_count || (viewFollowersSection.followers?.length || 0)})
-                </h3>
-                <small style={{ color: '#64748b' }}>
-                  Members & residents who followed this channel for read-only access.
-                </small>
-              </div>
-              <button 
-                onClick={() => setViewFollowersSection(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="comm-modal-body">
-              <div style={{ padding: '12px 16px', background: '#F8FAFC', borderRadius: 8, fontSize: 13, color: '#475569', marginBottom: 16 }}>
-                <Eye size={16} color="#16A34A" style={{ display: 'inline', marginRight: 6 }} />
-                Followers have <strong>read-only access</strong>. They can read messages and receive real-time updates as soon as an admin or assigned member posts.
-              </div>
-
-              <div style={{ textAlign: 'center', padding: '24px 0', color: '#64748b' }}>
-                <CheckCircle2 size={36} color="#16A34A" style={{ margin: '0 auto 8px' }} />
-                <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
-                  {viewFollowersSection.followers_count || 0} Total Active Followers
-                </p>
-                <p style={{ fontSize: 12, margin: '4px 0 0 0', color: '#94a3b8' }}>
-                  Users can follow or unfollow instantly from the mobile app.
-                </p>
-              </div>
-            </div>
-
-            <div className="comm-modal-footer">
-              <button 
-                type="button" 
-                className="btn btn-primary"
-                onClick={() => setViewFollowersSection(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* MODAL 5: Live Messenger / Broadcast Modal */}
       {activeSection && (
         <div className="comm-modal-overlay">
@@ -1717,7 +1684,7 @@ export default function Communities() {
                     {activeSection.name}
                   </h3>
                   <small style={{ color: '#94A3B8' }}>
-                    {activeSection.followers_can_post ? 'Discussion Channel' : 'Announcement Channel'} • {activeSection.followers_count || 0} Followers
+                    {activeSection.followers_can_post ? 'Discussion Channel' : 'Announcement Channel'}
                   </small>
                 </div>
               </div>
@@ -1742,7 +1709,7 @@ export default function Communities() {
                   <Megaphone size={36} color="#CBD5E1" style={{ margin: '0 auto 12px' }} />
                   <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>No Updates Posted Yet</p>
                   <p style={{ margin: '4px 0 0 0', fontSize: 13 }}>
-                    Send an official broadcast message or alert below. All {activeSection.followers_count || 0} followers will see it immediately!
+                    Send an official broadcast message or alert below. Everyone who can see this channel gets it immediately.
                   </p>
                 </div>
               ) : (

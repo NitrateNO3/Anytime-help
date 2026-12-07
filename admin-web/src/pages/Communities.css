@@ -309,11 +309,34 @@
 
 .section-actions-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
   padding-top: 14px;
   border-top: 1px solid #f1f5f9;
+}
+
+/* One row of channel card buttons; labels never wrap or spill out */
+.section-actions-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.section-action-btn {
+  justify-content: center;
+  padding: 8px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.section-action-icon {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  justify-content: center;
 }
 
 /* Modals */
