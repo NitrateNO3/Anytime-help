@@ -320,9 +320,9 @@ router.post('/:id/posts', auth, postUpload, async (req, res) => {
           const users = await User.find({ _id: { $in: official.followers, $ne: req.user._id }, expoPushToken: { $exists: true, $ne: '' } })
             .select('expoPushToken').lean();
           const tokens = users.map(u => u.expoPushToken);
-          const body = text
-            ? text.slice(0, 140)
-            : media?.type === 'video' ? 'Posted a new video' : media?.type === 'audio' ? 'Posted a voice message' : 'Posted a new photo';
+          // Never show the post itself on the lock screen, only who it is from
+          const what = text ? 'a new update' : media?.type === 'video' ? 'a new video' : media?.type === 'audio' ? 'a voice message' : 'a new photo';
+          const body = `${official.name} has shared ${what}. Tap to view it.`;
           await sendPushNotifications(tokens, official.name, body, { type: 'official_post', officialId: String(official._id) });
         } catch (e) {
           console.error('Official post push failed:', e.message);

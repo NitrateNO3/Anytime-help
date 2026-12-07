@@ -157,9 +157,10 @@ const notifyGroupMessage = async (group, msg, sender) => {
   }).select('_id expoPushToken').lean();
   if (!recipients.length) return;
 
-  const text = messagePreview(msg);
-  const preview = text.length > 140 ? `${text.slice(0, 137)}...` : text;
-  const body = `${msg.sender_name}: ${preview}`;
+  // Never show the message itself on the lock screen, only who it is from
+  const body = msg.sender_name
+    ? `You have a new message from ${msg.sender_name}. Tap to read it.`
+    : 'You have a new message. Tap to read it.';
   const base = { type: 'chat', groupId: group._id.toString(), groupName: group.name, groupType: group.group_type || '' };
 
   // canSend decides whether the chat opens with the message box

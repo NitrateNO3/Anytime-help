@@ -276,7 +276,8 @@ router.post('/', auth, async (req, res) => {
         }));
 
         const { sendPushNotifications } = require('../utils/push');
-        sendPushNotifications(tokens, 'New Complaint: ' + category, title || 'A new issue was reported.', { type: 'complaint', id: createdComplaint._id });
+        // Never show the complaint itself on the lock screen
+        sendPushNotifications(tokens, 'New Complaint: ' + category, `A new ${category} complaint has been raised. Tap to view the details.`, { type: 'complaint', id: createdComplaint._id });
       }
     } catch (pushErr) {
       console.error('Push notification error:', pushErr.message);
@@ -1042,8 +1043,8 @@ router.post('/:id/escalate', auth, async (req, res) => {
           const { sendPushNotifications } = require('../utils/push');
           sendPushNotifications(
             tokens,
-            `ESCALATED: #${complaint.complaint_id || 'AH'} ${complaint.title}`,
-            `Escalated by Member: ${memberDisplayName}. Urgent attention requested!`,
+            `Complaint Escalated: #${complaint.complaint_id || 'AH'}`,
+            `${memberDisplayName} has escalated a complaint and asked for urgent attention. Tap to view it.`,
             { type: 'complaint', id: complaint._id }
           );
         }
@@ -1117,12 +1118,11 @@ router.post('/:id/reply', auth, async (req, res) => {
       const { sendPushNotifications } = require('../utils/push');
       const senderName = req.user.name || (role === 'Member' ? 'Member' : (role === 'Staff' ? 'Staff' : (role === 'Admin' ? 'Admin' : 'Resident')));
       const senderDesignation = req.user.designation ? ` (${req.user.designation})` : '';
-      const notificationBody = (req.body.text && req.body.text.trim())
-        ? req.body.text.trim()
-        : (replyVoice ? 'Sent a voice message' : 'Sent an image attachment');
-      
       const userPhase = complaint.phase;
       const category = complaint.category;
+      const complaintRef = complaint.complaint_id ? ` #${complaint.complaint_id}` : '';
+      // Never show the reply itself on the lock screen, only who it is from
+      const deptLabel = category ? `${category} department` : 'the team';
       
       // 1. Notify the complaint creator (the resident / person who raised it) if sender is not them
       const isComplainantSender = req.user.id === complaint.user.toString();
@@ -1132,17 +1132,19 @@ router.post('/:id/reply', auth, async (req, res) => {
           await User.findByIdAndUpdate(complainant._id, { $inc: { unread_notifications: 1 } });
           const newBadge = (complainant.unread_notifications || 0) + 1;
           
-          let residentTitle = `New Reply on ${complaint.title}`;
+          let residentTitle = 'New reply on your complaint';
+          let residentBody = `You have a new reply on your complaint${complaintRef}. Tap to read it.`;
           if (role === 'Member') {
-            residentTitle = `Member ${senderName}${senderDesignation} replied to your complaint`;
-          } else if (role === 'Staff' || role === 'Admin') {
-            residentTitle = `Update on your complaint: ${complaint.title}`;
+            residentBody = `Member ${senderName}${senderDesignation} has replied to your complaint${complaintRef}. Tap to read it.`;
+          } else if (role === 'Staff' || role === 'Admin' || role === 'SubAdmin') {
+            residentTitle = 'Update on your complaint';
+            residentBody = `You have a new message from the ${deptLabel} about your complaint${complaintRef}. Tap to read it.`;
           }
           
           sendPushNotifications(
             [{ to: complainant.expoPushToken, badge: newBadge }],
             residentTitle,
-            notificationBody,
+            residentBody,
             { type: 'complaint', id: complaint._id }
           );
         }
@@ -1175,13 +1177,14 @@ router.post('/:id/reply', auth, async (req, res) => {
         const staffIds = staffAdminToNotify.map(u => u._id);
         await User.updateMany({ _id: { $in: staffIds } }, { $inc: { unread_notifications: 1 } });
         
-        const staffTitle = `New Reply on ${complaint.title} by ${senderName}${senderDesignation}`;
+        const staffTitle = `New reply on complaint${complaintRef}`;
+        const staffBody = `${senderName}${senderDesignation} has sent a reply. Tap to read it.`;
         const staffTokens = staffAdminToNotify.map(u => ({
           to: u.expoPushToken,
           badge: (u.unread_notifications || 0) + 1
         }));
         
-        sendPushNotifications(staffTokens, staffTitle, notificationBody, { type: 'complaint', id: complaint._id });
+        sendPushNotifications(staffTokens, staffTitle, staffBody, { type: 'complaint', id: complaint._id });
       }
     } catch (pushErr) {
       console.error('Push notification error on reply:', pushErr.message);

@@ -715,7 +715,8 @@ router.post('/', auth, async (req, res) => {
       
       if (tokenObjects.length > 0) {
         const { sendPushNotifications } = require('../utils/push');
-        sendPushNotifications(tokenObjects, title, message, { type: 'announcement', id: announcement._id });
+        // Never show the announcement itself on the lock screen
+        sendPushNotifications(tokenObjects, 'New Announcement', 'You have a new announcement. Tap to read it.', { type: 'announcement', id: announcement._id });
       }
     } catch (pushErr) {
       console.error('Push notification error:', pushErr.message);
