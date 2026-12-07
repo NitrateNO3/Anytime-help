@@ -8,13 +8,14 @@ import ChannelComposer, { ChannelLocalMedia } from './ChannelComposer';
 import { VoiceNotePlayer, VideoTile, VideoViewer, pauseVoiceNotes } from './chat/ChatMedia';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
+import { useTabBarBottom, useTabBarSpace } from './GlassTabBar';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
 type ReactionType = 'like' | 'love';
 
-// Height kept free at the bottom for the app's floating tab bar
-const TAB_BAR_SPACE = 92;
+// Bar height + gap kept free above the floating tab bar for the composer
+const TAB_BAR_HEIGHT_AND_GAP = 72;
 
 interface OfficialPost {
   _id: string;
@@ -163,6 +164,9 @@ function PostCard({ post, onDoubleTap, onOpenVideo }: {
 export default function OfficialProfile({
   official, initials, avatarBg, avatarFg, metaText, followLoading, refreshTick, liveReaction, onBack, onToggleFollow, hasTabBar = true,
 }: Props) {
+  // Space for the floating tab bar (follows the phone's navigation bar)
+  const tabBarBottom = useTabBarBottom();
+  const tabBarSpace = useTabBarSpace();
   const [posts, setPosts] = useState<OfficialPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -518,13 +522,13 @@ export default function OfficialProfile({
               </View>
             )
           }
-          ListFooterComponent={loadingMore ? <ActivityIndicator color="#2563EB" style={{ marginVertical: 16 }} /> : <View style={{ height: canPost || !hasTabBar ? 20 : 110 }} />}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color="#2563EB" style={{ marginVertical: 16 }} /> : <View style={{ height: canPost || !hasTabBar ? 20 : tabBarSpace }} />}
         />
       )}
 
       {/* Composer: only the official themself (or Super Admin) sees this */}
       {canPost && (
-        <View style={{ marginBottom: keyboardOpen || !hasTabBar ? 12 : TAB_BAR_SPACE }}>
+        <View style={{ marginBottom: keyboardOpen || !hasTabBar ? 12 : tabBarBottom + TAB_BAR_HEIGHT_AND_GAP }}>
           <ChannelComposer
             value={draft}
             onChangeText={setDraft}

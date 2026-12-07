@@ -11,9 +11,12 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 import AnnouncementImage from '../../components/AnnouncementImage';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
 export default function Announcements() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const { t } = useTranslation();
   const [announcements, setAnnouncements] = useState<any[]>([]);
@@ -114,7 +117,7 @@ export default function Announcements() {
 
       <ScrollView 
         style={styles.container} 
-        contentContainerStyle={styles.contentContainer} 
+        contentContainerStyle={[styles.contentContainer, { paddingBottom: tabBarSpace }]} 
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#1D4ED8']} />}
       >

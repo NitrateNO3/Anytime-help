@@ -10,9 +10,12 @@ import { useTranslation } from 'react-i18next';
 import { getLocalizedAddress } from '../../utils/localization';
 import ProfileAvatar from '../../components/ProfileAvatar';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
 export default function ResidentsScreen() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const { t, i18n } = useTranslation();
   
@@ -195,7 +198,7 @@ export default function ResidentsScreen() {
           data={contacts}
           keyExtractor={(item) => item._id || item.id}
           renderItem={renderItem}
-          contentContainerStyle={styles.contentContainer}
+          contentContainerStyle={[styles.contentContainer, { paddingBottom: tabBarSpace }]}
           showsVerticalScrollIndicator={false}
           onRefresh={onRefresh}
           refreshing={refreshing}

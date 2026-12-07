@@ -23,6 +23,7 @@ import HomeHeader, { CompactHomeHeader } from '../../components/home/HomeHeader'
 import useImageRatio from '../../utils/useImageRatio';
 import { loadHomeSnapshot, saveHomeSnapshot } from '../../utils/homeCache';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 // Scroll offset after which the compact white header replaces the blue one
 const COMPACT_AT = 260;
 const NOTICE_FALLBACK_IMAGE = 'https://anytimehelp-media.s3.ap-southeast-2.amazonaws.com/announcements/1794924123387_nmj7fw1ztnpinocv97rd.jpg';
@@ -38,6 +39,8 @@ const API_URL = 'https://api.anytimehelp.co.in/api';
 const WalkthroughableView = walkthroughable(View);
 
 export default function ResidentHome() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const { start } = useCopilot();
   const router = useRouter();
   const { t } = useTranslation();
@@ -738,7 +741,7 @@ export default function ResidentHome() {
         <HomeFooter />
 
         {/* Room for the floating tab bar */}
-        <View style={{ height: 110 }} />
+        <View style={{ height: tabBarSpace }} />
       </Animated.ScrollView>
 
       {/* Fullscreen Banner Image Preview Modal */}

@@ -15,7 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
 import { Image as ExpoImage } from 'expo-image';
-import { setTabBarHidden } from './GlassTabBar';
+import { setTabBarHidden, useTabBarSpace } from './GlassTabBar';
 import ChannelComposer, { uploadChannelMedia, ChannelAttachment, ChannelLocalMedia } from './ChannelComposer';
 import { VoiceNotePlayer, VideoTile, VideoViewer, ImageTile, ImageViewer, pauseVoiceNotes } from './chat/ChatMedia';
 
@@ -313,6 +313,8 @@ function CommunityScreenContent({
 
   const navigation = useNavigation();
 
+  // Room under the list for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
   const communitiesLoadedRef = useRef(false);
   const [loading, setLoading] = useState(true);
@@ -1241,7 +1243,7 @@ function CommunityScreenContent({
               </View>
             </>
           )}
-          <View style={{ height: 110 }} />
+          <View style={{ height: hasTabBar ? tabBarSpace : 110 }} />
         </ScrollView>
       </View>
 

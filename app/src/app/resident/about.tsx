@@ -5,7 +5,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import AboutContent from '../../components/AboutContent';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 export default function AboutUs() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
 
   const handleBack = () => {
@@ -45,7 +48,7 @@ export default function AboutUs() {
         <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace }]} showsVerticalScrollIndicator={false}>
         <AboutContent />
         <View style={{ height: 40 }} />
       </ScrollView>

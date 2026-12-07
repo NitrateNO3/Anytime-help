@@ -12,6 +12,7 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
 
@@ -62,6 +63,8 @@ const SkeletonCard = () => {
 };
 
 export default function MyComplaints() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const [allFetchedComplaints, setAllFetchedComplaints] = useState<any[]>([]);
@@ -409,7 +412,7 @@ export default function MyComplaints() {
 
       <ScrollView 
         style={[styles.container, { zIndex: 1 }]} 
-        contentContainerStyle={[styles.contentContainer, { paddingTop: 14 }]} 
+        contentContainerStyle={[styles.contentContainer, { paddingTop: 14, paddingBottom: tabBarSpace + 70 }]} 
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={400}

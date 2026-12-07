@@ -59,6 +59,21 @@ export function setTabBarHidden(key: string, hide: boolean) {
 const subscribeHidden = (fn: () => void) => { hiddenListeners.add(fn); return () => { hiddenListeners.delete(fn); }; };
 const getHidden = () => Array.from(hiddenBy).sort().join(',');
 
+// Distance from the bottom of the screen to the bar. Follows the phone's own
+// bottom inset (home indicator on iOS; 3-button or gesture navigation bar on
+// Android, which the app draws behind edge to edge), so the bar always sits
+// above the system bar on every device.
+export function useTabBarBottom() {
+  const insets = useSafeAreaInsets();
+  return Platform.OS === 'ios' ? Math.max(insets.bottom, 16) : Math.max(insets.bottom + 8, 20);
+}
+
+// Bottom padding for screens shown under the bar, so their last item can
+// scroll clear of it (bar + its gap + some breathing room).
+export function useTabBarSpace() {
+  return useTabBarBottom() + BAR_HEIGHT + 26;
+}
+
 // Android draws real blur only from Android 12 (API 31)
 const ANDROID_BLUR = Platform.OS === 'android' && Number(Platform.Version) >= 31;
 
@@ -71,7 +86,7 @@ export default function GlassTabBar({ basePath, blurTarget }: {
 }) {
   const router = useRouter();
   const pathname = usePathname() || '';
-  const insets = useSafeAreaInsets();
+  const barBottom = useTabBarBottom();
   const chatUnread = useChatUnread();
   const hiddenKeys = useSyncExternalStore(subscribeHidden, getHidden, getHidden);
 
@@ -229,7 +244,7 @@ export default function GlassTabBar({ basePath, blurTarget }: {
 
   return (
     <View
-      style={[styles.wrapper, { bottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 16) : 20 }]}
+      style={[styles.wrapper, { bottom: barBottom }]}
       pointerEvents="box-none"
     >
       <View style={styles.shadow}>

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import PolicyHtml from '../../components/PolicyHtml';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const privacyPolicyHTML = `
 <!DOCTYPE html>
 <html>
@@ -124,6 +125,8 @@ const privacyPolicyHTML = `
 `;
 
 export default function PrivacyPolicy() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
 
   const handleBack = () => {
@@ -156,7 +159,7 @@ export default function PrivacyPolicy() {
         <Text style={styles.headerTitle}>Privacy Policy & Terms</Text>
         <View style={{ width: 36 }} />
       </View>
-      <ScrollView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+      <ScrollView style={{ flex: 1, backgroundColor: '#F8FAFC' }} contentContainerStyle={{ paddingBottom: tabBarSpace }}>
         <PolicyHtml html={privacyPolicyHTML} />
       </ScrollView>
     </SafeAreaView>

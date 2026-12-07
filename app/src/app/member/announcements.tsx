@@ -13,9 +13,12 @@ import { socketAuth } from '../../utils/socketAuth';
 import * as ImagePicker from 'expo-image-picker';
 import AnnouncementImage from '../../components/AnnouncementImage';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
 export default function Announcements() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const { t } = useTranslation();
   const [announcements, setAnnouncements] = useState<any[]>([]);
@@ -209,7 +212,7 @@ export default function Announcements() {
 
       <ScrollView 
         style={styles.container} 
-        contentContainerStyle={styles.contentContainer} 
+        contentContainerStyle={[styles.contentContainer, { paddingBottom: tabBarSpace }]} 
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#0F172A']} />}
       >
@@ -265,7 +268,7 @@ export default function Announcements() {
 
       {(user?.permissions && user.permissions.some((p: string) => p.startsWith('Announcements'))) && (
         <TouchableOpacity 
-          style={styles.fab} 
+          style={[styles.fab, { bottom: tabBarSpace - 20 }]} 
           onPress={() => setCreateModalVisible(true)}
           activeOpacity={0.8}
         >

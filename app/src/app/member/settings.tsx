@@ -16,6 +16,7 @@ import { getNextLanguage, getLanguageDisplayName } from '../../utils/localizatio
 import DeleteAccountModal from '../../components/DeleteAccountModal';
 import ProfilePhotoPicker from '../../components/ProfilePhotoPicker';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in';
 const RELATIONS = ['Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Other'];
 // Profile accent (card, buttons)
@@ -40,6 +41,8 @@ const addressLine = (u: any, area: string) => {
 };
 
 export default function SettingsScreen() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const [user, setUser] = useState<any>(null);
@@ -335,7 +338,7 @@ export default function SettingsScreen() {
       <StatusBar barStyle="dark-content" />
 
       {/* Profile title (the screen is a tab, so no back bar) */}
-      <ScrollView contentContainerStyle={{ paddingBottom: 120, paddingTop: 12, paddingHorizontal: 16 }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingBottom: tabBarSpace + 10, paddingTop: 12, paddingHorizontal: 16 }} showsVerticalScrollIndicator={false}>
         <Text style={styles.screenTitle}>{t('settings.profileTitle', { defaultValue: 'Profile' })}</Text>
 
         {/* Profile Card */}

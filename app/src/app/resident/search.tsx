@@ -10,10 +10,13 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 import { getLocalizedRole, getLocalizedNameWithRole } from '../../utils/localization';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
 
 export default function DirectoryScreen() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const { t, i18n } = useTranslation();
   
@@ -156,7 +159,7 @@ export default function DirectoryScreen() {
       </View>
 
       <ScrollView 
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[styles.contentContainer, { paddingBottom: tabBarSpace }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#1D4ED8']} />}
       >

@@ -14,6 +14,7 @@ import { setChatUnreadFromGroups, refreshChatUnreadSoon, useChatUnread } from '.
 import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 
+import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
 
@@ -41,6 +42,8 @@ interface ChatGroupItem {
 }
 
 export default function MemberChatsScreen() {
+  // Room under the content for the floating tab bar (follows the phone's navigation bar)
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const [groups, setGroups] = useState<ChatGroupItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -293,7 +296,7 @@ export default function MemberChatsScreen() {
           data={groups}
           keyExtractor={(item) => item._id}
           renderItem={renderGroupItem}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#2563EB']} />
