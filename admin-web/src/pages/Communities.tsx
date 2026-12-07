@@ -186,6 +186,9 @@ export default function Communities() {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [msgInput, setMsgInput] = useState('');
+  // Photo / video being uploaded from the channel chat
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
 
   // Form states - Community
   const [commName, setCommName] = useState('');
@@ -370,7 +373,16 @@ export default function Communities() {
       } catch (e) {
         console.error('Error fetching staff for channel assignment:', e);
       }
-      setAllUsers([...members, ...staff]);
+      // Residents can be Channel Admins too
+      let residents: UserItem[] = [];
+      try {
+        const rRes = await axios.get(`${API_URL}/users/residents?all=true&role=Resident`, getHeaders());
+        const list = Array.isArray(rRes.data) ? rRes.data : (rRes.data.residents || []);
+        residents = list.map((u: any) => ({ ...u, role: 'Resident' }));
+      } catch (e) {
+        console.error('Error fetching residents for channel assignment:', e);
+      }
+      setAllUsers([...members, ...residents, ...staff]);
     } catch (err) {
       console.error('Error fetching members:', err);
     }
@@ -703,6 +715,78 @@ export default function Communities() {
     } catch (err: any) {
       setMessages(prev => prev.filter(m => m._id !== tempId));
       toast.error(err.response?.data?.msg || 'Failed to post update');
+    }
+  };
+
+  // Send a photo or a short video (up to 15 s, like the app). The text in the box goes as its caption.
+  const MEDIA_MAX_IMAGE = 15 * 1024 * 1024;
+  const MEDIA_MAX_VIDEO = 50 * 1024 * 1024;
+  const MEDIA_MAX_VIDEO_SECONDS = 15;
+
+  const readMediaInfo = (file: File, kind: 'image' | 'video') => new Promise<{ width?: number; height?: number; duration?: number }>((resolve) => {
+    const url = URL.createObjectURL(file);
+    const done = (info: { width?: number; height?: number; duration?: number }) => { URL.revokeObjectURL(url); resolve(info); };
+    if (kind === 'image') {
+      const img = new Image();
+      img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => done({});
+      img.src = url;
+    } else {
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+      video.onloadedmetadata = () => done({ duration: Number.isFinite(video.duration) ? video.duration : undefined });
+      video.onerror = () => done({});
+      video.src = url;
+    }
+  });
+
+  const handleMediaPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // the same file can be picked again later
+    if (!file || !activeSection || mediaUploading) return;
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+    if (!kind) { toast.error('Only photos and videos can be sent'); return; }
+    if (kind === 'image' && file.size > MEDIA_MAX_IMAGE) { toast.error('Photo is too large (max 15 MB)'); return; }
+    if (kind === 'video' && file.size > MEDIA_MAX_VIDEO) { toast.error('Video is too large (max 50 MB)'); return; }
+
+    const info = await readMediaInfo(file, kind);
+    if (kind === 'video' && info.duration && info.duration > MEDIA_MAX_VIDEO_SECONDS + 0.5) {
+      toast.error(`Videos can be up to ${MEDIA_MAX_VIDEO_SECONDS} seconds. This one is ${Math.round(info.duration)} seconds.`);
+      return;
+    }
+
+    const sectionId = activeSection._id;
+    const caption = msgInput.trim();
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (info.duration) form.append('duration', String(Math.min(info.duration, MEDIA_MAX_VIDEO_SECONDS)));
+    if (info.width) form.append('width', String(info.width));
+    if (info.height) form.append('height', String(info.height));
+    if (caption) form.append('text', caption);
+    form.append('send', '1');
+
+    setMediaUploading(true);
+    try {
+      const res = await axios.post(`${API_URL}/community/sections/${sectionId}/upload`, form, getHeaders());
+      let saved: MessageItem | undefined = res.data?.message;
+      if (!saved && res.data?.attachment) {
+        // Uploaded but not posted: post it now
+        const r2 = await axios.post(`${API_URL}/community/sections/${sectionId}/messages`, {
+          text: caption,
+          attachments: [res.data.attachment],
+        }, getHeaders());
+        saved = r2.data?.message;
+      }
+      if (caption) setMsgInput('');
+      if (saved) {
+        const msg = saved;
+        setMessages(prev => (prev.some(m => m._id === msg._id) ? prev : [...prev, msg]));
+        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 40);
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.msg || (kind === 'image' ? 'Could not send the photo' : 'Could not send the video'));
+    } finally {
+      setMediaUploading(false);
     }
   };
 
@@ -1079,7 +1163,7 @@ export default function Communities() {
                     <button 
                       className="btn btn-secondary"
                       style={{ padding: '8px 10px', fontSize: 13 }}
-                      title="Channel Admins: members or staff who can send messages in this channel (staff add stories only with the Post Stories permission)"
+                      title="Channel Admins: members, residents or staff who can send messages in this channel (staff add stories only with the Post Stories permission)"
                       onClick={() => openAssignMembersModal(sec)}
                     >
                       <Users size={15} />
@@ -1372,7 +1456,7 @@ export default function Communities() {
                 </label>
 
                 <div style={{ marginTop: 8, padding: '12px 16px', background: '#EFF6FF', borderRadius: 8, fontSize: 12, color: '#1E40AF', border: '1px solid #DBEAFE' }}>
-                  <strong>How it works:</strong> Everyone in this area (in the selected roles) can read the channel right away, no follow needed. After creating it, use <strong>Channel Admins</strong> on the channel card to choose members or staff who can send messages. Members also get to add stories; staff need the Post Stories permission for that. These rights apply in this channel only.
+                  <strong>How it works:</strong> Everyone in this area (in the selected roles) can read the channel right away, no follow needed. After creating it, use <strong>Channel Admins</strong> on the channel card to choose members, residents or staff who can send messages. Members and residents also get to add stories; staff need the Post Stories permission for that. These rights apply in this channel only.
                 </div>
               </div>
 
@@ -1416,7 +1500,7 @@ export default function Communities() {
                   Channel Admins · {assigningSection.name}
                 </h3>
                 <small style={{ color: '#64748b' }}>
-                  Members and staff you select can send messages in THIS channel only. Members can also add stories; staff need the Post Stories permission. They don't need to follow it.
+                  Members, residents and staff you select can send messages in THIS channel only. Members and residents can also add stories; staff need the Post Stories permission. They don't need to follow it.
                 </small>
               </div>
               <button 
@@ -1447,7 +1531,7 @@ export default function Communities() {
                 <input 
                   type="text" 
                   className="form-input" 
-                  placeholder="Search members or staff by name, phone, or ID..."
+                  placeholder="Search members, residents or staff by name, phone, or ID..."
                   value={memberSearch}
                   onChange={e => setMemberSearch(e.target.value)}
                   style={{ paddingLeft: 36, fontSize: 13 }}
@@ -1524,14 +1608,14 @@ export default function Communities() {
                             {user.designation && <span style={{ color: '#2563EB', marginLeft: 6, fontWeight: 500 }}>({user.designation})</span>}
                             <span style={{
                               marginLeft: 8, fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 10,
-                              background: user.role === 'Staff' ? '#FEF3C7' : '#E0E7FF',
-                              color: user.role === 'Staff' ? '#B45309' : '#4338CA',
+                              background: user.role === 'Staff' ? '#FEF3C7' : user.role === 'Resident' ? '#DCFCE7' : '#E0E7FF',
+                              color: user.role === 'Staff' ? '#B45309' : user.role === 'Resident' ? '#15803D' : '#4338CA',
                             }}>
-                              {user.role === 'Staff' ? 'STAFF' : 'MEMBER'}
+                              {user.role === 'Staff' ? 'STAFF' : user.role === 'Resident' ? 'RESIDENT' : 'MEMBER'}
                             </span>
                           </div>
                           <div style={{ fontSize: 11, color: '#64748b' }}>
-                            {user.phone_number} {user.member_id ? `• ID: ${user.member_id}` : ''}
+                            {user.phone_number} {user.member_id ? `• ID: ${user.member_id}` : ''}{user.role === 'Resident' && (user as any).house_no ? ` • House ${(user as any).house_no}` : ''}
                           </div>
                         </div>
 
@@ -1770,8 +1854,28 @@ export default function Communities() {
 
             {/* Input Bar */}
             <form onSubmit={handleSendMessage} className="messenger-input-bar">
-              <input 
-                type="text" 
+              {/* Photo or short video; the typed text goes as its caption */}
+              <input
+                ref={mediaInputRef}
+                type="file"
+                accept="image/*,video/*"
+                style={{ display: 'none' }}
+                onChange={handleMediaPicked}
+              />
+              <button
+                type="button"
+                className="messenger-send-btn"
+                style={{ background: '#F1F5F9', color: '#334155', marginRight: 8, flexShrink: 0 }}
+                onClick={() => mediaInputRef.current?.click()}
+                disabled={mediaUploading}
+                title={mediaUploading ? 'Uploading...' : 'Send a photo or video (up to 15 seconds)'}
+              >
+                {mediaUploading
+                  ? <RefreshCw size={16} strokeWidth={2.2} style={{ animation: 'spin 1s linear infinite' }} />
+                  : <ImagePlus size={17} strokeWidth={2.2} />}
+              </button>
+              <input
+                type="text"
                 className="messenger-input"
                 placeholder={`Post update in ${activeSection.name}...`}
                 value={msgInput}
