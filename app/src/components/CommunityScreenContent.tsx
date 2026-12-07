@@ -16,6 +16,8 @@ import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
 import { Image as ExpoImage } from 'expo-image';
 import { setTabBarHidden } from './GlassTabBar';
+import ChannelComposer, { uploadChannelMedia, ChannelAttachment, ChannelLocalMedia } from './ChannelComposer';
+import { VoiceNotePlayer, VideoTile, VideoViewer, ImageTile, ImageViewer, pauseVoiceNotes } from './chat/ChatMedia';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -71,8 +73,14 @@ interface CommunityMessageItem {
   sender_role: string;
   sender_designation?: string;
   text: string;
+  attachments?: ChannelAttachment[];
   createdAt: string;
+  // client-only: a photo / video / voice note still uploading
+  local_media?: ChannelLocalMedia;
 }
+
+const channelMediaOf = (m: CommunityMessageItem): ChannelAttachment | undefined =>
+  (m.attachments || []).find((a) => a.type === 'image' || a.type === 'video' || a.type === 'audio');
 
 interface CommunityScreenContentProps {
   backRoute: string;
@@ -321,6 +329,9 @@ function CommunityScreenContent({
 
   // Message input for assigned members / admins
   const [msgText, setMsgText] = useState('');
+  // Full-screen photo / video from a channel message
+  const [viewerImage, setViewerImage] = useState<string | null>(null);
+  const [viewerVideo, setViewerVideo] = useState<string | null>(null);
   const [followingActionId, setFollowingActionId] = useState<string | null>(null);
 
   // Current user & Live typing state
@@ -553,7 +564,9 @@ function CommunityScreenContent({
         setMessages(prev => {
           if (prev.some(m => m._id === newMsg._id)) return prev;
           // Reconcile optimistic message
-          const optIdx = prev.findIndex(m => m._id.startsWith('temp_') && m.text === newMsg.text);
+          const optIdx = (newMsg.attachments || []).length
+            ? -1
+            : prev.findIndex(m => m._id.startsWith('temp_') && !m.local_media && m.text === newMsg.text);
           if (optIdx !== -1) {
             const copy = [...prev];
             copy[optIdx] = newMsg;
@@ -842,6 +855,77 @@ function CommunityScreenContent({
       setMessages(prev => prev.filter(m => m._id !== tempId));
       AppAlert.alert('Notice', err.response?.data?.msg || 'Could not send message');
     }
+  };
+
+  // Photo / video / voice note: shown right away, uploaded and posted in the background
+  const handleSendMedia = async (media: ChannelLocalMedia, caption: string) => {
+    if (!activeSection) return;
+    const sectionId = activeSection._id;
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const optimisticMsg: CommunityMessageItem = {
+      _id: tempId,
+      section_id: sectionId,
+      community_id: activeSection.community_id,
+      sender: currentUser?._id || '',
+      sender_name: currentUser?.name || currentUser?.member_id || 'You',
+      sender_role: currentUser?.role || 'Resident',
+      sender_designation: currentUser?.designation || '',
+      text: caption,
+      local_media: media,
+      createdAt: new Date().toISOString()
+    };
+    setMessages(prev => [...prev, optimisticMsg]);
+    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 40);
+
+    try {
+      const up = await uploadChannelMedia(sectionId, media, caption);
+      let saved: CommunityMessageItem | undefined = up.message;
+      if (!saved) {
+        // Uploaded but not posted yet: post it with the uploaded file
+        const token = await SecureStore.getItemAsync('userToken');
+        const res = await axios.post(`${API_URL}/community/sections/${sectionId}/messages`, {
+          text: caption,
+          attachments: [up.attachment]
+        }, { headers: { 'x-auth-token': token } });
+        saved = res.data?.message;
+      }
+      const done = saved;
+      setMessages(prev => {
+        if (!done) return prev.filter(m => m._id !== tempId);
+        if (prev.some(m => m._id === done._id)) return prev.filter(m => m._id !== tempId);
+        return prev.map(m => m._id === tempId ? done : m);
+      });
+    } catch (err: any) {
+      setMessages(prev => prev.filter(m => m._id !== tempId));
+      const status = err?.response?.status;
+      const msg = err?.response?.data?.msg;
+      if (msg && (status === 400 || status === 403 || status === 413)) {
+        AppAlert.alert('Not sent', msg);
+      } else {
+        // Users only see a plain message
+        AppAlert.alert(
+          'Not sent',
+          media.type === 'image'
+            ? 'The photo could not be sent. Please check your internet and try again.'
+            : media.type === 'video'
+              ? 'The video could not be sent. Please check your internet and try again.'
+              : 'The voice message could not be sent. Please check your internet and try again.'
+        );
+      }
+    }
+  };
+
+  // Stop the typing indicator (voice recording started)
+  const stopChannelTyping = () => {
+    if (!isTypingRef.current || !activeSection) return;
+    isTypingRef.current = false;
+    lastTypingHeartbeatRef.current = 0;
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    socketRef.current?.emit('community_typing_stop', {
+      sectionId: activeSection._id,
+      userName: currentUser?.name || currentUser?.member_id || 'You',
+      userId: currentUser?._id || ''
+    });
   };
 
   // Admins can delete any message; everyone else only their own
@@ -1268,7 +1352,43 @@ function CommunityScreenContent({
                       )}
                     </View>
 
-                    <Text style={styles.messageBodyText}>{item.text}</Text>
+                    {(() => {
+                      const media = channelMediaOf(item);
+                      const mediaType = media?.type || item.local_media?.type;
+                      const mediaUri = media?.url || item.local_media?.uri;
+                      const mediaDuration = media?.duration || item.local_media?.duration;
+                      const uploading = !!item.local_media && !media;
+                      const onLong = deletable ? () => confirmDeleteMessage(item) : undefined;
+                      if (!mediaType || !mediaUri) return null;
+                      return (
+                        <View style={styles.messageMedia}>
+                          {mediaType === 'image' ? (
+                            <ImageTile
+                              uri={mediaUri}
+                              width={media?.width || item.local_media?.width}
+                              height={media?.height || item.local_media?.height}
+                              uploading={uploading}
+                              onPress={() => setViewerImage(mediaUri)}
+                              onLongPress={onLong}
+                            />
+                          ) : mediaType === 'video' ? (
+                            <VideoTile
+                              duration={mediaDuration}
+                              isMe={false}
+                              uploading={uploading}
+                              onPress={() => { if (!uploading) { pauseVoiceNotes(); setViewerVideo(mediaUri); } }}
+                              onLongPress={onLong}
+                            />
+                          ) : (
+                            <View style={uploading ? { opacity: 0.6 } : undefined}>
+                              <VoiceNotePlayer uri={mediaUri} duration={mediaDuration} isMe={false} onLongPress={onLong} />
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })()}
+
+                    {item.text ? <Text style={styles.messageBodyText}>{item.text}</Text> : null}
                   </TouchableOpacity>
                 );
               }}
@@ -1279,23 +1399,14 @@ function CommunityScreenContent({
           <View>
           {(userAccess?.can_send ?? activeSection.user_access?.can_send) ? (
             /* Message Input for Assigned Members / Admin */
-            <View style={styles.inputContainer}>
-              <TextInput 
-                style={styles.chatInput}
-                placeholder={isStaffChat ? t('community.staffChatPlaceholder', { defaultValue: 'Message staff & residents...' }) : 'Post update in this channel...'}
-                placeholderTextColor="#94A3B8"
-                value={msgText}
-                onChangeText={handleTextChange}
-                multiline
-              />
-              <TouchableOpacity 
-                style={[styles.sendBtn, !msgText.trim() && { opacity: 0.5 }]}
-                disabled={!msgText.trim()}
-                onPress={handleSendMessage}
-              >
-                <Ionicons name="send" size={18} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
+            <ChannelComposer
+              value={msgText}
+              onChangeText={handleTextChange}
+              onSendText={handleSendMessage}
+              onSendMedia={handleSendMedia}
+              onRecordingStart={stopChannelTyping}
+              placeholder={isStaffChat ? t('community.staffChatPlaceholder', { defaultValue: 'Message staff & residents...' }) : 'Post update in this channel...'}
+            />
           ) : (
             /* Read-Only Notice Bar for Followers */
             <View style={styles.readOnlyNoticeBar}>
@@ -1312,6 +1423,9 @@ function CommunityScreenContent({
           </View>
         </KeyboardAvoidingView>
       )}
+
+      <ImageViewer uri={viewerImage} onClose={() => setViewerImage(null)} />
+      <VideoViewer uri={viewerVideo} onClose={() => setViewerVideo(null)} />
     </SafeAreaView>
   );
 }
@@ -1751,6 +1865,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#94A3B8'
   },
+  messageMedia: {
+    marginBottom: 6,
+  },
   messageBodyText: {
     fontSize: 14,
     color: '#334155',
@@ -1775,36 +1892,6 @@ const styles = StyleSheet.create({
   },
 
   // Input Bar (For Admins / Assigned Members)
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-  },
-  chatInput: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    fontSize: 14,
-    color: '#0F172A',
-    maxHeight: 100,
-    marginRight: 8,
-  },
-  sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#2563EB',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   typingRow: {
     flexDirection: 'row',
     alignItems: 'center',

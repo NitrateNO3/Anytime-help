@@ -3,7 +3,9 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndi
 import { AppAlert } from './AppAlert';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
-import * as ImagePicker from 'expo-image-picker';
+import * as SecureStore from 'expo-secure-store';
+import ChannelComposer, { ChannelLocalMedia } from './ChannelComposer';
+import { VoiceNotePlayer, VideoTile, VideoViewer, pauseVoiceNotes } from './chat/ChatMedia';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
 
@@ -18,6 +20,8 @@ interface OfficialPost {
   _id: string;
   text: string;
   image_url: string;
+  // Short video or voice note
+  media?: { url: string; type: 'video' | 'audio'; mime?: string; duration?: number };
   createdAt: string;
   counts: Record<ReactionType, number>;
   my_reactions: ReactionType[];
@@ -103,7 +107,11 @@ function ReactionButton({ config, active, count, onPress }: {
 }
 
 // Post body: double-tap anywhere on it to heart it (with a pop), like Instagram / X
-function PostCard({ post, onDoubleTap }: { post: OfficialPost; onDoubleTap: () => void }) {
+function PostCard({ post, onDoubleTap, onOpenVideo }: {
+  post: OfficialPost;
+  onDoubleTap: () => void;
+  onOpenVideo: (uri: string) => void;
+}) {
   const lastTap = useRef(0);
   const pop = useRef(new Animated.Value(0)).current;
 
@@ -126,6 +134,16 @@ function PostCard({ post, onDoubleTap }: { post: OfficialPost; onDoubleTap: () =
     <Pressable onPress={handlePress} style={styles.card}>
       {!!post.image_url && (
         <Image source={{ uri: post.image_url }} style={styles.cardImage} resizeMode="cover" />
+      )}
+      {post.media?.type === 'video' && (
+        <View style={styles.cardMedia}>
+          <VideoTile duration={post.media.duration} isMe={false} onPress={() => { pauseVoiceNotes(); onOpenVideo(post.media!.url); }} />
+        </View>
+      )}
+      {post.media?.type === 'audio' && (
+        <View style={styles.cardMedia}>
+          <VoiceNotePlayer uri={post.media.url} duration={post.media.duration} isMe={false} />
+        </View>
       )}
       {!!post.text && <Text style={styles.cardText}>{post.text}</Text>}
       <Text style={styles.cardTime}>{timeAgo(post.createdAt)}</Text>
@@ -155,7 +173,8 @@ export default function OfficialProfile({
   const [canPost, setCanPost] = useState(false);
   const [requiresFollow, setRequiresFollow] = useState(false);
   const [draft, setDraft] = useState('');
-  const [draftImage, setDraftImage] = useState<string | null>(null);
+  // Full-screen video from a post
+  const [viewerVideo, setViewerVideo] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
 
   // The floating tab bar hides while the keyboard is open, so only leave room for it otherwise
@@ -298,42 +317,58 @@ export default function OfficialProfile({
     setPosts(prev => prev.map(p => (p._id === liveReaction.postId ? { ...p, counts: { ...p.counts, ...liveReaction.counts } } : p)));
   }, [liveReaction]);
 
-  const pickImage = async (fromCamera: boolean) => {
-    const perm = fromCamera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (perm.status !== 'granted') {
-      AppAlert.alert('Permission needed', fromCamera ? 'Camera access is required.' : 'Photo library access is required.');
-      return;
-    }
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, base64: true };
-    const result = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-    if (!result.canceled && result.assets?.[0]?.base64) {
-      setDraftImage(`data:${result.assets[0].mimeType || 'image/jpeg'};base64,${result.assets[0].base64}`);
-    }
-  };
-
-  const choosePhoto = () => {
-    AppAlert.alert('Add photo', undefined, [
-      { text: 'Camera', onPress: () => pickImage(true) },
-      { text: 'Gallery', onPress: () => pickImage(false) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  const addPost = (post: OfficialPost | undefined) => {
+    if (post?._id) setPosts(prev => (prev.some(p => p._id === post._id) ? prev : [post, ...prev]));
   };
 
   const submitPost = async () => {
-    if (posting || (!draft.trim() && !draftImage)) return;
+    if (posting || !draft.trim()) return;
     setPosting(true);
     try {
-      const res = await axios.post(`${API_URL}/officials/${official._id}/posts`, {
-        text: draft.trim(),
-        ...(draftImage ? { image: draftImage } : {}),
-      });
-      if (res.data?._id) setPosts(prev => (prev.some(p => p._id === res.data._id) ? prev : [res.data, ...prev]));
+      const res = await axios.post(`${API_URL}/officials/${official._id}/posts`, { text: draft.trim() });
+      addPost(res.data);
       setDraft('');
-      setDraftImage(null);
     } catch (err: any) {
       AppAlert.alert('Could not post', err.response?.data?.msg || 'Please try again.');
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  // Photo (with caption), short video or voice note: one multipart upload
+  const submitMediaPost = async (media: ChannelLocalMedia, caption: string) => {
+    if (posting) return;
+    setPosting(true);
+    try {
+      const token = await SecureStore.getItemAsync('userToken');
+      const form = new FormData();
+      form.append(media.type === 'image' ? 'image' : 'file', { uri: media.uri, name: media.name, type: media.mime } as any);
+      if (media.duration) form.append('duration', String(media.duration));
+      if (caption) form.append('text', caption);
+      // XMLHttpRequest, not fetch: fetch in this Expo version rejects RN file parts
+      const { status, data } = await new Promise<{ status: number; data: any }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `${API_URL}/officials/${official._id}/posts`);
+        xhr.setRequestHeader('x-auth-token', token || '');
+        xhr.setRequestHeader('Accept', 'application/json');
+        xhr.timeout = 120000;
+        xhr.onload = () => {
+          let parsed: any = {};
+          try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
+          resolve({ status: xhr.status, data: parsed });
+        };
+        xhr.onerror = () => reject(new Error('Network request failed'));
+        xhr.ontimeout = () => reject(new Error('Upload timed out'));
+        xhr.send(form as any);
+      });
+      if (status < 200 || status >= 300 || !data?._id) {
+        const msg = data?.msg && (status === 400 || status === 403 || status === 413) ? data.msg : null;
+        AppAlert.alert('Could not post', msg || 'Please check your internet and try again.');
+        return;
+      }
+      addPost(data);
+    } catch {
+      AppAlert.alert('Could not post', 'Please check your internet and try again.');
     } finally {
       setPosting(false);
     }
@@ -357,7 +392,8 @@ export default function OfficialProfile({
 
   const sharePost = async (post: OfficialPost) => {
     const who = `${official.name}${official.designation ? ` (${official.designation}${official.ward ? `, Ward ${official.ward}` : ''})` : ''}`;
-    const message = [`${who}`, post.text, post.image_url ? `Photo: ${post.image_url}` : '', 'Shared via Anytime Help']
+    const mediaLine = post.media?.url ? `${post.media.type === 'video' ? 'Video' : 'Voice message'}: ${post.media.url}` : '';
+    const message = [`${who}`, post.text, post.image_url ? `Photo: ${post.image_url}` : '', mediaLine, 'Shared via Anytime Help']
       .filter(Boolean).join('\n\n');
     try {
       await Share.share({ message, title: who });
@@ -374,7 +410,7 @@ export default function OfficialProfile({
         {showDay && (
           <View style={styles.dayPill}><Text style={styles.dayText}>{label}</Text></View>
         )}
-        <PostCard post={item} onDoubleTap={() => toggleReaction(item._id, 'love', true)} />
+        <PostCard post={item} onDoubleTap={() => toggleReaction(item._id, 'love', true)} onOpenVideo={setViewerVideo} />
         <View style={styles.reactRow}>
           {REACTION_ICONS.map(r => (
             <ReactionButton
@@ -488,39 +524,21 @@ export default function OfficialProfile({
 
       {/* Composer: only the official themself (or Super Admin) sees this */}
       {canPost && (
-        <View style={[styles.composer, { marginBottom: keyboardOpen || !hasTabBar ? 12 : TAB_BAR_SPACE }]}>
-          {!!draftImage && (
-            <View style={styles.draftImageWrap}>
-              <Image source={{ uri: draftImage }} style={styles.draftImage} />
-              <TouchableOpacity style={styles.draftImageRemove} onPress={() => setDraftImage(null)}>
-                <Ionicons name="close-circle" size={22} color="#0F172A" />
-              </TouchableOpacity>
-            </View>
-          )}
-          <View style={styles.composerRow}>
-            <TouchableOpacity style={styles.composerIcon} onPress={choosePhoto} activeOpacity={0.7}>
-              <Ionicons name="image-outline" size={22} color="#2563EB" />
-            </TouchableOpacity>
-            <TextInput
-              style={styles.composerInput}
-              placeholder="Post an update for your followers…"
-              placeholderTextColor="#94A3B8"
-              value={draft}
-              onChangeText={setDraft}
-              multiline
-              maxLength={3000}
-            />
-            <TouchableOpacity
-              style={[styles.composerSend, (!draft.trim() && !draftImage) && { opacity: 0.4 }]}
-              disabled={posting || (!draft.trim() && !draftImage)}
-              onPress={submitPost}
-              activeOpacity={0.8}
-            >
-              {posting ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="send" size={18} color="#FFFFFF" />}
-            </TouchableOpacity>
-          </View>
+        <View style={{ marginBottom: keyboardOpen || !hasTabBar ? 12 : TAB_BAR_SPACE }}>
+          <ChannelComposer
+            value={draft}
+            onChangeText={setDraft}
+            onSendText={submitPost}
+            onSendMedia={submitMediaPost}
+            placeholder="Post an update for your followers..."
+            maxLength={3000}
+            busy={posting}
+            barStyle={styles.composer}
+          />
         </View>
       )}
+
+      <VideoViewer uri={viewerVideo} onClose={() => setViewerVideo(null)} />
     </KeyboardAvoidingView>
   );
 }
@@ -564,16 +582,10 @@ const styles = StyleSheet.create({
   reactCount: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
   popHeart: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   composer: {
-    backgroundColor: '#FFFFFF', marginHorizontal: 10, borderRadius: 22, padding: 6,
+    backgroundColor: '#FFFFFF', marginHorizontal: 10, borderRadius: 22, padding: 6, borderTopWidth: 0,
     shadowColor: '#0F172A', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4,
   },
-  composerRow: { flexDirection: 'row', alignItems: 'flex-end' },
-  composerIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  composerInput: { flex: 1, maxHeight: 110, minHeight: 40, fontSize: 14.5, color: '#0F172A', paddingHorizontal: 6, paddingTop: 10, paddingBottom: 10 },
-  composerSend: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
-  draftImageWrap: { alignSelf: 'flex-start', margin: 6 },
-  draftImage: { width: 90, height: 90, borderRadius: 12, backgroundColor: '#E2E8F0' },
-  draftImageRemove: { position: 'absolute', top: -8, right: -8, backgroundColor: '#FFFFFF', borderRadius: 11 },
+  cardMedia: { marginBottom: 6, paddingHorizontal: 2 },
   empty: { alignItems: 'center', marginTop: 50, paddingHorizontal: 30 },
   lockCircle: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
   gateFollowBtn: {

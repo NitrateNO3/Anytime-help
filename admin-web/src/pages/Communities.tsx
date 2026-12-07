@@ -1696,6 +1696,18 @@ export default function Communities() {
 
                         <div className={`msg-bubble-line ${isMine ? 'mine' : 'theirs'}`}>
                           <div className={`msg-bubble ${isMine ? 'mine' : 'theirs'}`}>
+                            {/* Photo / video / voice note sent from the app */}
+                            {(msg.attachments || []).map((a: any, i: number) => (
+                              a.type === 'image' ? (
+                                <a key={i} href={a.url} target="_blank" rel="noreferrer" style={{ display: 'block', margin: '4px 0' }}>
+                                  <img src={a.url} alt="Photo" loading="lazy" style={{ display: 'block', width: 240, maxWidth: '100%', maxHeight: 320, objectFit: 'cover', borderRadius: 10, background: '#E2E8F0' }} />
+                                </a>
+                              ) : a.type === 'video' ? (
+                                <video key={i} src={a.url} controls preload="metadata" style={{ display: 'block', width: 240, maxWidth: '100%', borderRadius: 10, background: '#000', margin: '4px 0' }} />
+                              ) : a.type === 'audio' ? (
+                                <audio key={i} src={a.url} controls preload="none" style={{ display: 'block', width: 240, maxWidth: '100%', margin: '4px 0' }} />
+                              ) : null
+                            ))}
                             {msg.text}
                             <div className="msg-time">
                               {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

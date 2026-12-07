@@ -7,6 +7,57 @@ const CommunityMessage = require('../models/CommunityMessage');
 const User = require('../models/User');
 const Area = require('../models/Area');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+const multer = require('multer');
+const { als } = require('../utils/areaContext');
+
+// Channel media: photos, short videos (the app caps them at 15 seconds) and voice notes.
+// Same limits as group chat.
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 15;
+const channelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_VIDEO_BYTES, files: 1 } });
+
+const MEDIA_EXT = {
+  'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'image/heic': 'heic', 'image/heif': 'heif',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp', 'video/webm': 'webm',
+  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
+  'audio/mpeg': 'mp3', 'audio/3gpp': '3gp', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
+};
+
+// Attachments must point at files this server uploaded for channels
+const isOwnChannelMediaUrl = (url) => typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\.amazonaws\.com\/community\//i.test(url);
+
+const cleanChannelAttachments = (list) => {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 1)
+    .filter((a) => a && isOwnChannelMediaUrl(a.url) && ['image', 'video', 'audio'].includes(a.type))
+    .map((a) => {
+      const duration = Number(a.duration);
+      const width = Number(a.width);
+      const height = Number(a.height);
+      return {
+        url: a.url,
+        type: a.type,
+        name: typeof a.name === 'string' ? a.name.slice(0, 120) : undefined,
+        mime: typeof a.mime === 'string' ? a.mime.slice(0, 60) : undefined,
+        duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+        width: Number.isFinite(width) && width > 0 ? Math.round(width) : undefined,
+        height: Number.isFinite(height) && height > 0 ? Math.round(height) : undefined,
+      };
+    });
+};
+
+// Short text for the channel list preview and reply quotes
+const channelMessagePreview = (msg) => {
+  if (msg.text) return msg.text;
+  const a = (msg.attachments || [])[0];
+  if (a && a.type === 'image') return 'Photo';
+  if (a && a.type === 'video') return 'Video';
+  if (a && a.type === 'audio') return 'Voice message';
+  return a ? 'Shared an attachment' : '';
+};
 
 /**
  * Check if a user can access/view a community based on role
@@ -730,83 +781,180 @@ router.post('/sections/:sectionId/messages', auth, async (req, res) => {
       });
     }
 
-    const { text, attachments, reply_to_message_id } = req.body;
-    if ((!text || !text.trim()) && (!attachments || attachments.length === 0)) {
+    const { text, reply_to_message_id } = req.body;
+    const attachments = cleanChannelAttachments(req.body.attachments);
+    if ((!text || !String(text).trim()) && attachments.length === 0) {
       return res.status(400).json({ msg: 'Message text or attachment is required' });
     }
 
-    let replyPayload = undefined;
-    if (reply_to_message_id) {
-      const parentMsg = await CommunityMessage.findById(reply_to_message_id).populate('sender', 'name role member_id');
-      if (parentMsg && parentMsg.section_id.toString() === section._id.toString()) {
-        replyPayload = {
-          message_id: parentMsg._id,
-          sender_name: parentMsg.sender_name,
-          text: parentMsg.text
-        };
-      }
-    }
-
-    const senderRole = req.user.role;
-    let senderDisplayName = req.user.name || 'Admin';
-    let senderDesignation = req.user.designation || '';
-    if (senderRole === 'Admin' || senderRole === 'SubAdmin') {
-      // Admin posts appear as the area (e.g. 'Sushant Lok 2 & 3 RWA'), not 'Super Admin'
-      const area = req.areaId ? await Area.findById(req.areaId).select('name').lean() : null;
-      if (req.isSuperAdmin) {
-        senderDisplayName = area?.name || 'Anytime Help';
-        senderDesignation = 'Anytime Help';
-      } else {
-        senderDisplayName = area?.name || req.user.name || 'Admin';
-        senderDesignation = senderRole === 'SubAdmin' ? (req.user.name || 'Admin') : 'Admin';
-      }
-    } else if (senderRole === 'Staff') {
-      senderDisplayName = req.user.name || 'Staff';
-      senderDesignation = senderDesignation || req.user.assigned_category || 'Staff';
-    } else if (req.user.member_id && req.user.member_id.trim()) senderDisplayName = req.user.member_id.trim();
-
-    const newMsg = new CommunityMessage({
-      community_id: section.community_id,
-      section_id: section._id,
-      sender: req.user._id,
-      sender_name: senderDisplayName,
-      sender_role: senderRole,
-      sender_designation: senderDesignation,
-      text: (text || '').trim(),
-      attachments: attachments || [],
-      reply_to: replyPayload,
-      read_by: [req.user._id]
+    const newMsg = await createChannelMessage(req, section, {
+      text: typeof text === 'string' ? text : '',
+      attachments,
+      reply_to_message_id,
     });
-
-    await newMsg.save();
-    await newMsg.populate('sender', 'name designation role member_id profile_pic');
-
-    // Update section last_message
-    section.last_message = {
-      text: newMsg.text || 'Shared an attachment',
-      sender_id: req.user._id,
-      sender_name: senderDisplayName,
-      sender_role: senderRole,
-      timestamp: new Date()
-    };
-    await section.save();
-
-    const io = req.app.get('io');
-    if (io) {
-      // Emit to room for live message feed
-      io.to(`community_section_${section._id}`).emit('new_community_message', newMsg);
-      // Emit to all for section card preview updates
-      io.emit('community_section_last_message', {
-        section_id: section._id,
-        community_id: section.community_id,
-        last_message: section.last_message
-      });
-    }
 
     res.status(201).json({ success: true, message: newMsg });
   } catch (err) {
     console.error('Error posting community message:', err);
     res.status(500).json({ msg: 'Server error sending message' });
+  }
+});
+
+// Create a channel message, update the channel preview and broadcast it.
+// Used by POST /sections/:sectionId/messages and by the media upload route.
+const createChannelMessage = async (req, section, { text, attachments, reply_to_message_id }) => {
+  let replyPayload = undefined;
+  if (reply_to_message_id) {
+    const parentMsg = await CommunityMessage.findById(reply_to_message_id).populate('sender', 'name role member_id');
+    if (parentMsg && parentMsg.section_id.toString() === section._id.toString()) {
+      replyPayload = {
+        message_id: parentMsg._id,
+        sender_name: parentMsg.sender_name,
+        text: channelMessagePreview(parentMsg)
+      };
+    }
+  }
+
+  const senderRole = req.user.role;
+  let senderDisplayName = req.user.name || 'Admin';
+  let senderDesignation = req.user.designation || '';
+  if (senderRole === 'Admin' || senderRole === 'SubAdmin') {
+    // Admin posts appear as the area (e.g. 'Sushant Lok 2 & 3 RWA'), not 'Super Admin'
+    const area = req.areaId ? await Area.findById(req.areaId).select('name').lean() : null;
+    if (req.isSuperAdmin) {
+      senderDisplayName = area?.name || 'Anytime Help';
+      senderDesignation = 'Anytime Help';
+    } else {
+      senderDisplayName = area?.name || req.user.name || 'Admin';
+      senderDesignation = senderRole === 'SubAdmin' ? (req.user.name || 'Admin') : 'Admin';
+    }
+  } else if (senderRole === 'Staff') {
+    senderDisplayName = req.user.name || 'Staff';
+    senderDesignation = senderDesignation || req.user.assigned_category || 'Staff';
+  } else if (req.user.member_id && req.user.member_id.trim()) senderDisplayName = req.user.member_id.trim();
+
+  const newMsg = new CommunityMessage({
+    community_id: section.community_id,
+    section_id: section._id,
+    sender: req.user._id,
+    sender_name: senderDisplayName,
+    sender_role: senderRole,
+    sender_designation: senderDesignation,
+    text: (text || '').trim(),
+    attachments: attachments || [],
+    reply_to: replyPayload,
+    read_by: [req.user._id]
+  });
+
+  await newMsg.save();
+  await newMsg.populate('sender', 'name designation role member_id profile_pic');
+
+  // Update section last_message
+  section.last_message = {
+    text: channelMessagePreview(newMsg),
+    sender_id: req.user._id,
+    sender_name: senderDisplayName,
+    sender_role: senderRole,
+    timestamp: new Date()
+  };
+  await section.save();
+
+  const io = req.app.get('io');
+  if (io) {
+    // Emit to room for live message feed
+    io.to(`community_section_${section._id}`).emit('new_community_message', newMsg);
+    // Emit to all for section card preview updates
+    io.emit('community_section_last_message', {
+      section_id: section._id,
+      community_id: section.community_id,
+      last_message: section.last_message
+    });
+  }
+
+  return newMsg;
+};
+
+// @route   POST api/community/sections/:sectionId/upload
+// @desc    Upload a photo, a short video or a voice note for a channel message (multipart field "file").
+//          With send=1 the message is posted in the same request.
+// @access  Private (users who can post in the channel)
+router.post('/sections/:sectionId/upload', auth, (req, res, next) => {
+  // Multer calls back from the upload stream, outside this request's area
+  // context; re-enter it so the section lookup below stays area-scoped
+  const store = als.getStore();
+  channelUpload.single('file')(req, res, (err) => {
+    if (!err) return store ? als.run(store, next) : next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ msg: 'File is too large. Videos can be up to 50 MB.' });
+    return res.status(400).json({ msg: 'Could not read the uploaded file' });
+  });
+}, async (req, res) => {
+  try {
+    const section = await CommunitySection.findById(req.params.sectionId);
+    if (!section || !section.is_active) {
+      return res.status(404).json({ msg: 'Section not found' });
+    }
+    const access = getSectionUserAccess(section, req.user);
+    if (!(await canReachSection(section, req.user, access))) {
+      return res.status(403).json({ msg: 'This channel is not available for your account' });
+    }
+    if (!access.can_send) {
+      return res.status(403).json({ msg: 'Read-only access: only Admins and Channel Admins can post in this channel.' });
+    }
+
+    const file = req.file;
+    if (!file) return res.status(400).json({ msg: 'No file uploaded' });
+    const mime = (file.mimetype || '').toLowerCase();
+    const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null;
+    if (!type) return res.status(400).json({ msg: 'Only photos, videos and voice messages can be sent' });
+    if (type === 'image' && file.size > MAX_IMAGE_BYTES) {
+      return res.status(413).json({ msg: 'Photo is too large' });
+    }
+    if (type === 'audio' && file.size > MAX_AUDIO_BYTES) {
+      return res.status(413).json({ msg: 'Voice message is too large' });
+    }
+
+    // Duration is measured on the phone; the server only rejects obvious overruns
+    const duration = Number(req.body.duration);
+    if (type === 'video' && Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.9) {
+      return res.status(400).json({ msg: `Video must be ${MAX_VIDEO_SECONDS} seconds or shorter` });
+    }
+
+    const FOLDERS = { image: 'images', video: 'videos', audio: 'voice' };
+    const DEFAULT_EXT = { image: 'jpg', video: 'mp4', audio: 'm4a' };
+    const ext = MEDIA_EXT[mime] || DEFAULT_EXT[type];
+    const result = await uploadToS3(file.buffer, `community/${FOLDERS[type]}`, { mimeType: mime, ext });
+
+    const width = Number(req.body.width);
+    const height = Number(req.body.height);
+    const attachment = {
+      url: result.secure_url,
+      type,
+      mime,
+      name: type === 'image' ? 'Photo' : type === 'video' ? 'Video' : 'Voice message',
+      duration: type !== 'image' && Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+      width: type === 'image' && Number.isFinite(width) && width > 0 ? Math.round(width) : undefined,
+      height: type === 'image' && Number.isFinite(height) && height > 0 ? Math.round(height) : undefined,
+    };
+
+    let message;
+    if (req.body.send === '1') {
+      try {
+        message = await createChannelMessage(req, section, {
+          // Optional caption (photos and videos)
+          text: typeof req.body.text === 'string' ? req.body.text.slice(0, 4000) : '',
+          attachments: [attachment],
+          reply_to_message_id: req.body.reply_to_message_id || undefined,
+        });
+      } catch (e) {
+        // The file is on S3; the app falls back to POST /messages with it
+        console.error('Error sending channel media message:', e);
+      }
+    }
+
+    res.status(201).json({ success: true, attachment, ...(message ? { message } : {}) });
+  } catch (err) {
+    console.error('Error uploading channel media:', err);
+    res.status(500).json({ msg: 'Could not upload the file. Please try again.' });
   }
 });
 
@@ -826,9 +974,13 @@ router.delete('/sections/:sectionId/messages/:messageId', auth, async (req, res)
       return res.status(403).json({ msg: 'You can delete only your own messages' });
     }
 
+    // The photo / video / voice file is removed from storage too
+    const mediaUrls = (msg.attachments || []).map((a) => a.url).filter(isOwnChannelMediaUrl);
     msg.is_deleted = true;
     msg.deleted_at = new Date();
+    msg.attachments = [];
     await msg.save();
+    mediaUrls.forEach((url) => deleteFromS3(url).catch(() => {}));
 
     // Keep the channel preview in sync: point last_message at the newest remaining message
     const section = await CommunitySection.findById(msg.section_id);
@@ -836,7 +988,7 @@ router.delete('/sections/:sectionId/messages/:messageId', auth, async (req, res)
     if (section) {
       const latest = await CommunityMessage.findOne({ section_id: section._id, is_deleted: false }).sort({ createdAt: -1 });
       section.last_message = latest
-        ? { text: latest.text || 'Shared an attachment', sender_id: latest.sender, sender_name: latest.sender_name, sender_role: latest.sender_role, timestamp: latest.createdAt }
+        ? { text: channelMessagePreview(latest), sender_id: latest.sender, sender_name: latest.sender_name, sender_role: latest.sender_role, timestamp: latest.createdAt }
         : { text: '', sender_name: '', sender_role: '' };
       await section.save();
       lastMessageChanged = true;

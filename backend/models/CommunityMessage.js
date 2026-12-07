@@ -30,15 +30,21 @@ const communityMessageSchema = new mongoose.Schema({
     type: String, 
     default: '' 
   },
+  // Empty for a photo, video or voice note sent without a caption
   text: { 
     type: String, 
-    required: true, 
+    default: '', 
     trim: true 
   },
+  // Photo, short video or voice note (same shape as chat attachments)
   attachments: [{
     url: { type: String, required: true },
     type: { type: String, enum: ['image', 'video', 'audio', 'file'], default: 'image' },
-    name: { type: String }
+    name: { type: String },
+    mime: { type: String },
+    duration: { type: Number },
+    width: { type: Number },
+    height: { type: Number }
   }],
   reply_to: {
     message_id: { type: mongoose.Schema.Types.ObjectId, ref: 'CommunityMessage' },

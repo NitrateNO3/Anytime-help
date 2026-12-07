@@ -32,6 +32,8 @@ interface OfficialPost {
   _id: string;
   text: string;
   image_url: string;
+  // Short video or voice note posted from the app
+  media?: { url: string; type: 'video' | 'audio'; duration?: number };
   createdAt: string;
   counts: { like: number; love: number };
 }
@@ -123,6 +125,12 @@ function PostsModal({ official, onClose }: { official: Official; onClose: () => 
           ) : posts.map(p => (
             <div key={p._id} className="ar-post">
               {p.image_url && <img src={p.image_url} alt="" />}
+              {p.media?.type === 'video' && (
+                <video src={p.media.url} controls preload="metadata" style={{ display: 'block', width: '100%', maxWidth: 360, borderRadius: 10, background: '#000', margin: '0 0 8px' }} />
+              )}
+              {p.media?.type === 'audio' && (
+                <audio src={p.media.url} controls preload="none" style={{ display: 'block', width: '100%', maxWidth: 360, margin: '0 0 8px' }} />
+              )}
               {p.text && <p style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap' }}>{p.text}</p>}
               <div className="ar-post-meta">
                 <span>{new Date(p.createdAt).toLocaleString('en-IN')}</span>

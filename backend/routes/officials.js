@@ -174,11 +174,38 @@ const User = require('../models/User');
 const { runUnscoped } = require('../utils/areaContext');
 const { sendPushNotifications } = require('../utils/push');
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+const { als } = require('../utils/areaContext');
+
+// Photo (field "image", up to 15 MB), or a short video / voice note (field "file").
+// Same limits as chat: video up to 50 MB and 15 seconds, voice up to 10 MB.
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 15;
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_VIDEO_BYTES, files: 2 } });
+const postUpload = (req, res, next) => {
+  // Multer calls back outside this request's context; re-enter it
+  const store = als.getStore();
+  upload.fields([{ name: 'image', maxCount: 1 }, { name: 'file', maxCount: 1 }])(req, res, (err) => {
+    if (!err) return store ? als.run(store, next) : next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ msg: 'File is too large. Videos can be up to 50 MB.' });
+    return res.status(400).json({ msg: 'Could not read the uploaded file' });
+  });
+};
+
+const MEDIA_EXT = {
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp', 'video/webm': 'webm',
+  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
+  'audio/mpeg': 'mp3', 'audio/3gpp': '3gp', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
+};
+
+const imageFileOf = (req) => (req.files && req.files.image && req.files.image[0]) || null;
+const mediaFileOf = (req) => (req.files && req.files.file && req.files.file[0]) || null;
 
 const uploadImage = (req) => {
-  if (req.file) {
-    return uploadToS3(req.file.buffer, 'official_posts');
+  const file = imageFileOf(req);
+  if (file) {
+    return uploadToS3(file.buffer, 'official_posts');
   }
   const dataUri = typeof req.body.image === 'string' && req.body.image.startsWith('data:image/') ? req.body.image : null;
   return dataUri ? uploadToS3(dataUri, 'official_posts') : Promise.resolve(null);
@@ -194,7 +221,10 @@ const postToPublic = (p, me) => {
     counts[r] = ids.length;
     if (me && ids.includes(String(me))) mine.push(r);
   }
-  return { _id: p._id, official: p.official, text: p.text, image_url: p.image_url, createdAt: p.createdAt, counts, my_reactions: mine };
+  const media = p.media && p.media.url
+    ? { url: p.media.url, type: p.media.type, mime: p.media.mime, duration: p.media.duration }
+    : undefined;
+  return { _id: p._id, official: p.official, text: p.text, image_url: p.image_url, media, createdAt: p.createdAt, counts, my_reactions: mine };
 };
 
 const emitPostChange = (req, officialId) => {
@@ -230,20 +260,53 @@ router.get('/:id/posts', auth, async (req, res) => {
 });
 
 // @route POST /api/officials/:id/posts  (Super Admin, or the official themself; text and/or image)
-router.post('/:id/posts', auth, upload.single('image'), async (req, res) => {
+router.post('/:id/posts', auth, postUpload, async (req, res) => {
   try {
     const official = await Official.findById(req.params.id);
     if (!official) return res.status(404).json({ msg: 'Official not found' });
     if (!canPostAs(req, official)) return res.status(403).json({ msg: 'Only this official or the Super Admin can post here' });
     const text = String(req.body.text || '').trim().slice(0, 3000);
+
+    // Check everything before uploading anything
+    const imageFile = imageFileOf(req);
+    if (imageFile && imageFile.size > MAX_IMAGE_BYTES) return res.status(413).json({ msg: 'Photo is too large' });
+    const mediaFile = mediaFileOf(req);
+    let mediaType = null;
+    let mediaMime = '';
+    let duration = NaN;
+    if (mediaFile) {
+      mediaMime = (mediaFile.mimetype || '').toLowerCase();
+      mediaType = mediaMime.startsWith('video/') ? 'video' : mediaMime.startsWith('audio/') ? 'audio' : null;
+      if (!mediaType) return res.status(400).json({ msg: 'Only photos, videos and voice messages can be posted' });
+      if (mediaType === 'audio' && mediaFile.size > MAX_AUDIO_BYTES) return res.status(413).json({ msg: 'Voice message is too large' });
+      // Duration is measured on the phone; the server only rejects obvious overruns
+      duration = Number(req.body.duration);
+      if (mediaType === 'video' && Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.9) {
+        return res.status(400).json({ msg: `Video must be ${MAX_VIDEO_SECONDS} seconds or shorter` });
+      }
+    }
+
     const img = await uploadImage(req);
-    if (!text && !img) return res.status(400).json({ msg: 'Add some text or a photo' });
+    let media;
+    if (mediaFile) {
+      const ext = MEDIA_EXT[mediaMime] || (mediaType === 'video' ? 'mp4' : 'm4a');
+      const up = await uploadToS3(mediaFile.buffer, `official_posts/${mediaType === 'video' ? 'videos' : 'voice'}`, { mimeType: mediaMime, ext });
+      media = {
+        url: up.secure_url,
+        type: mediaType,
+        mime: mediaMime,
+        duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : undefined,
+        key: up.public_id,
+      };
+    }
+    if (!text && !img && !media) return res.status(400).json({ msg: 'Add some text, a photo, a video or a voice message' });
 
     const post = await new OfficialPost({
       official: official._id,
       text,
       image_url: img?.secure_url || '',
       public_id: img?.public_id || '',
+      ...(media ? { media } : {}),
       created_by: req.user._id,
     }).save();
 
@@ -257,7 +320,9 @@ router.post('/:id/posts', auth, upload.single('image'), async (req, res) => {
           const users = await User.find({ _id: { $in: official.followers, $ne: req.user._id }, expoPushToken: { $exists: true, $ne: '' } })
             .select('expoPushToken').lean();
           const tokens = users.map(u => u.expoPushToken);
-          const body = text ? text.slice(0, 140) : 'Posted a new photo';
+          const body = text
+            ? text.slice(0, 140)
+            : media?.type === 'video' ? 'Posted a new video' : media?.type === 'audio' ? 'Posted a voice message' : 'Posted a new photo';
           await sendPushNotifications(tokens, official.name, body, { type: 'official_post', officialId: String(official._id) });
         } catch (e) {
           console.error('Official post push failed:', e.message);
@@ -278,6 +343,7 @@ router.delete('/posts/:postId', auth, async (req, res) => {
     const official = await Official.findById(post.official).lean();
     if (!canPostAs(req, official)) return res.status(403).json({ msg: 'Not allowed' });
     if (post.public_id) deleteFromS3(post.public_id).catch(() => {});
+    if (post.media && post.media.key) deleteFromS3(post.media.key).catch(() => {});
     await OfficialPost.deleteOne({ _id: post._id });
     emitPostChange(req, post.official);
     res.json({ ok: true });

@@ -7,6 +7,14 @@ const officialPostSchema = new mongoose.Schema({
   text: { type: String, default: '', trim: true, maxlength: 3000 },
   image_url: { type: String, default: '' },
   public_id: { type: String, default: '' },
+  // Short video (up to 15 s) or voice note posted from the app; photos stay in image_url
+  media: {
+    url: { type: String },
+    type: { type: String, enum: ['video', 'audio'] },
+    mime: { type: String },
+    duration: { type: Number },
+    key: { type: String },
+  },
   reactions: {
     like: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     love: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
