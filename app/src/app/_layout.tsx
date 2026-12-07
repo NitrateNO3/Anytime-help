@@ -170,14 +170,33 @@ export default function RootLayout() {
         const type = data.type || (complaintId ? 'complaint' : null);
 
         let userRole = 'Resident';
+        let storedUser: any = null;
         try {
           const userDataStr = await SecureStore.getItemAsync('userData');
           if (userDataStr) {
-            const user = JSON.parse(userDataStr);
-            userRole = user.role || 'Resident';
+            storedUser = JSON.parse(userDataStr);
+            userRole = storedUser.role || 'Resident';
           }
         } catch (e) {
           console.error('Error reading userData for notification tap:', e);
+        }
+
+        // Staff working in several areas: a notification from another area
+        // opens that area first, so the task can actually be seen
+        if (userRole === 'Staff' && data.areaId && storedUser && String(data.areaId) !== String(storedUser.area_id || '')) {
+          try {
+            const { fetchStaffAreas, switchStaffArea } = await import('../utils/staffArea');
+            const { areas } = await fetchStaffAreas();
+            const target = areas.find(a => a.area_id === String(data.areaId));
+            if (target && target.account_id !== String(storedUser.id || storedUser._id || '')) {
+              await switchStaffArea(target.account_id);
+              // Staff home underneath still shows the old area: open it fresh
+              if (router.canDismiss()) router.dismissAll();
+              router.replace('/staff');
+            }
+          } catch (e) {
+            console.log('Could not switch area for notification:', e);
+          }
         }
 
         // Delay slightly so React Navigation / Expo Router is fully initialized

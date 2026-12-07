@@ -33,6 +33,9 @@ const userSchema = new mongoose.Schema({
   }],
   has_logged_in: { type: Boolean, default: false },
   last_login_at: { type: Date, required: false },
+  // Staff with one number in several areas: when this area's account was last
+  // opened, so the next login opens the same area
+  last_selected_at: { type: Date, required: false },
   unread_notifications: { type: Number, default: 0 },
   terms_accepted_at: { type: Date, required: false }, // When the user accepted the registration terms
   terms_version: { type: String, required: false },

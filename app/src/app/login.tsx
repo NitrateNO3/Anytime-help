@@ -195,7 +195,12 @@ export default function LoginScreen() {
         router.replace('/resident');
       } else if (user.role === 'Staff') {
         Toast.show({ type: 'success', text1: 'Welcome', text2: 'Logged in successfully' });
-        router.replace('/staff');
+        // Staff working in several areas first picks which area to open
+        if (Array.isArray(user.staff_areas) && user.staff_areas.length > 1) {
+          router.replace({ pathname: '/staff-select-area' as any, params: { from: 'login' } });
+        } else {
+          router.replace('/staff');
+        }
       } else if (user.role === 'Member') {
         Toast.show({ type: 'success', text1: 'Welcome', text2: 'Logged in successfully' });
         router.replace('/member' as any);

@@ -3,6 +3,17 @@ const axios = require('axios');
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const CHUNK_SIZE = 100; // Expo accepts at most 100 messages per request
 
+// Tag every push with the area it came from, so a staff working in several
+// areas can be switched to the right one when they tap it
+const withArea = (data) => {
+  try {
+    const { currentArea } = require('./areaContext');
+    const area = currentArea();
+    if (area && data && typeof data === 'object' && !data.areaId) return { ...data, areaId: String(area) };
+  } catch (_) { /* no area context */ }
+  return data || {};
+};
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const chunkArray = (arr, size) =>
@@ -97,6 +108,7 @@ const sendBatch = async (batch, deadTokens, attempt = 1) => {
  */
 const sendPushNotifications = async (tokensOrObjects, title, body, data = {}, defaultBadge = 1) => {
   if (!tokensOrObjects || tokensOrObjects.length === 0) return;
+  data = withArea(data);
 
   const messages = [];
   const seenTokens = new Set();
@@ -160,7 +172,7 @@ const sendPushMessages = async (items) => {
       sound: 'default',
       title: item.title,
       body: item.body,
-      data: item.data || {},
+      data: withArea(item.data),
       channelId: 'default',
       priority: 'high',
       _displayInForeground: true

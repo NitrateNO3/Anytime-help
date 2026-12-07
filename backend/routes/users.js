@@ -882,7 +882,14 @@ router.delete('/:id', auth, async (req, res) => {
 const pushAccountIds = async (user) => {
   if (!user.phone_number) return [user._id];
   const list = await User.find({ phone_number: user.phone_number }).select('_id').lean();
-  return list.length ? list.map(u => u._id) : [user._id];
+  const ids = list.length ? list.map(u => u._id) : [user._id];
+  // Staff working in several areas (one Staff account per area) get every
+  // area's notifications on this phone, so they never miss a task
+  if (user.role === 'Staff') {
+    const others = await runUnscoped(async () => await User.find({ role: 'Staff', phone_number: user.phone_number }).select('_id').lean());
+    for (const o of others) if (!ids.some(id => String(id) === String(o._id))) ids.push(o._id);
+  }
+  return ids;
 };
 
 // @route   DELETE api/users/push-token
@@ -890,11 +897,12 @@ const pushAccountIds = async (user) => {
 // @access  Private
 router.delete('/push-token', auth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('phone_number expoPushToken');
+    const user = await User.findById(req.user.id).select('phone_number expoPushToken role');
     if (!user) return res.status(404).json({ message: 'User not found' });
     if (user.expoPushToken) {
       const myIds = await pushAccountIds(user);
-      await User.updateMany({ _id: { $in: myIds }, expoPushToken: user.expoPushToken }, { $set: { expoPushToken: '' } });
+      // Unscoped: a multi-area staff's other areas are cleared too (ids are this person's own)
+      await runUnscoped(async () => User.updateMany({ _id: { $in: myIds }, expoPushToken: user.expoPushToken }, { $set: { expoPushToken: '' } }).exec());
     }
     res.json({ message: 'Push token cleared' });
   } catch (error) {
@@ -919,7 +927,9 @@ router.put('/push-token', auth, async (req, res) => {
 
     // This person's accounts in this area (one phone can hold several, e.g. staff zones)
     const myIds = await pushAccountIds(user);
-    await User.updateMany({ _id: { $in: myIds } }, { expoPushToken });
+    // Unscoped so a multi-area staff's accounts in other areas get it too;
+    // the ids are only this person's own accounts
+    await runUnscoped(async () => User.updateMany({ _id: { $in: myIds } }, { expoPushToken }).exec());
 
     // A push token belongs to one phone. Take it away from every other account
     // (any area) that used this phone before, otherwise this phone keeps getting

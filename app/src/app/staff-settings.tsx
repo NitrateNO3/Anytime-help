@@ -12,6 +12,7 @@ import { socketAuth } from '../utils/socketAuth';
 import { getNextLanguage, getLanguageDisplayName } from '../utils/localization';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
+import { fetchStaffAreas, StaffArea } from '../utils/staffArea';
 
 const API_URL = 'https://api.anytimehelp.co.in';
 
@@ -21,6 +22,14 @@ export default function SettingsScreen() {
   const [user, setUser] = useState<any>(null);
   const [token, setToken] = useState<string>('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [staffAreas, setStaffAreas] = useState<StaffArea[]>([]);
+
+  // Areas this staff works in (asked fresh, so it also works for older logins)
+  useFocusEffect(
+    useCallback(() => {
+      fetchStaffAreas().then(r => setStaffAreas(r.areas)).catch(() => {});
+    }, [])
+  );
 
   const toggleLanguage = async () => {
     const newLang = getNextLanguage(i18n.language);
@@ -132,6 +141,29 @@ export default function SettingsScreen() {
           </View>
           <Ionicons name="chevron-forward" size={24} color="#9CA3AF" />
         </TouchableOpacity>
+
+        {/* Work area: only for staff added in more than one area */}
+        {staffAreas.length > 1 && (
+          <View style={styles.settingsGroup}>
+            <Text style={styles.groupTitle}>WORK AREA</Text>
+            <View style={styles.cardGroup}>
+              <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/staff-select-area' as any)}>
+                <View style={styles.settingRowLeft}>
+                  <View style={[styles.iconContainer, { backgroundColor: '#DBEAFE' }]}>
+                    <Ionicons name="swap-horizontal-outline" size={20} color="#1D4ED8" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingText}>Switch area</Text>
+                    <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 2 }} numberOfLines={1}>
+                      {(staffAreas.find(a => a.account_id === String(user?.id || user?._id)) || {} as any).area_name || 'Current area'} · {staffAreas.length} areas
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* Preferences */}
         <View style={styles.settingsGroup}>

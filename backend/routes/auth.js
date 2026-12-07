@@ -8,7 +8,67 @@ const mongoose = require('mongoose');
 const { takeSmsSlot, smsCooldown } = require('../utils/otpRateLimit');
 const User = require('../models/User');
 const Area = require('../models/Area');
-const { setCurrentArea, getDefaultArea } = require('../utils/areaContext');
+const { setCurrentArea, getDefaultArea, runUnscoped } = require('../utils/areaContext');
+const auth = require('../middleware/auth');
+
+// ---------- staff working in several areas ----------
+// One phone number can hold a Staff account in each area. The app signs in to
+// one of them at a time (every request is scoped to the signed-in account's
+// area), and the staff can switch between them.
+
+const numberForms = (p) => {
+  const d = String(p || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+  return d.length === 10 ? [`+91${d}`, d] : [p].filter(Boolean);
+};
+
+// Every Staff account of this number, across all areas
+const staffAccountsFor = (phone) => runUnscoped(async () => {
+  if (!phone) return [];
+  return await User.find({ role: 'Staff', phone_number: { $in: numberForms(phone) } })
+    .select('_id name area last_selected_at')
+    .populate('area', 'name')
+    .lean();
+});
+
+// For the app: one entry per area, sorted by area name
+const toStaffAreas = (accounts) => accounts
+  .filter((a) => a.area && a.area._id)
+  .map((a) => ({ account_id: String(a._id), area_id: String(a.area._id), area_name: a.area.name || 'Area' }))
+  .sort((x, y) => x.area_name.localeCompare(y.area_name));
+
+// Signed token + the user details the app keeps
+const buildSession = (user, { familyMember = null, displayPhone, staffAreas = [], areaName = '' } = {}) => new Promise((resolve, reject) => {
+  const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, member_id: user.member_id, permissions: user.permissions || [] } };
+  jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
+    if (err) return reject(err);
+    resolve({
+      token,
+      user: {
+        id: user.id,
+        name: familyMember ? familyMember.name : user.name,
+        role: user.role,
+        phone_number: displayPhone || user.phone_number,
+        is_family_member: !!familyMember,
+        family_relation: familyMember ? familyMember.relation : undefined,
+        assigned_category: user.assigned_category,
+        assigned_categories: user.assigned_categories,
+        assigned_locations: user.assigned_locations || [],
+        member_id: user.member_id,
+        permissions: user.permissions || [],
+        phase: user.phase,
+        block: user.block,
+        house_no: user.house_no,
+        property_type: user.property_type,
+        address: user.address,
+        gender: user.gender,
+        // Which area this account belongs to, and (staff in several areas) the others
+        area_id: user.area ? String(user.area._id || user.area) : undefined,
+        area_name: areaName || undefined,
+        staff_areas: staffAreas.length > 1 ? staffAreas : undefined,
+      },
+    });
+  });
+});
 
 // In-memory store for OTPs (Key: phone_number, Value: { otp, expiresAt })
 // Note: In production, consider using Redis or a Database for scalability.
@@ -646,10 +706,18 @@ router.post('/verify-otp', async (req, res) => {
       return res.status(400).json({ msg: 'Number not registered. Please sign up first.' });
     }
     
+    // A staff number can hold one Staff account per area: open the area used
+    // last (the app lets the staff switch to the others)
+    const staffUsers = users
+      .filter(u => u.role === 'Staff' && u.phone_number === dbPhoneNumber)
+      .sort((a, b) => (new Date(b.last_selected_at || 0)) - (new Date(a.last_selected_at || 0)));
+
     // Prioritize explicitly requested role if provided (e.g. Resident, Member, Staff)
-    let user = (role ? users.find(u => u.role === role) : null)
-            || users.find(u => u.role === 'Staff') 
-            || users.find(u => u.role === 'Admin' || u.role === 'SubAdmin') 
+    let user = (role === 'Staff' ? staffUsers[0] : null)
+            || (role ? users.find(u => u.role === role) : null)
+            || staffUsers[0]
+            || users.find(u => u.role === 'Staff')
+            || users.find(u => u.role === 'Admin' || u.role === 'SubAdmin')
             || users.find(u => u.role === 'Member')
             || users[0];
 
@@ -669,45 +737,77 @@ router.post('/verify-otp', async (req, res) => {
 
     user.has_logged_in = true;
     user.last_login_at = new Date();
+    if (user.role === 'Staff') user.last_selected_at = new Date();
     await user.save();
     // Mark all accounts with same phone as active too
     if (user.phone_number) {
       await User.updateMany({ phone_number: user.phone_number, _id: { $ne: user._id } }, { has_logged_in: true, last_login_at: new Date() });
     }
 
-    const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, member_id: user.member_id, permissions: user.permissions || [] } };
-    
-    const displayName = matchingFamilyMember ? matchingFamilyMember.name : user.name;
     const displayPhone = matchingFamilyMember ? dbPhoneNumber : user.phone_number;
 
-    jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
-      if (err) throw err;
-      res.json({ 
-        token, 
-        user: { 
-          id: user.id, 
-          name: displayName, 
-          role: user.role, 
-          phone_number: displayPhone, 
-          is_family_member: !!matchingFamilyMember,
-          family_relation: matchingFamilyMember ? matchingFamilyMember.relation : undefined,
-          assigned_category: user.assigned_category, 
-          assigned_categories: user.assigned_categories, 
-          assigned_locations: user.assigned_locations || [],
-          member_id: user.member_id, 
-          permissions: user.permissions || [],
-          phase: user.phase,
-          block: user.block,
-          house_no: user.house_no,
-          property_type: user.property_type,
-          address: user.address,
-          gender: user.gender
-        } 
-      });
-    });
+    // Staff in several areas: tell the app which areas it can switch to
+    let staffAreas = [];
+    let areaName = '';
+    if (user.role === 'Staff' && !matchingFamilyMember) {
+      staffAreas = toStaffAreas(await staffAccountsFor(user.phone_number));
+      areaName = (staffAreas.find(a => a.account_id === String(user._id)) || {}).area_name || '';
+    }
+
+    const session = await buildSession(user, { familyMember: matchingFamilyMember, displayPhone, staffAreas, areaName });
+    res.json(session);
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server error');
+  }
+});
+
+// @route   GET api/auth/staff-areas
+// @desc    Areas the signed-in staff's number works in (one Staff account each)
+// @access  Private (Staff)
+router.get('/staff-areas', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'Staff') return res.json({ areas: [], current_account_id: String(req.user._id) });
+    const areas = toStaffAreas(await staffAccountsFor(req.user.phone_number));
+    res.json({ areas: areas.length > 1 ? areas : [], current_account_id: String(req.user._id) });
+  } catch (err) {
+    console.error('staff-areas error:', err.message);
+    res.status(500).json({ msg: 'Could not load your areas. Please try again.' });
+  }
+});
+
+// @route   POST api/auth/switch-area
+// @desc    Staff with one number in several areas: sign in to another area's
+//          account. Only an account with the same number and role Staff can be
+//          chosen, so a staff can never reach an area they are not added to.
+// @access  Private (Staff)
+router.post('/switch-area', auth, async (req, res) => {
+  try {
+    const { account_id } = req.body || {};
+    if (req.user.role !== 'Staff') return res.status(403).json({ msg: 'Only staff can switch areas.' });
+    if (!account_id || !mongoose.Types.ObjectId.isValid(String(account_id))) {
+      return res.status(400).json({ msg: 'Please choose an area.' });
+    }
+
+    const accounts = await staffAccountsFor(req.user.phone_number);
+    const match = accounts.find(a => String(a._id) === String(account_id));
+    if (!match) return res.status(403).json({ msg: 'You are not added as staff in that area.' });
+
+    const target = await runUnscoped(async () => await User.findById(match._id));
+    if (!target || target.role !== 'Staff') return res.status(403).json({ msg: 'You are not added as staff in that area.' });
+
+    target.has_logged_in = true;
+    target.last_login_at = new Date();
+    target.last_selected_at = new Date();
+    await runUnscoped(async () => await target.save());
+
+    const staffAreas = toStaffAreas(accounts);
+    const areaName = (staffAreas.find(a => a.account_id === String(target._id)) || {}).area_name || '';
+    const session = await buildSession(target, { staffAreas, areaName });
+    res.json(session);
+  } catch (err) {
+    console.error('switch-area error:', err.message);
+    res.status(500).json({ msg: 'Could not switch the area. Please try again.' });
   }
 });
 
