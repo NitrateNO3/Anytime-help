@@ -26,6 +26,7 @@ const SOCKET_URL = 'https://api.anytimehelp.co.in';
 import { getNextLanguage, getLanguageDisplayName } from '../utils/localization';
 import { walkthroughable, CopilotStep, useCopilot } from 'react-native-copilot';
 import ProfilePhotoPrompt from '../components/ProfilePhotoPrompt';
+import { fetchStaffAreas, StaffArea } from '../utils/staffArea';
 
 const WalkthroughableView = walkthroughable(View);
 
@@ -214,6 +215,16 @@ export default function StaffScreen() {
   const [loadingAnnouncements, setLoadingAnnouncements] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [user, setUser] = useState<any>(null);
+  // Staff added in several areas: which area is open, tap to switch
+  const [staffAreas, setStaffAreas] = useState<StaffArea[]>([]);
+  const [currentAccountId, setCurrentAccountId] = useState('');
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchStaffAreas()
+        .then(r => { setStaffAreas(r.areas); setCurrentAccountId(r.currentAccountId); })
+        .catch(() => {});
+    }, [])
+  );
   const [stats, setStats] = useState({ pending: 0, inProgress: 0, resolved: 0 });
 
   // Staff Banners State
@@ -1012,6 +1023,22 @@ export default function StaffScreen() {
         <Text style={styles.heroTitle}>
           {t('resident.hello', { defaultValue: 'Hello,' })} {myName.split(' ')[0] || 'Staff'}
         </Text>
+        {staffAreas.length > 1 && (
+          <TouchableOpacity
+            style={styles.areaSwitchChip}
+            activeOpacity={0.8}
+            onPress={() => router.push('/staff-select-area' as any)}
+            accessibilityLabel="Switch area"
+          >
+            <Ionicons name="business" size={14} color="#1D4ED8" />
+            <Text style={styles.areaSwitchText} numberOfLines={1}>
+              {(staffAreas.find(a => a.account_id === currentAccountId) || { area_name: 'Your area' }).area_name}
+            </Text>
+            <View style={styles.areaSwitchDivider} />
+            <Ionicons name="swap-horizontal" size={14} color="#1D4ED8" />
+            <Text style={styles.areaSwitchCount}>{staffAreas.length} areas</Text>
+          </TouchableOpacity>
+        )}
         {user && (
           <View style={styles.heroChips}>
             <View style={styles.heroChip}>
@@ -1718,6 +1745,10 @@ const styles = StyleSheet.create({
   heroKicker: { fontSize: 15, fontWeight: '600', color: '#DCE6FF' },
   heroTitle: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.5, lineHeight: 34, marginTop: 4 },
   heroChips: { flexDirection: 'row', flexWrap: 'nowrap', gap: 8, marginTop: 10 },
+  areaSwitchChip: { alignSelf: 'flex-start', maxWidth: '100%', height: 32, marginTop: 10, paddingHorizontal: 12, borderRadius: 999, backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  areaSwitchText: { color: '#1D4ED8', fontSize: 13, fontWeight: '800', flexShrink: 1 },
+  areaSwitchDivider: { width: 1, height: 14, backgroundColor: 'rgba(29,78,216,0.25)', marginHorizontal: 2 },
+  areaSwitchCount: { color: '#1D4ED8', fontSize: 12, fontWeight: '600' },
   heroChip: { height: 30, flexShrink: 1, paddingHorizontal: 10, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', flexDirection: 'row', alignItems: 'center', gap: 6 },
   heroChipText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', flexShrink: 1 },
   heroFadeTop: { position: 'absolute', left: 0, right: 0, top: 0, height: 26 },
