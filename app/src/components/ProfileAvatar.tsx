@@ -13,6 +13,8 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   // Tap with no photo (e.g. open the photo picker). With a photo, tap opens the viewer.
   onPressEmpty?: () => void;
+  // Takes over every tap, photo or not (e.g. open the person's profile card)
+  onPress?: () => void;
   // Adds a pencil to the viewer header
   onEdit?: () => void;
   // Overlays drawn on top of the circle (e.g. an upload spinner)
@@ -21,12 +23,16 @@ type Props = {
 
 // Round profile photo. Tapping it opens the photo full screen with a
 // WhatsApp-style grow-from-avatar animation.
-export default function ProfileAvatar({ uri, size, name, fallback, style, onPressEmpty, onEdit, children }: Props) {
+export default function ProfileAvatar({ uri, size, name, fallback, style, onPressEmpty, onPress: onPressOverride, onEdit, children }: Props) {
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const [open, setOpen] = useState(false);
   const [origin, setOrigin] = useState<AvatarOrigin | null>(null);
 
   const onPress = () => {
+    if (onPressOverride) {
+      onPressOverride();
+      return;
+    }
     if (!uri) {
       onPressEmpty?.();
       return;
@@ -43,7 +49,7 @@ export default function ProfileAvatar({ uri, size, name, fallback, style, onPres
     });
   };
 
-  const disabled = !uri && !onPressEmpty;
+  const disabled = !uri && !onPressEmpty && !onPressOverride;
 
   return (
     <>

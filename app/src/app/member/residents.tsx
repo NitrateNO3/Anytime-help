@@ -9,6 +9,7 @@ import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import { getLocalizedAddress } from '../../utils/localization';
 import ProfileAvatar from '../../components/ProfileAvatar';
+import UserProfileCard, { ProfileCardTarget } from '../../components/UserProfileCard';
 
 import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -20,6 +21,8 @@ export default function ResidentsScreen() {
   const { t, i18n } = useTranslation();
   
   const [contacts, setContacts] = useState<any[]>([]);
+  // Profile card of the person whose photo / name was tapped
+  const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -130,14 +133,18 @@ export default function ResidentsScreen() {
     return cleanName.substring(0, 2).toUpperCase();
   };
 
+  // Tap a resident: profile card with photo, name, number and complaints
+  const openResident = (contact: any) => setProfileTarget({ id: contact._id, name: contact.name, photo: contact.profile_pic });
+
   const renderItem = ({ item: contact }: { item: any }) => (
-    <View style={styles.card}>
+    <TouchableOpacity style={styles.card} activeOpacity={0.8} onPress={() => openResident(contact)}>
       <ProfileAvatar
         uri={contact.profile_pic}
         size={46}
         name={contact.name}
         style={styles.iconBox}
         fallback={<Text style={styles.initialsText}>{getInitials(contact.name)}</Text>}
+        onPress={() => openResident(contact)}
       />
       <View style={styles.info}>
         <Text style={styles.name}>{contact.name}</Text>
@@ -150,7 +157,7 @@ export default function ResidentsScreen() {
           <Text style={styles.phone}>{contact.phone_number}</Text>
         )}
       </View>
-    </View>
+    </TouchableOpacity>
   );
 
   return (
@@ -224,6 +231,7 @@ export default function ResidentsScreen() {
           }
         />
       )}
+      <UserProfileCard target={profileTarget} onClose={() => setProfileTarget(null)} />
     </SafeAreaView>
   );
 }

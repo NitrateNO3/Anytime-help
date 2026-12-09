@@ -1378,20 +1378,14 @@ function CommunityScreenContent({
                   >
                     <View style={styles.messageHeaderRow}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <TouchableOpacity
-                          activeOpacity={0.7}
-                          disabled={isAdmin || !senderId}
-                          onPress={() => setProfileTarget({ id: senderId, name: senderName, photo: senderPhoto })}
-                          hitSlop={6}
-                        >
-                          <ProfileAvatar
-                            uri={senderPhoto}
-                            size={28}
-                            name={senderName}
-                            style={[styles.msgAvatarCircle, { backgroundColor: avatarColor.bg }]}
-                            fallback={<Text style={[styles.msgAvatarText, { color: avatarColor.text }]}>{initials}</Text>}
-                          />
-                        </TouchableOpacity>
+                        <ProfileAvatar
+                          uri={senderPhoto}
+                          size={28}
+                          name={senderName}
+                          style={[styles.msgAvatarCircle, { backgroundColor: avatarColor.bg }]}
+                          fallback={<Text style={[styles.msgAvatarText, { color: avatarColor.text }]}>{initials}</Text>}
+                          onPress={isAdmin || !senderId ? undefined : () => setProfileTarget({ id: senderId, name: senderName, photo: senderPhoto })}
+                        />
                         <View style={styles.senderPill}>
                           <Ionicons 
                             name={isAdmin ? "shield-checkmark" : "person"} 
@@ -1399,7 +1393,12 @@ function CommunityScreenContent({
                             color={isAdmin ? "#2563EB" : "#475569"} 
                             style={{ marginRight: 4 }}
                           />
-                          <Text style={styles.senderName}>{item.sender_name}</Text>
+                          <Text
+                            style={styles.senderName}
+                            onPress={isAdmin || !senderId ? undefined : () => setProfileTarget({ id: senderId, name: senderName, photo: senderPhoto })}
+                          >
+                            {item.sender_name}
+                          </Text>
                           {item.sender_role && (
                             <Text style={styles.senderRoleBadge}>• {item.sender_role}</Text>
                           )}

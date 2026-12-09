@@ -17,10 +17,16 @@ import ProfileAvatar from './ProfileAvatar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
 export interface ProfileCardTarget {
-  id: string;
+  // App user id: the server adds what the viewer may see. Leave out for
+  // people who are not app users (directory contacts): only what is given here shows.
+  id?: string;
   // Shown right away while the card loads
   name?: string;
   photo?: string | null;
+  // A line under the name, e.g. role or designation
+  subtitle?: string;
+  // A number that is already public on that screen (directory)
+  phone?: string;
 }
 
 interface CardData {
@@ -64,13 +70,14 @@ export default function UserProfileCard({ target, onClose }: { target: ProfileCa
       }
     })();
     return () => { cancelled = true; };
-  }, [target?.id]);
+  }, [target]);
 
   if (!target) return null;
 
   const name = data?.name || target.name || t('community.member', { defaultValue: 'Member' });
   const photo = data?.profile_pic || target.photo || '';
   const details = data?.details;
+  const phone = details?.phone_number || target.phone || '';
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -84,37 +91,40 @@ export default function UserProfileCard({ target, onClose }: { target: ProfileCa
               <Image source={{ uri: photo }} style={st.bigPhoto} resizeMode="cover" />
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity activeOpacity={photo ? 0.85 : 1} disabled={!photo} onPress={() => setPhotoOpen(true)} style={{ alignSelf: 'center' }}>
+            <View style={{ alignSelf: 'center' }}>
               <ProfileAvatar
                 uri={photo || undefined}
                 size={96}
                 name={name}
                 style={{ backgroundColor: '#E0E7FF' }}
                 fallback={<Text style={st.initials}>{initialsOf(name)}</Text>}
+                onPress={photo ? () => setPhotoOpen(true) : undefined}
               />
-            </TouchableOpacity>
+            </View>
           )}
 
           <Text style={st.name} numberOfLines={2}>{name}</Text>
+          {!!target.subtitle && <Text style={st.subtitle} numberOfLines={2}>{target.subtitle}</Text>}
+
+          {!!phone && (
+            <TouchableOpacity
+              style={st.row}
+              activeOpacity={0.7}
+              onPress={() => Linking.openURL(`tel:${phone}`).catch(() => {})}
+            >
+              <View style={st.rowIcon}><Ionicons name="call-outline" size={18} color="#2563EB" /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={st.rowLabel}>{t('profileCard.phone', { defaultValue: 'Phone number' })}</Text>
+                <Text style={st.rowValue}>{phone}</Text>
+              </View>
+              <Text style={st.callText}>{t('profileCard.call', { defaultValue: 'Call' })}</Text>
+            </TouchableOpacity>
+          )}
 
           {loading && !data ? (
             <ActivityIndicator color="#2563EB" style={{ marginTop: 16 }} />
           ) : details ? (
             <>
-              {!!details.phone_number && (
-                <TouchableOpacity
-                  style={st.row}
-                  activeOpacity={0.7}
-                  onPress={() => Linking.openURL(`tel:${details.phone_number}`).catch(() => {})}
-                >
-                  <View style={st.rowIcon}><Ionicons name="call-outline" size={18} color="#2563EB" /></View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={st.rowLabel}>{t('profileCard.phone', { defaultValue: 'Phone number' })}</Text>
-                    <Text style={st.rowValue}>{details.phone_number}</Text>
-                  </View>
-                  <Text style={st.callText}>{t('profileCard.call', { defaultValue: 'Call' })}</Text>
-                </TouchableOpacity>
-              )}
 
               <View style={st.complaintsCard}>
                 <View style={st.complaintsHead}>
@@ -158,6 +168,7 @@ const st = StyleSheet.create({
   initials: { fontSize: 32, fontWeight: '800', color: '#3730A3' },
   bigPhoto: { width: '100%', aspectRatio: 1, borderRadius: 20, backgroundColor: '#E2E8F0' },
   name: { fontSize: 21, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginTop: 14 },
+  subtitle: { fontSize: 14, color: '#64748B', textAlign: 'center', marginTop: 3 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F8FAFC', borderRadius: 16, padding: 12, marginTop: 18 },
   rowIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#DBEAFE', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   rowLabel: { fontSize: 12, color: '#64748B' },

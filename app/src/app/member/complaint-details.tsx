@@ -4,6 +4,7 @@ import { AppAlert } from '../../components/AppAlert';
 import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../../components/ComplaintVoice';
 import ZoomableImage from '../../components/ZoomableImage';
 import ProfileAvatar from '../../components/ProfileAvatar';
+import UserProfileCard, { ProfileCardTarget } from '../../components/UserProfileCard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useGlobalSearchParams, useFocusEffect } from 'expo-router';
@@ -49,6 +50,8 @@ export default function ComplaintDetails() {
   const scrollViewRef = React.useRef<any>(null);
   
   const [complaint, setComplaint] = useState<any>(null);
+  // Profile card of the person whose photo / name was tapped
+  const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
@@ -783,6 +786,7 @@ export default function ComplaintDetails() {
                       uri={complaint.user.profile_pic}
                       size={38}
                       name={complaint.user.name}
+                      onPress={complaint.user._id ? () => setProfileTarget({ id: complaint.user._id, name: complaint.user.name, photo: complaint.user.profile_pic }) : undefined}
                       style={[styles.avatarCircle, { backgroundColor: isReporterMember ? '#4F46E5' : '#2563EB' }]}
                       fallback={
                         <Text style={styles.avatarText}>
@@ -1252,6 +1256,7 @@ export default function ComplaintDetails() {
         </View>
       </Modal>
 
+      <UserProfileCard target={profileTarget} onClose={() => setProfileTarget(null)} />
       <Toast />
     </SafeAreaView>
   );

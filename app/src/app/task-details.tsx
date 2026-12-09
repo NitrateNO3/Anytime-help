@@ -5,6 +5,7 @@ import { AppAlert } from '../components/AppAlert';
 import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../components/ComplaintVoice';
 import ZoomableImage from '../components/ZoomableImage';
 import ProfileAvatar from '../components/ProfileAvatar';
+import UserProfileCard, { ProfileCardTarget } from '../components/UserProfileCard';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useGlobalSearchParams } from 'expo-router';
 import axios from 'axios';
@@ -86,6 +87,8 @@ export default function TaskDetailsScreen() {
   const { t } = useTranslation();
 
   const [complaint, setComplaint] = useState<any>(null);
+  // Profile card of the person whose photo / name was tapped
+  const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
@@ -495,6 +498,7 @@ export default function TaskDetailsScreen() {
                   uri={complaint.user.profile_pic}
                   size={40}
                   name={complaint.user.name}
+                  onPress={complaint.user._id ? () => setProfileTarget({ id: complaint.user._id, name: complaint.user.name, photo: complaint.user.profile_pic }) : undefined}
                   style={{ backgroundColor: C.primary }}
                   fallback={<Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>{(complaint.user.name || 'U').trim().charAt(0).toUpperCase()}</Text>}
                 />
@@ -828,6 +832,7 @@ export default function TaskDetailsScreen() {
           </View>
         </View>
       </Modal>
+      <UserProfileCard target={profileTarget} onClose={() => setProfileTarget(null)} />
     </SafeAreaView>
   );
 }

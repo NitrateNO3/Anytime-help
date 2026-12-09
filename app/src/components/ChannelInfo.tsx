@@ -198,6 +198,7 @@ export default function ChannelInfo(p: Props) {
                     name={nm}
                     style={{ backgroundColor: '#EEF2FF' }}
                     fallback={<Text style={s.adminInitials}>{nm.trim().charAt(0).toUpperCase()}</Text>}
+                    onPress={p.onOpenAdmin && a._id ? () => p.onOpenAdmin?.(a) : undefined}
                   />
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={s.adminName} numberOfLines={1}>{nm}</Text>

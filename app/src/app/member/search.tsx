@@ -9,6 +9,8 @@ import * as SecureStore from 'expo-secure-store';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../../utils/socketAuth';
 import { getLocalizedRole, getLocalizedNameWithRole } from '../../utils/localization';
+import ProfileAvatar from '../../components/ProfileAvatar';
+import UserProfileCard, { ProfileCardTarget } from '../../components/UserProfileCard';
 
 import { useTabBarSpace } from '../../components/GlassTabBar';
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -21,6 +23,8 @@ export default function DirectoryScreen() {
   const { t, i18n } = useTranslation();
   
   const [contacts, setContacts] = useState<any[]>([]);
+  // Profile card of the contact that was tapped
+  const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -94,6 +98,14 @@ export default function DirectoryScreen() {
     }
     return cleanName.substring(0, 2).toUpperCase();
   };
+
+  // Tap a contact: their name, DP (if they set one in the app), role and number
+  const openContact = (contact: any) => setProfileTarget({
+    name: getLocalizedNameWithRole(contact.name, i18n.language),
+    photo: contact.photo || null,
+    subtitle: contact.role || contact.designation ? getLocalizedRole(contact.role || contact.designation, i18n.language) : undefined,
+    phone: contact.phone || undefined,
+  });
 
   const handleWhatsApp = (phone: string) => {
     if (phone) {
@@ -179,10 +191,20 @@ export default function DirectoryScreen() {
           </View>
         ) : (
           filteredContacts.map((contact) => (
-            <View key={contact._id || contact.id} style={styles.card}>
-              <View style={styles.iconBox}>
-                <Text style={styles.initialsText}>{getInitials(contact.name)}</Text>
-              </View>
+            <TouchableOpacity
+              key={contact._id || contact.id}
+              style={styles.card}
+              activeOpacity={0.8}
+              onPress={() => openContact(contact)}
+            >
+              <ProfileAvatar
+                uri={contact.photo || undefined}
+                size={46}
+                name={contact.name}
+                style={styles.iconBox}
+                fallback={<Text style={styles.initialsText}>{getInitials(contact.name)}</Text>}
+                onPress={() => openContact(contact)}
+              />
               <View style={styles.info}>
                 <Text style={styles.name}>{getLocalizedNameWithRole(contact.name, i18n.language)}</Text>
                 {Boolean(contact.role || contact.designation) && (
@@ -199,11 +221,12 @@ export default function DirectoryScreen() {
               >
                 <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
               </TouchableOpacity>
-            </View>
+            </TouchableOpacity>
           ))
         )}
         <View style={{ height: 60 }} />
       </ScrollView>
+      <UserProfileCard target={profileTarget} onClose={() => setProfileTarget(null)} />
     </SafeAreaView>
   );
 }

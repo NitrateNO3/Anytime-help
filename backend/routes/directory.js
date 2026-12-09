@@ -57,6 +57,11 @@ router.get('/', auth, async (req, res) => {
       .lean();
       
     const total = await Directory.countDocuments(query);
+
+    // The contact's own app profile photo (matched by phone number), shown as their DP
+    const { userPhotosFor, normalizePhone } = require('../utils/officialAccess');
+    const byPhone = await userPhotosFor(directories).catch(() => ({}));
+    for (const d of directories) d.photo = byPhone[normalizePhone(d.phone)] || '';
     
     if (!req.query.page && !req.query.limit) return res.json(directories);
     

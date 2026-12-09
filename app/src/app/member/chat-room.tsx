@@ -1363,19 +1363,15 @@ export default function MemberChatRoomScreen() {
         {!isMe && (
           <View style={styles.avatarSlot}>
             {item.firstOfGroup && (
-              <Pressable
-                disabled={info.isAdmin || !info.senderId}
-                onPress={() => { Keyboard.dismiss(); setProfileTarget({ id: info.senderId, name: info.fullName, photo: info.photo }); }}
-                hitSlop={6}
-              >
-                <ProfileAvatar
-                  uri={info.photo}
-                  size={30}
-                  name={info.fullName}
-                  style={{ backgroundColor: info.color }}
-                  fallback={<Text style={[styles.avatarText, info.isAdmin && { color: '#FBBF24' }]}>{getSenderInitials(info.fullName)}</Text>}
-                />
-              </Pressable>
+              <ProfileAvatar
+                uri={info.photo}
+                size={30}
+                name={info.fullName}
+                style={{ backgroundColor: info.color }}
+                fallback={<Text style={[styles.avatarText, info.isAdmin && { color: '#FBBF24' }]}>{getSenderInitials(info.fullName)}</Text>}
+                // Tap opens the person's profile card (name, photo, and more for those allowed)
+                onPress={info.isAdmin || !info.senderId ? undefined : () => { Keyboard.dismiss(); setProfileTarget({ id: info.senderId, name: info.fullName, photo: info.photo }); }}
+              />
             )}
           </View>
         )}
