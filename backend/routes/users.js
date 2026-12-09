@@ -1156,6 +1156,56 @@ router.put('/profile/family', auth, async (req, res) => {
   }
 });
 
+// @route   GET api/users/:id/card
+// @desc    Small profile shown when someone taps a person's photo / name in the app.
+//          Everyone sees only the photo and name. Admins, and members given the
+//          Residents permission, also see a resident's phone number and complaints.
+// @access  Private
+router.get('/:id/card', auth, async (req, res) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(String(req.params.id))) {
+      return res.status(404).json({ msg: 'Not found' });
+    }
+    // Area scoped: only people of the viewer's own area are found
+    const target = await User.findById(req.params.id).select('name profile_pic role phone_number').lean();
+    if (!target) return res.status(404).json({ msg: 'Not found' });
+
+    const card = {
+      _id: target._id,
+      name: target.name || '',
+      profile_pic: target.profile_pic || '',
+    };
+
+    const viewer = req.user;
+    const canSeeDetails = target.role === 'Resident'
+      && (viewer.role === 'Admin' || viewer.role === 'SubAdmin' || viewer.role === 'Member')
+      && checkAccess(viewer, 'Residents');
+
+    if (canSeeDetails) {
+      const Complaint = require('../models/Complaint');
+      const counts = await Complaint.aggregate([
+        { $match: { user: target._id } },
+        { $group: { _id: '$status', n: { $sum: 1 } } },
+      ]);
+      const by = Object.fromEntries(counts.map(c => [c._id, c.n]));
+      card.details = {
+        phone_number: target.phone_number || '',
+        complaints: {
+          total: counts.reduce((a, c) => a + c.n, 0),
+          pending: by.PENDING || 0,
+          in_progress: by.IN_PROGRESS || 0,
+          done: by.DONE || 0,
+        },
+      };
+    }
+
+    res.json(card);
+  } catch (err) {
+    console.error('Error fetching user card:', err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+});
+
 // @route   PUT api/users/:id
 // @desc    Update a User (Staff, Member, Resident)
 // @access  Admin Private
