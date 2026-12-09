@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator, Share, Platform, RefreshControl, TextInput, KeyboardAvoidingView, Keyboard, Animated, Pressable } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator, Share, Platform, RefreshControl, TextInput, KeyboardAvoidingView, Keyboard, Animated, Pressable, BackHandler } from 'react-native';
 import { AppAlert } from './AppAlert';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import ChannelComposer, { ChannelLocalMedia } from './ChannelComposer';
-import { VoiceNotePlayer, VideoTile, VideoViewer, pauseVoiceNotes } from './chat/ChatMedia';
+import { VoiceNotePlayer, VideoTile, VideoViewer, ImageViewer, pauseVoiceNotes } from './chat/ChatMedia';
+import OfficialInfo from './OfficialInfo';
+import { ChannelInfoMedia } from './ChannelInfo';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
 import { useTabBarBottom, useTabBarSpace } from './GlassTabBar';
@@ -37,6 +39,7 @@ export interface OfficialProfileData {
   verified: boolean;
   followers_count: number;
   is_following: boolean;
+  is_mine?: boolean;
   photo?: string;
 }
 
@@ -170,6 +173,15 @@ export default function OfficialProfile({
   // Height of the floating glass composer; the posts scroll behind it
   const [composerHeight, setComposerHeight] = useState(66);
   const [posts, setPosts] = useState<OfficialPost[]>([]);
+  // Photos and videos from the loaded posts (newest first), for the info page
+  const infoMedia = useMemo<ChannelInfoMedia[]>(() => {
+    const out: ChannelInfoMedia[] = [];
+    for (const p of posts) {
+      if (p.image_url) out.push({ id: `${p._id}-img`, type: 'image', url: p.image_url });
+      if (p.media?.type === 'video' && p.media.url) out.push({ id: `${p._id}-vid`, type: 'video', url: p.media.url });
+    }
+    return out;
+  }, [posts]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -181,7 +193,18 @@ export default function OfficialProfile({
   const [draft, setDraft] = useState('');
   // Full-screen video from a post
   const [viewerVideo, setViewerVideo] = useState<string | null>(null);
+  const [viewerImage, setViewerImage] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
+
+  // Official info page (tap the photo / name in the header)
+  const [showInfo, setShowInfo] = useState(false);
+  useEffect(() => { setShowInfo(false); }, [official._id]);
+  // Android back closes the info page first (added last, so it runs before the screen's own)
+  useEffect(() => {
+    if (!showInfo) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setShowInfo(false); return true; });
+    return () => sub.remove();
+  }, [showInfo]);
 
   // The floating tab bar hides while the keyboard is open, so only leave room for it otherwise
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -453,20 +476,29 @@ export default function OfficialProfile({
         <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="chevron-back" size={22} color="#0F172A" />
         </TouchableOpacity>
-        <ProfileAvatar
-          uri={official.photo}
-          size={40}
-          name={official.name}
-          style={{ backgroundColor: avatarBg }}
-          fallback={<Text style={[styles.avatarText, { color: avatarFg }]}>{initials}</Text>}
-        />
-        <View style={{ flex: 1, marginHorizontal: 10 }}>
-          <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={1}>{official.name}</Text>
-            {official.verified && <VerifiedBadge size={16} style={{ marginLeft: 4 }} />}
+        {/* Photo and name open the official info page */}
+        <TouchableOpacity
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+          activeOpacity={0.7}
+          onPress={() => { Keyboard.dismiss(); setShowInfo(true); }}
+          accessibilityRole="button"
+          accessibilityLabel={`${official.name}, official info`}
+        >
+          <ProfileAvatar
+            uri={official.photo}
+            size={40}
+            name={official.name}
+            style={{ backgroundColor: avatarBg }}
+            fallback={<Text style={[styles.avatarText, { color: avatarFg }]}>{initials}</Text>}
+          />
+          <View style={{ flex: 1, marginHorizontal: 10 }}>
+            <View style={styles.nameRow}>
+              <Text style={styles.name} numberOfLines={1}>{official.name}</Text>
+              {official.verified && <VerifiedBadge size={16} style={{ marginLeft: 4 }} />}
+            </View>
+            <Text style={styles.meta} numberOfLines={1}>{metaText}</Text>
           </View>
-          <Text style={styles.meta} numberOfLines={1}>{metaText}</Text>
-        </View>
+        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.followBtn, official.is_following ? styles.followingBtn : styles.notFollowingBtn]}
           onPress={onToggleFollow}
@@ -546,6 +578,32 @@ export default function OfficialProfile({
         />
       )}
 
+      {showInfo && (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 20, elevation: 20 }]}>
+          <OfficialInfo
+            name={official.name}
+            photo={official.photo}
+            initials={initials}
+            avatarBg={avatarBg}
+            avatarFg={avatarFg}
+            verified={!!official.verified}
+            designation={official.designation}
+            ward={official.ward}
+            bio={official.bio}
+            followersCount={official.followers_count || 0}
+            isFollowing={!!official.is_following}
+            isMine={!!official.is_mine}
+            followLoading={followLoading}
+            media={infoMedia}
+            onBack={() => setShowInfo(false)}
+            onToggleFollow={onToggleFollow}
+            onOpenImage={setViewerImage}
+            onOpenVideo={(uri) => { pauseVoiceNotes(); setViewerVideo(uri); }}
+          />
+        </View>
+      )}
+
+      <ImageViewer uri={viewerImage} onClose={() => setViewerImage(null)} />
       <VideoViewer uri={viewerVideo} onClose={() => setViewerVideo(null)} />
     </KeyboardAvoidingView>
   );

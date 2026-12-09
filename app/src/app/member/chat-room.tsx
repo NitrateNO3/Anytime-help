@@ -11,6 +11,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator, StatusBar, Keyboard, Animated, Easing, BackHandler, AppState, Modal, LayoutAnimation, Linking, PanResponder, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
 import ProfileAvatar from '../../components/ProfileAvatar';
+import UserProfileCard, { ProfileCardTarget } from '../../components/UserProfileCard';
 import GlassSurface from '../../components/GlassSurface';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -362,6 +363,8 @@ export default function MemberChatRoomScreen() {
   const [replyingTo, setReplyingTo] = useState<ChatMessageItem | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessageItem | null>(null);
   const [actionMessage, setActionMessage] = useState<ChatMessageItem | null>(null);
+  // Profile card of the person whose photo / name was tapped
+  const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
 
   // Video / voice note
   const [attachOpen, setAttachOpen] = useState(false);
@@ -1360,13 +1363,19 @@ export default function MemberChatRoomScreen() {
         {!isMe && (
           <View style={styles.avatarSlot}>
             {item.firstOfGroup && (
-              <ProfileAvatar
-                uri={info.photo}
-                size={30}
-                name={info.fullName}
-                style={{ backgroundColor: info.color }}
-                fallback={<Text style={[styles.avatarText, info.isAdmin && { color: '#FBBF24' }]}>{getSenderInitials(info.fullName)}</Text>}
-              />
+              <Pressable
+                disabled={info.isAdmin || !info.senderId}
+                onPress={() => { Keyboard.dismiss(); setProfileTarget({ id: info.senderId, name: info.fullName, photo: info.photo }); }}
+                hitSlop={6}
+              >
+                <ProfileAvatar
+                  uri={info.photo}
+                  size={30}
+                  name={info.fullName}
+                  style={{ backgroundColor: info.color }}
+                  fallback={<Text style={[styles.avatarText, info.isAdmin && { color: '#FBBF24' }]}>{getSenderInitials(info.fullName)}</Text>}
+                />
+              </Pressable>
             )}
           </View>
         )}
@@ -1385,7 +1394,11 @@ export default function MemberChatRoomScreen() {
         >
           {showHeader && (
             <View style={styles.senderHeader}>
-              <Text style={[styles.senderName, { color: info.color === '#0F172A' ? '#B45309' : info.color }]} numberOfLines={1}>
+              <Text
+                style={[styles.senderName, { color: info.color === '#0F172A' ? '#B45309' : info.color }]}
+                numberOfLines={1}
+                onPress={info.isAdmin || !info.senderId ? undefined : () => { Keyboard.dismiss(); setProfileTarget({ id: info.senderId, name: info.fullName, photo: info.photo }); }}
+              >
                 {info.label}
               </Text>
               {info.designation ? <Text style={styles.senderDesignation} numberOfLines={1}>{info.designation}</Text> : null}
@@ -1930,6 +1943,7 @@ export default function MemberChatRoomScreen() {
 
       <ImageViewer uri={imageUri} onClose={() => setImageUri(null)} />
       <VideoViewer uri={videoUri} onClose={() => setVideoUri(null)} />
+      <UserProfileCard target={profileTarget} onClose={() => setProfileTarget(null)} />
     </SafeAreaView>
   );
 }

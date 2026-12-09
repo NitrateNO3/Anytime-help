@@ -12,6 +12,7 @@ import { socketAuth } from '../utils/socketAuth';
 import StoriesBar, { refreshStoriesBar } from './StoriesBar';
 import OfficialProfile from './OfficialProfile';
 import ChannelInfo, { ChannelInfoMedia } from './ChannelInfo';
+import UserProfileCard, { ProfileCardTarget } from './UserProfileCard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
@@ -331,6 +332,8 @@ function CommunityScreenContent({
   const [messages, setMessages] = useState<CommunityMessageItem[]>([]);
   // Channel info page (tap the logo / name in a channel's header)
   const [showChannelInfo, setShowChannelInfo] = useState(false);
+  // Profile card of the person whose photo / name was tapped
+  const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
   const showChannelInfoRef = useRef(false);
   useEffect(() => { showChannelInfoRef.current = showChannelInfo; }, [showChannelInfo]);
   // Photos and videos posted in the open channel, newest first, for its info page
@@ -1360,6 +1363,8 @@ function CommunityScreenContent({
                 const senderName = item.sender_name || (isAdmin ? 'Admin' : 'Member');
                 const initials = getSenderInitials(senderName);
                 const avatarColor = getAvatarColor(senderName, isAdmin);
+                const senderId: string = typeof item.sender === 'object' && item.sender ? String(item.sender._id || '') : String(item.sender || '');
+                const senderPhoto: string | null = typeof item.sender === 'object' ? item.sender?.profile_pic || null : null;
 
                 const deletable = canDeleteMessage(item);
 
@@ -1373,13 +1378,20 @@ function CommunityScreenContent({
                   >
                     <View style={styles.messageHeaderRow}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <ProfileAvatar
-                          uri={typeof item.sender === 'object' ? item.sender?.profile_pic : null}
-                          size={28}
-                          name={senderName}
-                          style={[styles.msgAvatarCircle, { backgroundColor: avatarColor.bg }]}
-                          fallback={<Text style={[styles.msgAvatarText, { color: avatarColor.text }]}>{initials}</Text>}
-                        />
+                        <TouchableOpacity
+                          activeOpacity={0.7}
+                          disabled={isAdmin || !senderId}
+                          onPress={() => setProfileTarget({ id: senderId, name: senderName, photo: senderPhoto })}
+                          hitSlop={6}
+                        >
+                          <ProfileAvatar
+                            uri={senderPhoto}
+                            size={28}
+                            name={senderName}
+                            style={[styles.msgAvatarCircle, { backgroundColor: avatarColor.bg }]}
+                            fallback={<Text style={[styles.msgAvatarText, { color: avatarColor.text }]}>{initials}</Text>}
+                          />
+                        </TouchableOpacity>
                         <View style={styles.senderPill}>
                           <Ionicons 
                             name={isAdmin ? "shield-checkmark" : "person"} 
@@ -1504,6 +1516,7 @@ function CommunityScreenContent({
               onToggleFollow={() => activeParentComm && handleToggleFollow(activeSection, activeParentComm)}
               onOpenImage={(uri) => setViewerImage(uri)}
               onOpenVideo={(uri) => { pauseVoiceNotes(); setViewerVideo(uri); }}
+              onOpenAdmin={(a) => setProfileTarget({ id: a._id, name: a.name, photo: a.profile_pic })}
             />
           </SafeAreaView>
         </View>
@@ -1511,6 +1524,7 @@ function CommunityScreenContent({
 
       <ImageViewer uri={viewerImage} onClose={() => setViewerImage(null)} />
       <VideoViewer uri={viewerVideo} onClose={() => setViewerVideo(null)} />
+      <UserProfileCard target={profileTarget} onClose={() => setProfileTarget(null)} />
     </SafeAreaView>
   );
 }

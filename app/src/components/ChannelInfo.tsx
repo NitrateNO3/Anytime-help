@@ -43,6 +43,8 @@ interface Props {
   onToggleFollow: () => void;
   onOpenImage: (uri: string) => void;
   onOpenVideo: (uri: string) => void;
+  // Tap on an admin: opens their profile card
+  onOpenAdmin?: (admin: ChannelInfoAdmin) => void;
 }
 
 const GRID_GAP = 4;
@@ -183,7 +185,13 @@ export default function ChannelInfo(p: Props) {
               const nm = a.name || t('community.member', { defaultValue: 'Member' });
               const sub = a.designation || a.role || '';
               return (
-                <View key={a._id || String(i)} style={[s.adminRow, i > 0 && s.adminDivider]}>
+                <TouchableOpacity
+                  key={a._id || String(i)}
+                  style={[s.adminRow, i > 0 && s.adminDivider]}
+                  activeOpacity={0.7}
+                  disabled={!p.onOpenAdmin || !a._id}
+                  onPress={() => p.onOpenAdmin?.(a)}
+                >
                   <ProfileAvatar
                     uri={a.profile_pic || undefined}
                     size={40}
@@ -195,7 +203,8 @@ export default function ChannelInfo(p: Props) {
                     <Text style={s.adminName} numberOfLines={1}>{nm}</Text>
                     {!!sub && <Text style={s.adminSub} numberOfLines={1}>{sub}</Text>}
                   </View>
-                </View>
+                  {!!p.onOpenAdmin && <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />}
+                </TouchableOpacity>
               );
             })}
           </View>
@@ -216,7 +225,7 @@ function InfoRow({ icon, text, color = '#334155' }: { icon: keyof typeof Ionicon
   );
 }
 
-const s = StyleSheet.create({
+export const infoStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F4F6FA' },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#EEF1F6' },
   backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9', marginRight: 10 },
@@ -248,3 +257,5 @@ const s = StyleSheet.create({
   adminName: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   adminSub: { fontSize: 13, color: '#64748B', marginTop: 1 },
 });
+
+const s = infoStyles;
