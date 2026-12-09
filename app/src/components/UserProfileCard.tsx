@@ -6,7 +6,8 @@
 // - admins, and members given the Residents permission, looking at a resident:
 //   also the phone number and how many complaints they raised.
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Modal, Pressable, TouchableOpacity, ActivityIndicator, Linking, Image } from 'react-native';
+import { View, Text, StyleSheet, Modal, Pressable, TouchableOpacity, Linking } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
@@ -38,6 +39,10 @@ interface CardData {
   };
 }
 
+// Cards already opened in this session: tapping the same person again opens
+// instantly with everything filled in. Refreshed quietly in the background.
+const cardCache = new Map<string, CardData>();
+
 const initialsOf = (name: string) => {
   const parts = (name || '').trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return '?';
@@ -48,25 +53,25 @@ export default function UserProfileCard({ target, onClose }: { target: ProfileCa
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<CardData | null>(null);
-  const [loading, setLoading] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
 
+  // No spinner: the card opens at once with the name and photo it was given
+  // (or the saved copy); the extra details slot in when they arrive.
   useEffect(() => {
-    setData(null);
     setPhotoOpen(false);
-    if (!target?.id) return;
+    const id = target?.id;
+    setData(id ? cardCache.get(id) || null : null);
+    if (!id) return;
     let cancelled = false;
-    setLoading(true);
     (async () => {
       try {
         const token = await SecureStore.getItemAsync('userToken');
-        const res = await axios.get(`${API_URL}/users/${target.id}/card`, { headers: { 'x-auth-token': token || '' } });
+        const res = await axios.get(`${API_URL}/users/${id}/card`, { headers: { 'x-auth-token': token || '' } });
+        if (res.data) cardCache.set(id, res.data);
         if (!cancelled) setData(res.data);
       } catch (err) {
         // Keep showing the name / photo we already have
         console.log('Could not load profile card:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -88,7 +93,7 @@ export default function UserProfileCard({ target, onClose }: { target: ProfileCa
 
           {photoOpen && !!photo ? (
             <TouchableOpacity activeOpacity={0.9} onPress={() => setPhotoOpen(false)}>
-              <Image source={{ uri: photo }} style={st.bigPhoto} resizeMode="cover" />
+              <Image source={{ uri: photo }} style={st.bigPhoto} contentFit="cover" cachePolicy="memory-disk" transition={0} />
             </TouchableOpacity>
           ) : (
             <View style={{ alignSelf: 'center' }}>
@@ -121,9 +126,7 @@ export default function UserProfileCard({ target, onClose }: { target: ProfileCa
             </TouchableOpacity>
           )}
 
-          {loading && !data ? (
-            <ActivityIndicator color="#2563EB" style={{ marginTop: 16 }} />
-          ) : details ? (
+          {details ? (
             <>
 
               <View style={st.complaintsCard}>

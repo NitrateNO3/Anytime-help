@@ -1158,8 +1158,9 @@ router.put('/profile/family', auth, async (req, res) => {
 
 // @route   GET api/users/:id/card
 // @desc    Small profile shown when someone taps a person's photo / name in the app.
-//          Everyone sees only the photo and name. Admins, and members given the
-//          Residents permission, also see a resident's phone number and complaints.
+//          Everyone sees only the photo and name. Admins and members given the
+//          Residents permission also see a resident's phone number and complaints;
+//          members given All Complaints see them for any resident or member.
 // @access  Private
 router.get('/:id/card', auth, async (req, res) => {
   try {
@@ -1177,9 +1178,17 @@ router.get('/:id/card', auth, async (req, res) => {
     };
 
     const viewer = req.user;
-    const canSeeDetails = target.role === 'Resident'
+    const isSelf = String(viewer._id) === String(target._id);
+    const perms = viewer.permissions || [];
+    // Residents permission: a resident's details (same people as the Residents list)
+    const viaResidents = target.role === 'Resident'
       && (viewer.role === 'Admin' || viewer.role === 'SubAdmin' || viewer.role === 'Member')
       && checkAccess(viewer, 'Residents');
+    // All Complaints permission: a member already sees everyone's complaints (with the
+    // reporter's number), so the card of any resident or member shows them too
+    const viaAllComplaints = viewer.role === 'Member' && perms.includes('All Complaints')
+      && (target.role === 'Resident' || target.role === 'Member') && !isSelf;
+    const canSeeDetails = viaResidents || viaAllComplaints;
 
     if (canSeeDetails) {
       const Complaint = require('../models/Complaint');
