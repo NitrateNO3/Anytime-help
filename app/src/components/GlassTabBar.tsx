@@ -12,7 +12,7 @@
 // It is rendered by the layout next to <Tabs> (not inside it), so Android can
 // blur the screens without also blurring the bar itself.
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore, RefObject, ComponentRef } from 'react';
-import { View, Text, StyleSheet, Platform, PanResponder, Keyboard, LayoutChangeEvent, GestureResponderEvent } from 'react-native';
+import { View, Text, StyleSheet, Platform, PanResponder, Keyboard, AppState,LayoutChangeEvent, GestureResponderEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -111,8 +111,20 @@ export default function GlassTabBar({ basePath, blurTarget }: {
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const s = Keyboard.addListener(showEvt, () => setKeyboardOpen(true));
     const h = Keyboard.addListener(hideEvt, () => setKeyboardOpen(false));
-    return () => { s.remove(); h.remove(); };
+    // iOS can skip "will hide" (keyboard closed inside a modal such as the story
+    // composer, or while a screen was leaving), which left the bar hidden for good.
+    // "Did hide" and a check on return to the app put it back.
+    const h2 = Platform.OS === 'ios' ? Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false)) : null;
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && !Keyboard.isVisible()) setKeyboardOpen(false);
+    });
+    return () => { s.remove(); h.remove(); h2?.remove(); app.remove(); };
   }, []);
+
+  // Moving to another screen: if no keyboard is actually up, show the bar
+  useEffect(() => {
+    if (!Keyboard.isVisible()) setKeyboardOpen(false);
+  }, [pathname]);
 
   // ----- pill geometry -----
   const tabWidth = barWidth > 0 ? (barWidth - BAR_PAD * 2) / TABS.length : 0;

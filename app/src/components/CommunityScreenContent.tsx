@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, StyleSheet, ScrollView, Platform, ActivityIndicator, StatusBar, TouchableOpacity, RefreshControl, BackHandler, TextInput, FlatList, KeyboardAvoidingView, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Platform, ActivityIndicator, StatusBar, TouchableOpacity, RefreshControl, BackHandler, TextInput, FlatList, KeyboardAvoidingView, Animated, Easing, Keyboard } from 'react-native';
 import { AppAlert } from './AppAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +11,7 @@ import { io, Socket } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
 import StoriesBar, { refreshStoriesBar } from './StoriesBar';
 import OfficialProfile from './OfficialProfile';
+import ChannelInfo, { ChannelInfoMedia } from './ChannelInfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import VerifiedBadge from './VerifiedBadge';
 import ProfileAvatar from './ProfileAvatar';
@@ -34,6 +35,9 @@ interface CommunitySectionItem {
   verified?: boolean;
   followers_count?: number;
   assigned_count?: number;
+  followers_can_post?: boolean;
+  // Channel admins (people the admin lets post here), as the server sends them
+  assigned_members?: { _id: string; name?: string; designation?: string; role?: string; profile_pic?: string }[];
   last_message?: {
     text: string;
     sender_name: string;
@@ -325,6 +329,21 @@ function CommunityScreenContent({
   const [activeSection, setActiveSection] = useState<CommunitySectionItem | null>(null);
   const [activeParentComm, setActiveParentComm] = useState<CommunityItem | null>(null);
   const [messages, setMessages] = useState<CommunityMessageItem[]>([]);
+  // Channel info page (tap the logo / name in a channel's header)
+  const [showChannelInfo, setShowChannelInfo] = useState(false);
+  const showChannelInfoRef = useRef(false);
+  useEffect(() => { showChannelInfoRef.current = showChannelInfo; }, [showChannelInfo]);
+  // Photos and videos posted in the open channel, newest first, for its info page
+  const channelInfoMedia = useMemo<ChannelInfoMedia[]>(() => {
+    const out: (ChannelInfoMedia & { at: number })[] = [];
+    for (const m of messages) {
+      const a = channelMediaOf(m);
+      if (a && a.url && (a.type === 'image' || a.type === 'video')) {
+        out.push({ id: m._id, type: a.type, url: a.url, at: new Date(m.createdAt).getTime() || 0 });
+      }
+    }
+    return out.sort((x, y) => y.at - x.at);
+  }, [messages]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [requiresFollow, setRequiresFollow] = useState(false);
   const [userAccess, setUserAccess] = useState<any>(null);
@@ -450,11 +469,21 @@ function CommunityScreenContent({
   // it comes back on the list. The host screen (staff home) hides its own bar.
   const insideView = !!activeSection || !!activeOfficial || directChatPending;
   const tabBarHideKey = useRef(`community#${Math.random().toString(36).slice(2, 10)}`).current;
+  // Only the screen the user is looking at may hide the bar. A copy of this screen
+  // left open in the background (for example under a notification-opened page)
+  // must not keep the bar hidden on the one in front.
+  const [screenFocused, setScreenFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setScreenFocused(true);
+      return () => setScreenFocused(false);
+    }, [])
+  );
   useEffect(() => {
     if (!hasTabBar || embeddedStaffChat) return;
     navigation.setOptions({ tabBarStyle: insideView ? { display: 'none' } : undefined } as any);
-    setTabBarHidden(tabBarHideKey, insideView);
-  }, [insideView, hasTabBar, embeddedStaffChat, navigation, tabBarHideKey]);
+    setTabBarHidden(tabBarHideKey, insideView && screenFocused);
+  }, [insideView, screenFocused, hasTabBar, embeddedStaffChat, navigation, tabBarHideKey]);
   // Leaving the screen always gives the bar back
   useEffect(() => () => setTabBarHidden(tabBarHideKey, false), [tabBarHideKey]);
 
@@ -520,6 +549,10 @@ function CommunityScreenContent({
           setActiveOfficialId(null);
           return true;
         }
+        if (activeSectionRef.current && showChannelInfoRef.current) {
+          setShowChannelInfo(false);
+          return true;
+        }
         if (activeSectionRef.current) {
           if (leaveOnChatBackRef.current) leaveScreen();
           else setActiveSection(null);
@@ -537,6 +570,8 @@ function CommunityScreenContent({
   useEffect(() => {
     activeSectionRef.current = activeSection;
   }, [activeSection]);
+  // A different channel (or none) always opens on its chat, not on the info page
+  useEffect(() => { setShowChannelInfo(false); }, [activeSection?._id]);
 
   useEffect(() => {
     const socket = io(SOCKET_URL, { ...socketAuth, 
@@ -1032,17 +1067,29 @@ function CommunityScreenContent({
           <Ionicons name="chevron-back" size={22} color="#0F172A" />
         </TouchableOpacity>
 
-        <ProfileAvatar
-          uri={activeSection.logo || undefined}
-          size={40}
-          name={activeSection.name}
-          style={{ backgroundColor: '#E0E7FF' }}
-          fallback={<Text style={styles.headerAvatarText}>{getSenderInitials(activeSection.name, 'C')}</Text>}
-        />
+        {/* Logo and name open the channel info page */}
+        <TouchableOpacity
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+          activeOpacity={0.7}
+          onPress={() => { Keyboard.dismiss(); setShowChannelInfo(true); }}
+          accessibilityRole="button"
+          accessibilityLabel={`${activeSection.name}, channel info`}
+        >
+          <ProfileAvatar
+            uri={activeSection.logo || undefined}
+            size={40}
+            name={activeSection.name}
+            style={{ backgroundColor: '#E0E7FF' }}
+            fallback={<Text style={styles.headerAvatarText}>{getSenderInitials(activeSection.name, 'C')}</Text>}
+          />
 
-        <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle} numberOfLines={1}>{activeSection.name}</Text>
-        </View>
+          <View style={styles.headerTitleWrap}>
+            <Text style={styles.headerTitle} numberOfLines={1}>{activeSection.name}</Text>
+            <Text style={styles.headerSubTitle} numberOfLines={1}>
+              {t('community.tapForInfo', { defaultValue: 'Tap here for channel info' })}
+            </Text>
+          </View>
+        </TouchableOpacity>
       </View>
       )}
 
@@ -1434,6 +1481,34 @@ function CommunityScreenContent({
         </KeyboardAvoidingView>
       )}
 
+      {activeSection && showChannelInfo && (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 20, elevation: 20 }]}>
+          <SafeAreaView edges={embeddedStaffChat ? ['bottom'] : undefined} style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+            <ChannelInfo
+              name={activeSection.name}
+              logo={activeSection.logo}
+              initials={getSenderInitials(activeSection.name, 'C')}
+              verified={!!(activeSection.verified ?? activeSection.section_type === 'announcement')}
+              communityName={activeParentComm?.name}
+              description={activeSection.description}
+              followersCount={activeSection.followers_count || 0}
+              createdAt={activeSection.createdAt}
+              isStaffChat={isStaffChat}
+              followersCanPost={!!activeSection.followers_can_post}
+              isFollowing={!!activeSection.user_access?.is_following}
+              canPost={!!(userAccess?.can_send ?? activeSection.user_access?.can_send)}
+              followLoading={followingActionId === activeSection._id}
+              admins={(activeSection.assigned_members || []).filter(a => a && typeof a === 'object')}
+              media={channelInfoMedia}
+              onBack={() => setShowChannelInfo(false)}
+              onToggleFollow={() => activeParentComm && handleToggleFollow(activeSection, activeParentComm)}
+              onOpenImage={(uri) => setViewerImage(uri)}
+              onOpenVideo={(uri) => { pauseVoiceNotes(); setViewerVideo(uri); }}
+            />
+          </SafeAreaView>
+        </View>
+      )}
+
       <ImageViewer uri={viewerImage} onClose={() => setViewerImage(null)} />
       <VideoViewer uri={viewerVideo} onClose={() => setViewerVideo(null)} />
     </SafeAreaView>
@@ -1483,6 +1558,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
+  },
+  headerSubTitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 1,
   },
 
   contentContainer: {
