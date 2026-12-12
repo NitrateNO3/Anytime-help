@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle, LayoutChangeEvent } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleProp, StyleSheet, View, ViewStyle, LayoutChangeEvent } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -36,8 +37,12 @@ export default function ZoomableImage({ uri, style }: Props) {
   const savedTx = useSharedValue(0);
   const savedTy = useSharedValue(0);
 
+  // Spinner only while an image that is not cached yet downloads
+  const [loading, setLoading] = useState(true);
+
   // Reset zoom whenever a different image is opened.
   useEffect(() => {
+    setLoading(true);
     scale.value = 1;
     savedScale.value = 1;
     tx.value = 0;
@@ -176,7 +181,26 @@ export default function ZoomableImage({ uri, style }: Props) {
     <GestureHandlerRootView style={[styles.root, style]}>
       <GestureDetector gesture={gesture}>
         <View style={styles.fill} onLayout={onLayout} collapsable={false}>
-          <Animated.Image source={{ uri }} style={[styles.fill, animatedStyle]} resizeMode="contain" />
+          {/* expo-image shares its cache with the home banners and lists (which
+              already downloaded these images), so the photo opens instantly
+              instead of downloading the full file again. */}
+          <Animated.View style={[styles.fill, animatedStyle]}>
+            <ExpoImage
+              source={{ uri }}
+              style={styles.fill}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              priority="high"
+              transition={120}
+              onLoad={() => setLoading(false)}
+              onError={() => setLoading(false)}
+            />
+          </Animated.View>
+          {loading && (
+            <View style={styles.loader} pointerEvents="none">
+              <ActivityIndicator size="large" color="#FFFFFF" />
+            </View>
+          )}
         </View>
       </GestureDetector>
     </GestureHandlerRootView>
@@ -186,4 +210,5 @@ export default function ZoomableImage({ uri, style }: Props) {
 const styles = StyleSheet.create({
   root: { width: '100%', height: '100%', overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
+  loader: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
 });
