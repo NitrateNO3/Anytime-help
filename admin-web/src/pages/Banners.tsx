@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { Trash2, Upload, Image as ImageIcon } from 'lucide-react';
+import { Trash2, Upload, Image as ImageIcon, ListOrdered } from 'lucide-react';
+import ReorderBannersModal from '../components/ReorderBannersModal';
 import '../index.css';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -11,6 +12,7 @@ export default function Banners({ embedded = false }: { embedded?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isReorderOpen, setIsReorderOpen] = useState(false);
 
   const adminUserStr = localStorage.getItem('adminUser');
   const adminUser = adminUserStr ? JSON.parse(adminUserStr) : null;
@@ -60,6 +62,18 @@ export default function Banners({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
+  const saveOrder = async (ids: string[]) => {
+    try {
+      await axios.put(`${API_URL}/banners/reorder`, { ids });
+      toast.success('Banner order saved');
+      setIsReorderOpen(false);
+      fetchBanners();
+    } catch (error) {
+      console.error(error);
+      toast.error('Could not save the order. Please try again.');
+    }
+  };
+
   const confirmDelete = (id: string) => {
     setDeleteId(id);
   };
@@ -86,7 +100,18 @@ export default function Banners({ embedded = false }: { embedded?: boolean }) {
           <p className="page-subtitle">Upload and manage banners for the app login screen</p>
         </div>
         
-        <div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {!isSubAdmin && banners.length > 1 && (
+            <button
+              className="btn btn-outline"
+              onClick={() => setIsReorderOpen(true)}
+              disabled={loading}
+              style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+            >
+              <ListOrdered size={18} />
+              Arrange Order
+            </button>
+          )}
           {!isSubAdmin && (
             <label className="btn btn-primary" style={{ cursor: uploading ? 'not-allowed' : 'pointer' }}>
               <Upload size={18} />
@@ -133,7 +158,7 @@ export default function Banners({ embedded = false }: { embedded?: boolean }) {
                 />
                 <div style={{ padding: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                    Added on {new Date(banner.createdAt).toLocaleDateString()}
+                    #{banners.indexOf(banner) + 1} &middot; Added on {new Date(banner.createdAt).toLocaleDateString()}
                   </span>
                   {!isSubAdmin && (
                     <button 
@@ -170,6 +195,19 @@ export default function Banners({ embedded = false }: { embedded?: boolean }) {
           </div>
         </div>
       )}
+
+      <ReorderBannersModal
+        open={isReorderOpen}
+        title="Arrange Login Screen Banners"
+        items={banners.map((b, i) => ({
+          id: b._id,
+          image: b.url,
+          label: `Banner ${i + 1}`,
+          sub: `Added on ${new Date(b.createdAt).toLocaleDateString()}`,
+        }))}
+        onClose={() => setIsReorderOpen(false)}
+        onSave={saveOrder}
+      />
     </div>
   );
 }

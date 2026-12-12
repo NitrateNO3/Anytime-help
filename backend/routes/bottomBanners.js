@@ -4,6 +4,7 @@ const multer = require('multer');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const BottomBanner = require('../models/BottomBanner');
 const bannerAdmin = require('../middleware/bannerAdmin');
+const applyBannerOrder = require('../utils/applyBannerOrder');
 
 // Who may change these banners
 const canManage = bannerAdmin();
@@ -213,6 +214,21 @@ router.post('/bulk-upload', canManage, upload.array('images', 20), async (req, r
   }
 });
 
+
+// @route   PUT /api/bottom-banners/reorder
+// @desc    Save slide order: body { ids: [first, second, ...] }
+// @access  Admin
+router.put('/reorder', canManage, async (req, res) => {
+  try {
+    const ok = await applyBannerOrder(BottomBanner, req.body && req.body.ids);
+    if (!ok) return res.status(400).json({ msg: 'Could not save this order. Please refresh and try again.' });
+    notifySocket(req);
+    res.json({ msg: 'Order saved' });
+  } catch (err) {
+    console.error('Error reordering bottom banners:', err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+});
 
 // @route   PUT /api/bottom-banners/:id
 // @desc    Update bottom banner

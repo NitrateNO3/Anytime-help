@@ -5,6 +5,7 @@ const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const Banner = require('../models/Banner');
 const { cache, clearCachePrefix } = require('../middleware/cache');
 const bannerAdmin = require('../middleware/bannerAdmin');
+const applyBannerOrder = require('../utils/applyBannerOrder');
 
 // Who may change these banners
 const canManage = bannerAdmin();
@@ -24,7 +25,7 @@ router.get('/', cache(300), async (req, res) => {
       const banners = await StaffBanner.find(query).sort({ order: 1, createdAt: -1 });
       return res.json(banners);
     }
-    const banners = await Banner.find().sort({ createdAt: -1 });
+    const banners = await Banner.find().sort({ order: 1, createdAt: -1 });
     res.json(banners);
   } catch (err) {
     console.error(err.message);
@@ -67,6 +68,21 @@ router.post('/upload', canManage, upload.single('image'), async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).send('Server Error during image upload');
+  }
+});
+
+// @route   PUT api/banners/reorder
+// @desc    Save login banner slide order: body { ids: [first, second, ...] }
+// @access  Super Admin
+router.put('/reorder', canManage, async (req, res) => {
+  try {
+    const ok = await applyBannerOrder(Banner, req.body && req.body.ids);
+    if (!ok) return res.status(400).json({ msg: 'Could not save this order. Please refresh and try again.' });
+    clearCachePrefix('/banners');
+    res.json({ msg: 'Order saved' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send('Server Error');
   }
 });
 

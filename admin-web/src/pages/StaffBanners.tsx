@@ -14,8 +14,10 @@ import {
   Users,
   Home,
   Clock,
-  Calendar
+  Calendar,
+  ListOrdered
 } from 'lucide-react';
+import ReorderBannersModal from '../components/ReorderBannersModal';
 import '../index.css';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -256,6 +258,7 @@ export default function StaffBanners({ embedded = false }: { embedded?: boolean 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingBanner, setEditingBanner] = useState<BannerItem | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isReorderOpen, setIsReorderOpen] = useState(false);
 
   // Add Form state
   const [newTitle, setNewTitle] = useState('');
@@ -310,6 +313,18 @@ export default function StaffBanners({ embedded = false }: { embedded?: boolean 
       toast.error(`Failed to load ${tab} banners`);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const saveOrder = async (ids: string[]) => {
+    try {
+      await axios.put(`${API_URL}/staff-banners/reorder`, { ids });
+      toast.success('Banner order saved');
+      setIsReorderOpen(false);
+      fetchBanners(activeTab);
+    } catch (error) {
+      console.error(error);
+      toast.error('Could not save the order. Please try again.');
     }
   };
 
@@ -563,7 +578,18 @@ export default function StaffBanners({ embedded = false }: { embedded?: boolean 
           </p>
         </div>
 
-        <div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {!isSubAdmin && banners.length > 1 && (
+            <button
+              className="btn btn-outline"
+              onClick={() => setIsReorderOpen(true)}
+              disabled={loading}
+              style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+            >
+              <ListOrdered size={18} />
+              Arrange Order
+            </button>
+          )}
           {!isSubAdmin && (
             <button 
               className="btn btn-primary" 
@@ -1135,6 +1161,19 @@ export default function StaffBanners({ embedded = false }: { embedded?: boolean 
           </div>
         </div>
       )}
+      <ReorderBannersModal
+        open={isReorderOpen}
+        title={`Arrange ${audienceLabel(activeTab)} Banners`}
+        items={banners.map((b, i) => ({
+          id: b._id,
+          image: b.url || undefined,
+          label: b.title?.trim() || `Banner ${i + 1}`,
+          sub: b.style === 'card' ? 'Text card' : 'Image banner',
+          inactive: !b.isActive,
+        }))}
+        onClose={() => setIsReorderOpen(false)}
+        onSave={saveOrder}
+      />
     </div>
   );
 }

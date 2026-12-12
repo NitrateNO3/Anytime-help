@@ -8,6 +8,11 @@ const BannerSchema = new mongoose.Schema({
   public_id: {
     type: String,
     required: true,
+  },
+  // Slide position on the login screen, lowest first (set from the admin panel)
+  order: {
+    type: Number,
+    default: 0,
   }
 }, { timestamps: true });
 

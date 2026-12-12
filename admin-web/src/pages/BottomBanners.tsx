@@ -16,8 +16,10 @@ import {
   Layers,
   Sparkles,
   RefreshCw,
-  FolderPlus
+  FolderPlus,
+  ListOrdered
 } from 'lucide-react';
+import ReorderBannersModal from '../components/ReorderBannersModal';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../lib/area';
 import '../index.css';
@@ -67,6 +69,7 @@ export default function BottomBanners({ embedded = false }: BottomBannersProps) 
   const [editingBanner, setEditingBanner] = useState<BottomBannerItem | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [viewingImage, setViewingImage] = useState<string | null>(null);
+  const [isReorderOpen, setIsReorderOpen] = useState(false);
 
   // Multi-selection & Bulk Delete state
   const [selectedBannerIds, setSelectedBannerIds] = useState<string[]>([]);
@@ -452,6 +455,24 @@ export default function BottomBanners({ embedded = false }: BottomBannersProps) 
   const activeCount = banners.filter((b) => b.isActive).length;
 
   // Selection & Bulk Delete helpers
+  // The popup arranges the banners in the current filter. Their new order is
+  // put back into the slots they held in the full list, so banners outside
+  // the filter keep their places.
+  const saveOrder = async (subsetIds: string[]) => {
+    const subset = new Set(subsetIds);
+    const queue = [...subsetIds];
+    const ids = banners.map((b) => (subset.has(b._id) ? queue.shift()! : b._id));
+    try {
+      await axios.put(`${API_BASE}/bottom-banners/reorder`, { ids }, { headers: getHeaders() });
+      toast.success('Banner order saved');
+      setIsReorderOpen(false);
+      fetchBanners();
+    } catch (error) {
+      console.error('Error saving bottom banner order:', error);
+      toast.error('Could not save the order. Please try again.');
+    }
+  };
+
   const isAllSelected = filteredBanners.length > 0 && filteredBanners.every((b) => selectedBannerIds.includes(b._id));
   const isIndeterminate = selectedBannerIds.length > 0 && !isAllSelected;
 
@@ -559,6 +580,19 @@ export default function BottomBanners({ embedded = false }: BottomBannersProps) 
             <RefreshCw size={16} className={loading ? 'spin' : ''} />
             Refresh
           </button>
+
+          {filteredBanners.length > 1 && (
+            <button
+              className="btn btn-outline"
+              onClick={() => setIsReorderOpen(true)}
+              disabled={loading}
+              title="Choose which banner shows first"
+              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '9px 14px' }}
+            >
+              <ListOrdered size={16} />
+              Arrange Order
+            </button>
+          )}
           
           <button 
             className="btn btn-primary"
@@ -1859,6 +1893,19 @@ export default function BottomBanners({ embedded = false }: BottomBannersProps) 
           </div>
         </div>
       )}
+      <ReorderBannersModal
+        open={isReorderOpen}
+        title={activeAudience === 'All' ? 'Arrange Bottom Banners' : `Arrange ${audienceText(activeAudience)} Bottom Banners`}
+        items={filteredBanners.map((b, i) => ({
+          id: b._id,
+          image: b.url,
+          label: b.title?.trim() || `Banner ${i + 1}`,
+          sub: `Shown to: ${audienceText(b.targetAudience)}`,
+          inactive: !b.isActive,
+        }))}
+        onClose={() => setIsReorderOpen(false)}
+        onSave={saveOrder}
+      />
     </div>
   );
 }
