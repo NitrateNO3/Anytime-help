@@ -135,7 +135,7 @@ export function PartnerPromoCard({ promos }: { promos: PartnerPromo[] | null }) 
 export type HomePerks = {
   enabled?: boolean;
   title?: string;
-  perks?: { big: string; sub: string; icon: string; theme: string }[];
+  perks?: { big: string; sub: string; icon: string; theme: string; link?: string }[];
 };
 
 // Same keys and colours as the admin panel (admin-web/src/pages/HomePerks.tsx)
@@ -150,6 +150,13 @@ const PERK_THEMES: Record<string, { bg: string; fg: string }> = {
   red: { bg: '#FEE2E2', fg: '#B91C1C' },
 };
 
+const openPerkLink = (link: string) => {
+  if (!link) return;
+  Linking.openURL(link).catch(() =>
+    Toast.show({ type: 'error', text1: 'Could not open link', position: 'bottom' })
+  );
+};
+
 // data === null: still loading, render nothing
 export function WhyResidentsLove({ data }: { data: HomePerks | null }) {
   if (!data || data.enabled === false) return null;
@@ -161,12 +168,22 @@ export function WhyResidentsLove({ data }: { data: HomePerks | null }) {
       <View style={s.perkGrid}>
         {perks.map((p, i) => {
           const c = PERK_THEMES[p.theme] || PERK_THEMES.green;
+          const link = (p.link || '').trim();
           return (
-            <View key={`${i}-${p.big}`} style={[s.perk, { backgroundColor: c.bg }]}>
-              <View style={s.perkIcon}><Ionicons name={(p.icon || 'star-outline') as any} size={18} color={c.fg} /></View>
+            <TouchableOpacity
+              key={`${i}-${p.big}`}
+              style={[s.perk, { backgroundColor: c.bg }]}
+              activeOpacity={link ? 0.85 : 1}
+              disabled={!link}
+              onPress={() => openPerkLink(link)}
+            >
+              <View style={s.perkTop}>
+                <View style={s.perkIcon}><Ionicons name={(p.icon || 'star-outline') as any} size={18} color={c.fg} /></View>
+                {!!link && <Ionicons name="arrow-forward-circle-outline" size={20} color={c.fg} />}
+              </View>
               <Text style={[s.perkBig, { color: c.fg }]}>{p.big}</Text>
               <Text style={s.perkSub}>{p.sub}</Text>
-            </View>
+            </TouchableOpacity>
           );
         })}
       </View>
@@ -559,7 +576,8 @@ const s = StyleSheet.create({
 
   perkGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
   perk: { width: '48.3%', borderRadius: 20, padding: 14, minHeight: 138 },
-  perkIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  perkTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 },
+  perkIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   perkBig: { fontSize: 19, fontWeight: '900', letterSpacing: -0.3 },
   perkSub: { fontSize: 12.5, color: '#334155', marginTop: 6, lineHeight: 18 },
 

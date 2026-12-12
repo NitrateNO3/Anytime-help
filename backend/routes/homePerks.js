@@ -30,6 +30,16 @@ const DEFAULT = {
 
 let cache = null;
 
+// Only web links, phone and email links may be opened from the app.
+// Returns '' for no link and null for one that is not allowed.
+const cleanLink = (raw) => {
+  const link = String(raw || '').trim().slice(0, 500);
+  if (!link) return '';
+  if (/^(https?:\/\/|tel:|mailto:)/i.test(link)) return link;
+  if (/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(link)) return `https://${link}`;
+  return null;
+};
+
 const load = async () => {
   if (cache) return cache;
   const doc = await AppSetting.findOne({ key: KEY }).lean();
@@ -44,6 +54,7 @@ const clean = (body = {}) => {
       sub: String(p?.sub || '').trim().slice(0, 90),
       icon: ICONS.includes(p?.icon) ? p.icon : ICONS[0],
       theme: THEMES.includes(p?.theme) ? p.theme : THEMES[0],
+      link: cleanLink(p?.link),
     }))
     .filter((p) => p.big || p.sub)
     .slice(0, MAX_PERKS);
@@ -75,6 +86,9 @@ router.put('/', auth, async (req, res) => {
       return res.status(403).json({ msg: 'Only the Super Admin can change this section' });
     }
     const value = clean(req.body);
+    if (value.perks.some((p) => p.link === null)) {
+      return res.status(400).json({ msg: 'A card link must be a website (https://...), tel: or mailto: link' });
+    }
     await AppSetting.findOneAndUpdate(
       { key: KEY },
       { value, updated_by: req.user._id },

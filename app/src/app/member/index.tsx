@@ -28,9 +28,6 @@ import { useTabBarSpace } from '../../components/GlassTabBar';
 const COMPACT_AT = 260;
 const NOTICE_FALLBACK_IMAGE = 'https://anytimehelp-media.s3.ap-southeast-2.amazonaws.com/announcements/1794924123387_nmj7fw1ztnpinocv97rd.jpg';
 
-const comingSoon = () =>
-  Toast.show({ type: 'info', text1: 'Coming soon', text2: 'This feature will be live shortly.', position: 'bottom', visibilityTime: 2000 });
-
 // Featured updates: cards peek so the next one is visible
 const FEATURED_GAP = 12;
 
@@ -76,6 +73,10 @@ export default function MemberHome() {
 
   // Complaint stats & Latest announcement state
   const [stats, setStats] = useState({ pending: 0, inProgress: 0, resolved: 0 });
+  // Complaints overview range: 'all' (cached in the home snapshot) or last 30 days
+  const [statsRange, setStatsRange] = useState<'30' | 'all'>('all');
+  const statsRangeRef = useRef<'30' | 'all'>('all');
+  const [stats30, setStats30] = useState<{ pending: number; inProgress: number; resolved: number } | null>(null);
   const [latestAnnouncement, setLatestAnnouncement] = useState<any>(null);
 
   // Until the first data arrives (from the phone cache or the server) the
@@ -178,7 +179,33 @@ export default function MemberHome() {
     }
   };
 
+  const fetchStats30 = async () => {
+    try {
+      const token = await SecureStore.getItemAsync('userToken');
+      if (!token) return;
+      const res = await axios.get(`${API_URL}/complaints?page=1&limit=1&overall_stats=true&days=30`, {
+        headers: { 'x-auth-token': token }
+      });
+      if (res.data?.stats) {
+        setStats30({
+          pending: Number(res.data.stats.pending) || 0,
+          inProgress: Number(res.data.stats.inProgress) || 0,
+          resolved: Number(res.data.stats.resolved) || 0,
+        });
+      }
+    } catch (e) {
+      console.log('Error fetching member 30-day stats:', e);
+    }
+  };
+
+  const selectStatsRange = (range: '30' | 'all') => {
+    statsRangeRef.current = range;
+    setStatsRange(range);
+    if (range === '30') fetchStats30();
+  };
+
   const fetchStats = async () => {
+    if (statsRangeRef.current === '30') fetchStats30();
     try {
       const token = await SecureStore.getItemAsync('userToken');
       if (token) {
@@ -466,6 +493,8 @@ export default function MemberHome() {
   // Notice posters are often tall: allow down to 0.6 so they are shown whole
   const noticeRatio = useImageRatio(latestAnnouncement?.image || NOTICE_FALLBACK_IMAGE, 16 / 9, 0.6);
 
+  const shownStats = statsRange === '30' ? stats30 : (statsLoaded ? stats : null);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       <StatusBar style={compactVisible ? 'dark' : 'light'} />
@@ -651,33 +680,40 @@ export default function MemberHome() {
               <Text style={styles.trackerTitle}>Complaints overview</Text>
               {!!user?.phase && <Text style={styles.trackerArea} numberOfLines={1}>{user.phase}</Text>}
             </View>
-            {/* 30-day range needs backend support: static for now */}
             <View style={styles.rangeSwitch}>
-              <TouchableOpacity style={styles.rangeBtn} activeOpacity={0.7} onPress={comingSoon}>
-                <Text style={styles.rangeText}>30 days</Text>
+              <TouchableOpacity
+                style={[styles.rangeBtn, statsRange === '30' && styles.rangeBtnOn]}
+                activeOpacity={0.7}
+                onPress={() => selectStatsRange('30')}
+              >
+                <Text style={[styles.rangeText, statsRange === '30' && styles.rangeTextOn]}>30 days</Text>
               </TouchableOpacity>
-              <View style={[styles.rangeBtn, styles.rangeBtnOn]}>
-                <Text style={[styles.rangeText, styles.rangeTextOn]}>All time</Text>
-              </View>
+              <TouchableOpacity
+                style={[styles.rangeBtn, statsRange === 'all' && styles.rangeBtnOn]}
+                activeOpacity={0.7}
+                onPress={() => selectStatsRange('all')}
+              >
+                <Text style={[styles.rangeText, statsRange === 'all' && styles.rangeTextOn]}>All time</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
           <View style={styles.trackerStatsRow}>
             <View style={styles.statCol}>
               <Text style={[styles.statNumber, { color: '#0F172A' }]}>
-                {statsLoaded ? (stats.pending + stats.inProgress + stats.resolved).toLocaleString('en-IN') : '–'}
+                {shownStats ? (shownStats.pending + shownStats.inProgress + shownStats.resolved).toLocaleString('en-IN') : '–'}
               </Text>
               <Text style={styles.statLabel}>Registered</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
-              <Text style={[styles.statNumber, { color: '#15803D' }]}>{statsLoaded ? stats.resolved.toLocaleString('en-IN') : '–'}</Text>
+              <Text style={[styles.statNumber, { color: '#15803D' }]}>{shownStats ? shownStats.resolved.toLocaleString('en-IN') : '–'}</Text>
               <Text style={styles.statLabel}>Resolved</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
               <Text style={[styles.statNumber, { color: '#A16207' }]}>
-                {statsLoaded ? (stats.pending + stats.inProgress).toLocaleString('en-IN') : '–'}
+                {shownStats ? (shownStats.pending + shownStats.inProgress).toLocaleString('en-IN') : '–'}
               </Text>
               <Text style={styles.statLabel}>Pending</Text>
             </View>

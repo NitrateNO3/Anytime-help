@@ -722,6 +722,12 @@ router.get('/', auth, async (req, res) => {
           statsQuery.user = req.user.id;
         }
       }
+      // Optional range for the home "Complaints overview" (e.g. days=30):
+      // counts only complaints raised in the last N days. The list is unchanged.
+      const statsDays = parseInt(req.query.days, 10);
+      if (Number.isFinite(statsDays) && statsDays > 0 && statsDays <= 3650) {
+        statsQuery = { ...statsQuery, created_at: { $gte: new Date(Date.now() - statsDays * 24 * 60 * 60 * 1000) } };
+      }
       [complaints, total, pending, inProgress, resolved] = await Promise.all([
         complaintsQuery,
         Complaint.countDocuments(query),

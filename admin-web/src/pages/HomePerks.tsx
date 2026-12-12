@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { Plus, Trash2, ArrowUp, ArrowDown, Globe, Heart, Check } from 'lucide-react';
+import { Plus, Trash2, ArrowUp, ArrowDown, Globe, Heart, Check, Link as LinkIcon } from 'lucide-react';
 import { API_URL } from '../lib/area';
 import { confirmDialog } from '../components/ConfirmDialog';
 import '../index.css';
@@ -10,7 +10,7 @@ import '../styles/glass.css';
 // "Why residents love Anytime Help" section on the resident/member home
 // screen. Universal (same in every area); only the platform Super Admin edits it.
 
-type Perk = { big: string; sub: string; icon: string; theme: string };
+type Perk = { big: string; sub: string; icon: string; theme: string; link?: string };
 
 // Same colours as the app (components/home/ResidentHomeExtras.tsx PERK_THEMES)
 const THEME_COLORS: Record<string, { bg: string; fg: string; label: string }> = {
@@ -84,7 +84,7 @@ export default function HomePerks() {
   const addPerk = () => {
     if (perks.length >= maxPerks) return;
     const used = new Set(perks.map(p => p.theme));
-    setPerks(list => [...list, { big: '', sub: '', icon: icons[0], theme: themes.find(t => !used.has(t)) || themes[0] }]);
+    setPerks(list => [...list, { big: '', sub: '', icon: icons[0], theme: themes.find(t => !used.has(t)) || themes[0], link: '' }]);
     change();
   };
   const removePerk = async (i: number) => {
@@ -201,6 +201,10 @@ export default function HomePerks() {
                     </select>
                   </div>
                 </div>
+                <div className="form-group" style={{ marginBottom: 0, marginTop: 10 }}>
+                  <label className="form-label">Link when tapped (optional)</label>
+                  <input className="form-input" maxLength={500} placeholder="https://... or tel:+91..." value={p.link || ''} onChange={e => updatePerk(i, { link: e.target.value })} />
+                </div>
               </div>
             );
           })}
@@ -233,6 +237,7 @@ export default function HomePerks() {
                       </div>
                       <div style={{ fontSize: 16, fontWeight: 900, color: c.fg }}>{p.big}</div>
                       <div style={{ fontSize: 12, color: '#334155', marginTop: 4 }}>{p.sub}</div>
+                      {!!p.link?.trim() && <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: c.fg, marginTop: 6 }}><LinkIcon size={12} /> Opens link</div>}
                     </div>
                   );
                 })}
