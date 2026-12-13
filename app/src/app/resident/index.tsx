@@ -24,6 +24,7 @@ import useImageRatio from '../../utils/useImageRatio';
 import { loadHomeSnapshot, saveHomeSnapshot } from '../../utils/homeCache';
 
 import { useTabBarSpace } from '../../components/GlassTabBar';
+import { onUpdateReceived } from '../../services/pushNotifications';
 // Scroll offset after which the compact white header replaces the blue one
 const COMPACT_AT = 260;
 const NOTICE_FALLBACK_IMAGE = 'https://anytimehelp-media.s3.ap-southeast-2.amazonaws.com/announcements/1794924123387_nmj7fw1ztnpinocv97rd.jpg';
@@ -43,6 +44,8 @@ export default function ResidentHome() {
   const { t } = useTranslation();
   const [user, setUser] = useState<any>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  // Unread updates (replies on my complaints): the dot on the bell
+  const [updatesUnread, setUpdatesUnread] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const scrollY = useRef(new Animated.Value(0)).current;
   const [compactVisible, setCompactVisible] = useState(false);
@@ -231,6 +234,22 @@ export default function ResidentHome() {
     }
   };
 
+  const fetchUpdatesUnread = async () => {
+    try {
+      const token = await SecureStore.getItemAsync('userToken');
+      if (!token) return;
+      const res = await axios.get(`${API_URL}/updates/unread-count`, {
+        headers: { 'x-auth-token': token }
+      });
+      setUpdatesUnread(Number(res.data?.unread) || 0);
+    } catch (e) {
+      console.log('Error fetching updates count:', e);
+    }
+  };
+
+  // A complaint reply arriving while the app is open bumps the bell right away
+  useEffect(() => onUpdateReceived(() => { fetchUpdatesUnread(); }), []);
+
   const fetchAnnouncementsData = async () => {
     try {
       const token = await SecureStore.getItemAsync('userToken');
@@ -343,6 +362,7 @@ export default function ResidentHome() {
       // The notice area picks "Featured updates" or "Latest notice" only once both have answered
       Promise.all([fetchAnnouncementsData(), fetchBottomBanners()]).finally(() => setNoticeLoaded(true));
       fetchBanners();
+      fetchUpdatesUnread();
       fetchPartnerPromos();
       fetchHomePerks();
       fetchSponsoredAds();
@@ -408,6 +428,7 @@ export default function ResidentHome() {
       fetchHomePerks(),
       fetchSponsoredAds(),
       fetchAnnouncementsData(),
+      fetchUpdatesUnread(),
       fetchStats()
     ]);
     setRefreshing(false);
@@ -472,10 +493,10 @@ export default function ResidentHome() {
             user={user}
             portalLabel="RESIDENT PORTAL"
             offerFor="residents"
-            unreadCount={unreadCount}
+            unreadCount={updatesUnread}
             banners={banners}
             bannersReady={bannersReady}
-            onBell={() => router.push('/resident-announcements' as any)}
+            onBell={() => router.push('/updates' as any)}
             onAvatar={() => router.navigate('/resident/settings')}
             onSearch={() => router.push('/resident-search' as any)}
             onBannerPress={(b) => setPreviewImage({ url: b.url, title: b.title, link: b.link })}

@@ -37,6 +37,9 @@ const userSchema = new mongoose.Schema({
   // opened, so the next login opens the same area
   last_selected_at: { type: Date, required: false },
   unread_notifications: { type: Number, default: 0 },
+  // When the member last opened the Updates page (bell): complaint replies
+  // after this time count as new
+  updates_seen_at: { type: Date, required: false },
   terms_accepted_at: { type: Date, required: false }, // When the user accepted the registration terms
   terms_version: { type: String, required: false },
   // Extra numbers that can sign in to the admin panel for this account (OTP)

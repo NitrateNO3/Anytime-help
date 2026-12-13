@@ -143,6 +143,7 @@ app.use('/api/stories', require('./routes/stories'));
 app.use('/api/officials', require('./routes/officials'));
 app.use('/api/businesses', require('./routes/businesses'));
 app.use('/api/member-fees', require('./routes/memberFees'));
+app.use('/api/updates', require('./routes/updates'));
 
 const PORT = process.env.PORT || 5000;
 

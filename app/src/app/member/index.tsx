@@ -19,7 +19,7 @@ import {
   PartnerPromoCard, WhyResidentsLove, SponsoredAds, LocalBusinesses, HomeFooter, type PartnerPromo, type HomePerks, type SponsoredAd,
 } from '../../components/home/ResidentHomeExtras';
 import HomeHeader, { CompactHomeHeader } from '../../components/home/HomeHeader';
-import { onFeeReminderReceived } from '../../services/pushNotifications';
+import { onUpdateReceived } from '../../services/pushNotifications';
 import useImageRatio from '../../utils/useImageRatio';
 import { loadHomeSnapshot, saveHomeSnapshot } from '../../utils/homeCache';
 
@@ -43,7 +43,7 @@ export default function MemberHome() {
   const { t } = useTranslation();
   const [user, setUser] = useState<any>(null);
   const [unreadCount, setUnreadCount] = useState(0);
-  // Unread fee reminders: the number on the bell
+  // Unread updates (fee reminders + replies on my complaints): the dot on the bell
   const [reminderUnread, setReminderUnread] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -240,17 +240,17 @@ export default function MemberHome() {
     try {
       const token = await SecureStore.getItemAsync('userToken');
       if (!token) return;
-      const res = await axios.get(`${API_URL}/member-fees/my-reminders/unread-count`, {
+      const res = await axios.get(`${API_URL}/updates/unread-count`, {
         headers: { 'x-auth-token': token }
       });
       setReminderUnread(Number(res.data?.unread) || 0);
     } catch (e) {
-      console.log('Error fetching reminder count:', e);
+      console.log('Error fetching updates count:', e);
     }
   };
 
-  // A reminder arriving while the app is open bumps the bell right away
-  useEffect(() => onFeeReminderReceived(() => { fetchReminderUnread(); }), []);
+  // A reminder or complaint reply arriving while the app is open bumps the bell right away
+  useEffect(() => onUpdateReceived(() => { fetchReminderUnread(); }), []);
 
   const fetchAnnouncementsData = async () => {
     try {
@@ -534,7 +534,7 @@ export default function MemberHome() {
             unreadCount={reminderUnread}
             banners={banners}
             bannersReady={bannersReady}
-            onBell={() => router.push('/member-reminders' as any)}
+            onBell={() => router.push('/updates' as any)}
             onAvatar={() => router.navigate('/member/settings')}
             onSearch={() => router.push('/member-search' as any)}
             onBannerPress={(b) => setPreviewImage({ url: b.url, title: b.title, link: b.link })}

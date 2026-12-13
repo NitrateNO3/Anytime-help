@@ -229,7 +229,7 @@ export default function RootLayout() {
               router.push({ pathname: '/resident/community' as any, params: { officialId: String(data.officialId) } });
             }
           } else if (type === 'fee_reminder') {
-            if (userRole === 'Member') router.push('/member-reminders' as any);
+            if (userRole === 'Member') router.push('/updates' as any);
           } else if (type === 'announcement') {
             if (userRole === 'Member') {
               router.push('/member-announcements' as any);

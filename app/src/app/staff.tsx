@@ -27,6 +27,7 @@ import { getNextLanguage, getLanguageDisplayName } from '../utils/localization';
 import { walkthroughable, CopilotStep, useCopilot } from 'react-native-copilot';
 import ProfilePhotoPrompt from '../components/ProfilePhotoPrompt';
 import { fetchStaffAreas, StaffArea } from '../utils/staffArea';
+import { onUpdateReceived } from '../services/pushNotifications';
 
 const WalkthroughableView = walkthroughable(View);
 
@@ -202,6 +203,8 @@ export default function StaffScreen() {
   const { t, i18n } = useTranslation();
   const [complaints, setComplaints] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
+  // Unread updates (new replies on my complaints): the dot on the bell
+  const [updatesUnread, setUpdatesUnread] = useState(0);
   const [filterCategories, setFilterCategories] = useState<string[]>(['All', 'Electricity', 'Garbage', 'Sweeping', 'Sewage cleaning', 'Rainwater drainage', 'Tree cutting', 'Street light', 'Water service']);
   const [activeTab, setActiveTab] = useState<'Tasks' | 'Broadcasts' | 'Announcements' | 'Community'>('Tasks');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -620,9 +623,27 @@ export default function StaffScreen() {
     };
   }, []);
 
+  const fetchUpdatesUnread = async () => {
+    try {
+      const token = await SecureStore.getItemAsync('userToken');
+      if (!token) return;
+      const res = await axios.get(`${API_URL}/updates/unread-count`, {
+        headers: { 'x-auth-token': token }
+      });
+      setUpdatesUnread(Number(res.data?.unread) || 0);
+    } catch (e) {
+      console.log('Error fetching updates count:', e);
+    }
+  };
+
+  // A complaint reply arriving while the app is open bumps the bell right away
+  useEffect(() => onUpdateReceived(() => { fetchUpdatesUnread(); }), []);
+
   const hasFetchedRef = React.useRef(false);
   useFocusEffect(
     React.useCallback(() => {
+      // Every time: coming back from the Updates page clears the dot
+      fetchUpdatesUnread();
       const init = async () => {
         if (!hasFetchedRef.current) {
           hasFetchedRef.current = true;
@@ -645,6 +666,7 @@ export default function StaffScreen() {
     fetchAnnouncements();
     fetchFilterCategories();
     fetchBanners();
+    fetchUpdatesUnread();
   };
 
   const [updatingStatus, setUpdatingStatus] = useState<string | null>(null);
@@ -1001,6 +1023,15 @@ export default function StaffScreen() {
         <Text style={[styles.langBtnText, { color: barIsBlue ? '#FFFFFF' : C.ink }]}>{getLanguageDisplayName(i18n.language)}</Text>
       </TouchableOpacity>
       <View style={{ flex: 1 }} />
+      <TouchableOpacity
+        accessibilityLabel="Updates"
+        onPress={() => router.push('/updates' as any)}
+        activeOpacity={0.8}
+        style={[styles.roundBtn, barIsBlue ? styles.glassBtn : styles.solidBtn, { marginRight: 10 }]}
+      >
+        <Ionicons name="notifications-outline" size={24} color={barIsBlue ? '#FFFFFF' : C.primary} />
+        {updatesUnread > 0 && <View style={styles.bellDot} />}
+      </TouchableOpacity>
       <CopilotStep text="यहाँ से आप अपनी प्रोफ़ाइल, भाषा और सेटिंग्स मैनेज कर सकते हैं।" order={3} name="staff_settings">
         <WalkthroughableView>
           <TouchableOpacity
@@ -1738,6 +1769,7 @@ const styles = StyleSheet.create({
   langBtn: { height: 44, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1 },
   langBtnText: { fontSize: 15, fontWeight: '600' },
   roundBtn: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  bellDot: { position: 'absolute', top: 11, right: 13, width: 10, height: 10, borderRadius: 5, backgroundColor: '#F87171', borderWidth: 1.5, borderColor: '#FFFFFF' },
   glassBtn: { backgroundColor: 'rgba(255,255,255,0.16)', borderColor: 'rgba(255,255,255,0.3)' },
   solidBtn: { backgroundColor: '#FFFFFF', borderColor: C.line, shadowColor: C.ink, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 2 },
 
