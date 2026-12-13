@@ -13,14 +13,51 @@ import RegisterTermsModal, { REGISTER_TERMS_VERSION } from '../components/Regist
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
-const FocusableInput = ({ icon, label, prefix, ...props }: any) => {
+const ERROR_RED = '#DC2626';
+
+// Small side-to-side shake each time `trigger` changes while `active`
+const Shake = ({ active, trigger, children, style }: { active: boolean; trigger: number; children: React.ReactNode; style?: any }) => {
+  const x = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!active || !trigger) return;
+    x.setValue(0);
+    Animated.sequence([
+      Animated.timing(x, { toValue: 6, duration: 50, useNativeDriver: true }),
+      Animated.timing(x, { toValue: -6, duration: 50, useNativeDriver: true }),
+      Animated.timing(x, { toValue: 4, duration: 50, useNativeDriver: true }),
+      Animated.timing(x, { toValue: -4, duration: 50, useNativeDriver: true }),
+      Animated.timing(x, { toValue: 0, duration: 50, useNativeDriver: true }),
+    ]).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trigger]);
+  return <Animated.View style={[style, { transform: [{ translateX: x }] }]}>{children}</Animated.View>;
+};
+
+// Red hint under a missing field; fades in when it appears
+const ErrorText = ({ message }: { message?: string }) => {
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!message) return;
+    fade.setValue(0);
+    Animated.timing(fade, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+  }, [message, fade]);
+  if (!message) return null;
+  return (
+    <Animated.View style={[styles.errorRow, { opacity: fade }]}>
+      <Ionicons name="alert-circle" size={14} color={ERROR_RED} />
+      <Text style={styles.errorText}>{message}</Text>
+    </Animated.View>
+  );
+};
+
+const FocusableInput = ({ icon, label, prefix, error, shakeTrigger = 0, ...props }: any) => {
   const [isFocused, setIsFocused] = useState(false);
   
   return (
-    <View style={styles.inputWrapper}>
-      {label && <Text style={styles.label}>{label}</Text>}
-      <View style={[styles.inputBox, isFocused && styles.inputBoxFocused]}>
-        {icon && <Ionicons name={icon} size={20} color={isFocused ? "#2563EB" : "#94A3B8"} style={styles.inputIcon} />}
+    <Shake active={!!error} trigger={shakeTrigger} style={styles.inputWrapper}>
+      {label && <Text style={[styles.label, !!error && { color: ERROR_RED }]}>{label}</Text>}
+      <View style={[styles.inputBox, isFocused && styles.inputBoxFocused, !!error && styles.fieldError]}>
+        {icon && <Ionicons name={icon} size={20} color={error ? ERROR_RED : isFocused ? "#2563EB" : "#94A3B8"} style={styles.inputIcon} />}
         {prefix && <Text style={styles.prefixText}>{prefix}</Text>}
         <TextInput
           style={styles.input}
@@ -30,7 +67,8 @@ const FocusableInput = ({ icon, label, prefix, ...props }: any) => {
           {...props}
         />
       </View>
-    </View>
+      <ErrorText message={error} />
+    </Shake>
   );
 };
 
@@ -62,6 +100,9 @@ export default function RegisterScreen() {
   const [isDuplicateAddress, setIsDuplicateAddress] = useState(false);
   const [relation, setRelation] = useState('');
   const [loading, setLoading] = useState(false);
+  // Missing fields are shown in red only after Continue is tapped on that step
+  const [triedStep, setTriedStep] = useState<number | null>(null);
+  const [shakeTick, setShakeTick] = useState(0);
 
   // OTP Verification State
   const [verificationCode, setVerificationCode] = useState('');
@@ -284,24 +325,43 @@ export default function RegisterScreen() {
     }
   };
 
-  const handleNext = () => {
+  // What is still missing on the current step, with the hint shown under it
+  const getMissing = (): Record<string, string> => {
+    const m: Record<string, string> = {};
     if (step === 0) {
-      if (!name.trim() || !phoneNumber || phoneNumber.length < 10 || !gender || !propertyType) {
-        Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Please enter all your details' });
-        return;
-      }
+      if (!name.trim()) m.name = 'Please enter your full name';
+      if (!gender) m.gender = 'Please select your gender';
+      if (phoneNumber.length < 10) m.phone = phoneNumber ? 'Mobile number must be 10 digits' : 'Please enter your mobile number';
+      if (!propertyType) m.propertyType = 'Please choose Owned or Rented';
     } else if (step === 1) {
-      if (!selectedLocation) {
-        Toast.show({ type: 'error', text1: 'Missing Details', text2: 'Please select your area' });
-        return;
-      }
+      if (!selectedLocation) m.area = 'Please select your area';
     } else if (step === 2) {
       // Sectors need block + house no.; village address fields are optional
-      if (getBlockOptions().length > 0 && (!block || !houseNo.trim())) {
-        Toast.show({ type: 'error', text1: 'Missing Details', text2: 'Please select your block and enter your house no.' });
-        return;
+      if (getBlockOptions().length > 0) {
+        if (!block) m.block = 'Please select your block';
+        if (!houseNo.trim()) m.houseNo = 'Please enter your house no.';
       }
     } else if (step === 3) {
+      if (!otpSent) {
+        if (isDuplicateAddress && !relation.trim()) m.relation = 'Please enter your relation';
+        if (!agreedToTerms) m.terms = 'Please read and agree to the terms';
+      } else if (verificationCode.length !== 6) {
+        m.otp = 'Please enter the 6-digit OTP';
+      }
+    }
+    return m;
+  };
+
+  const missing = triedStep === step ? getMissing() : {};
+
+  const handleNext = () => {
+    if (Object.keys(getMissing()).length > 0) {
+      Keyboard.dismiss();
+      setTriedStep(step);
+      setShakeTick((n) => n + 1);
+      return;
+    }
+    if (step === 3) {
       if (otpSent) handleRegister();
       else handleSendRegisterOTP();
       return;
@@ -407,15 +467,18 @@ export default function RegisterScreen() {
         value={name}
         onChangeText={setName}
         autoCapitalize="words"
+        error={missing.name}
+        shakeTrigger={shakeTick}
       />
 
-      <Text style={styles.label}>{t('register.genderLabel')}</Text>
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 24 }}>
+      <Shake active={!!missing.gender} trigger={shakeTick} style={{ marginBottom: 24 }}>
+      <Text style={[styles.label, !!missing.gender && { color: ERROR_RED }]}>{t('register.genderLabel')}</Text>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
         {['Male', 'Female', 'Other'].map((gen) => (
           <TouchableOpacity
             key={gen}
             activeOpacity={0.7}
-            style={[styles.smallChip, { flex: 1, alignItems: 'center', marginRight: 0, paddingHorizontal: 8 }, gender === gen && styles.smallChipActive]}
+            style={[styles.smallChip, { flex: 1, alignItems: 'center', marginRight: 0, paddingHorizontal: 8 }, !!missing.gender && styles.fieldError, gender === gen && styles.smallChipActive]}
             onPress={() => setGender(gen)}
           >
             <Text style={[styles.smallChipText, gender === gen && styles.smallChipTextActive]}>
@@ -424,6 +487,8 @@ export default function RegisterScreen() {
           </TouchableOpacity>
         ))}
       </View>
+      <ErrorText message={missing.gender} />
+      </Shake>
 
       <FocusableInput
         label={t('register.phonePlaceholder').replace(' (+91)', '')}
@@ -434,15 +499,18 @@ export default function RegisterScreen() {
         maxLength={10}
         value={phoneNumber}
         onChangeText={(v: string) => setPhoneNumber(v.replace(/[^0-9]/g, ''))}
+        error={missing.phone}
+        shakeTrigger={shakeTick}
       />
 
-      <Text style={styles.label}>Your home is</Text>
-      <View style={styles.chipsContainer}>
+      <Shake active={!!missing.propertyType} trigger={shakeTick} style={{ marginBottom: 32 }}>
+      <Text style={[styles.label, !!missing.propertyType && { color: ERROR_RED }]}>Your home is</Text>
+      <View style={[styles.chipsContainer, { marginBottom: 0 }]}>
         {propertyTypes.map((type) => (
           <TouchableOpacity
             key={type}
             activeOpacity={0.8}
-            style={[styles.chip, propertyType === type && styles.chipActive]}
+            style={[styles.chip, !!missing.propertyType && styles.fieldError, propertyType === type && styles.chipActive]}
             onPress={() => setPropertyType(type)}
           >
             {propertyType === type && (
@@ -453,6 +521,8 @@ export default function RegisterScreen() {
           </TouchableOpacity>
         ))}
       </View>
+      <ErrorText message={missing.propertyType} />
+      </Shake>
     </View>
   );
 
@@ -491,7 +561,9 @@ export default function RegisterScreen() {
           <Text style={styles.emptyListText}>No area found for "{areaSearch.trim()}"</Text>
         </View>
       ) : (
-        <View style={styles.locationList}>
+        <Shake active={!!missing.area} trigger={shakeTick}>
+        <ErrorText message={missing.area} />
+        <View style={[styles.locationList, !!missing.area && { borderColor: ERROR_RED, marginTop: 8 }]}>
           {filteredLocations.map((l, i) => {
             const active = selectedLocation?.key === l.key;
             return (
@@ -513,6 +585,7 @@ export default function RegisterScreen() {
             );
           })}
         </View>
+        </Shake>
       )}
 
       {selectedLocation && (
@@ -552,19 +625,22 @@ export default function RegisterScreen() {
 
         {!village && (
           <>
-            <Text style={styles.label}>{t('register.selectBlock')}</Text>
-            <View style={styles.gridContainer}>
+            <Shake active={!!missing.block} trigger={shakeTick} style={{ marginBottom: 32 }}>
+            <Text style={[styles.label, !!missing.block && { color: ERROR_RED }]}>{t('register.selectBlock')}</Text>
+            <View style={[styles.gridContainer, { marginBottom: 0 }]}>
               {blocks.map((b) => (
                 <TouchableOpacity
                   key={b}
                   activeOpacity={0.7}
-                  style={[styles.gridItem, block === b && styles.gridItemActive]}
+                  style={[styles.gridItem, !!missing.block && styles.fieldError, block === b && styles.gridItemActive]}
                   onPress={() => setBlock(b)}
                 >
                   <Text style={[styles.gridItemText, block === b && styles.gridItemTextActive]}>{b}</Text>
                 </TouchableOpacity>
               ))}
             </View>
+            <ErrorText message={missing.block} />
+            </Shake>
           </>
         )}
 
@@ -575,6 +651,8 @@ export default function RegisterScreen() {
           value={houseNo}
           onChangeText={setHouseNo}
           autoCapitalize="characters"
+          error={missing.houseNo}
+          shakeTrigger={shakeTick}
         />
 
         {village && (
@@ -626,7 +704,7 @@ export default function RegisterScreen() {
                 <Text style={{ fontSize: 14, color: '#991B1B', marginTop: 4, lineHeight: 20 }}>Someone else is registered here. Please specify your relation (e.g. Tenant, Son).</Text>
               </View>
             </View>
-            <FocusableInput label="Your Relation" icon="people-outline" placeholder="e.g. Family Member, Tenant" value={relation} onChangeText={setRelation} />
+            <FocusableInput label="Your Relation" icon="people-outline" placeholder="e.g. Family Member, Tenant" value={relation} onChangeText={setRelation} error={missing.relation} shakeTrigger={shakeTick} />
           </>
         )}
 
@@ -640,25 +718,29 @@ export default function RegisterScreen() {
         </View>
 
         {!otpSent ? (
+          <Shake active={!!missing.terms} trigger={shakeTick}>
           <TouchableOpacity
-            style={[styles.termsBox, agreedToTerms && { borderColor: '#2563EB', backgroundColor: '#EFF6FF' }]}
+            style={[styles.termsBox, !!missing.terms && styles.fieldError, agreedToTerms && { borderColor: '#2563EB', backgroundColor: '#EFF6FF' }]}
             // Ticking requires reading the terms first; un-ticking is always allowed
             onPress={() => (agreedToTerms ? setAgreedToTerms(false) : setShowTerms(true))}
             activeOpacity={0.7}
           >
-            <Ionicons name={agreedToTerms ? 'checkbox' : 'square-outline'} size={24} color={agreedToTerms ? '#2563EB' : '#94A3B8'} />
+            <Ionicons name={agreedToTerms ? 'checkbox' : 'square-outline'} size={24} color={agreedToTerms ? '#2563EB' : missing.terms ? ERROR_RED : '#94A3B8'} />
             <Text style={[styles.termsText, agreedToTerms && { color: '#1E3A8A' }]}>
               I have read the{' '}
               <Text style={styles.termsLink} onPress={() => setShowTerms(true)}>Terms of Use and Privacy Consent</Text>
               . I agree to Anytime Help using my contact details, address, and complaint information to map and send my complaint to the relevant RWA chairman or authorised representatives, and to contact me about its resolution.
             </Text>
           </TouchableOpacity>
+          <ErrorText message={missing.terms} />
+          </Shake>
         ) : (
           <>
             <Text style={styles.label}>
               Enter the 6-digit OTP sent to +91 {phoneNumber.slice(0, 2)}XXXXX{phoneNumber.slice(-3)}
             </Text>
-            <View style={[styles.inputBox, styles.otpBox]}>
+            <Shake active={!!missing.otp} trigger={shakeTick}>
+            <View style={[styles.inputBox, styles.otpBox, !!missing.otp && styles.fieldError]}>
               <TextInput
                 style={[styles.input, styles.otpInput]}
                 placeholder="• • • • • •"
@@ -670,6 +752,8 @@ export default function RegisterScreen() {
                 autoFocus
               />
             </View>
+            <ErrorText message={missing.otp} />
+            </Shake>
             <View style={styles.resendRow}>
               <Text style={styles.timerText}>Didn’t get it?</Text>
               {timer > 0 ? (
@@ -782,7 +866,7 @@ export default function RegisterScreen() {
           activeOpacity={0.8}
           style={[styles.primaryBtn, isNextDisabled() && styles.disabledBtn]}
           onPress={handleNext}
-          disabled={isNextDisabled() || loading}
+          disabled={loading}
         >
           <Text style={styles.primaryBtnText}>{primaryLabel()}</Text>
         </TouchableOpacity>
@@ -822,6 +906,9 @@ const styles = StyleSheet.create({
   inputWrapper: { marginBottom: 24 },
   inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F8FAFC', borderWidth: 1.5, borderColor: '#F1F5F9', borderRadius: 14, height: 56, paddingHorizontal: 16 },
   inputBoxFocused: { borderColor: '#2563EB', backgroundColor: '#FFFFFF' },
+  fieldError: { borderColor: '#EF4444', backgroundColor: '#FEF2F2' },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  errorText: { color: '#DC2626', fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
   inputIcon: { marginRight: 12 },
   prefixText: { fontSize: 16, color: '#0F172A', marginRight: 8, fontWeight: '600' },
   input: { flex: 1, height: '100%', fontSize: 16, color: '#0F172A', fontWeight: '500' },

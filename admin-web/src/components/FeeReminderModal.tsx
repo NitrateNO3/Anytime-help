@@ -27,7 +27,7 @@ type Result = { saved: number; sent: number; total: number; no_app: NoAppMember[
 type Filter = 'all' | 'due30' | 'never';
 
 const DEFAULT_TITLE = 'Fee Reminder';
-const DEFAULT_MESSAGE = 'Dear {name}, this is a gentle reminder that your RWA fee is due. Please pay at the earliest and share the receipt with the committee. Thank you.';
+const DEFAULT_MESSAGE = 'Dear {name}, this is a gentle reminder that your fee is due. Please pay at the earliest and share the receipt with the committee. Thank you.';
 const TITLE_MAX = 60;
 const MESSAGE_MAX = 500;
 const DAY = 24 * 60 * 60 * 1000;

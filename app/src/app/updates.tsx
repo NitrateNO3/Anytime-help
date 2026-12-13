@@ -183,7 +183,7 @@ export default function Updates() {
               <Text style={styles.emptyTitle}>{failed ? 'Could not load updates' : 'No updates yet'}</Text>
               <Text style={styles.emptySub}>
                 {failed ? 'Please check your internet and pull down to try again.' : role === 'Member'
-                  ? 'Replies on your complaints and reminders from your RWA committee will show here.'
+                  ? 'Replies on your complaints and your reminders will show here.'
                   : role === 'Staff'
                     ? 'New replies on your complaints will show here.'
                     : 'Replies on your complaints will show here.'}
