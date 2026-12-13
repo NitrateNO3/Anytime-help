@@ -792,16 +792,6 @@ export default function RegisterScreen() {
     }
   };
 
-  const isNextDisabled = () => {
-    if (step === 0) return !name.trim() || phoneNumber.length < 10 || !gender || !propertyType;
-    if (step === 1) return !selectedLocation;
-    if (step === 2) return getBlockOptions().length > 0 && (!block || !houseNo.trim());
-    if (step === 3) {
-      if (!otpSent) return !agreedToTerms || (isDuplicateAddress && !relation.trim());
-      return verificationCode.length !== 6;
-    }
-    return false;
-  };
 
   const primaryLabel = () => {
     if (step === 1) return selectedLocation ? `Continue with ${selectedLocation.phase}` : 'Select your area';
@@ -864,7 +854,7 @@ export default function RegisterScreen() {
       <View style={styles.footer}>
         <TouchableOpacity
           activeOpacity={0.8}
-          style={[styles.primaryBtn, isNextDisabled() && styles.disabledBtn]}
+          style={styles.primaryBtn}
           onPress={handleNext}
           disabled={loading}
         >
@@ -979,7 +969,6 @@ const styles = StyleSheet.create({
 
   footer: { paddingHorizontal: 24, paddingBottom: Platform.OS === 'ios' ? 24 : 32, paddingTop: 16, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#F8FAFC' },
   primaryBtn: { backgroundColor: '#2563EB', height: 56, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  disabledBtn: { backgroundColor: '#94A3B8' },
   primaryBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
   
   loginLinkRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
