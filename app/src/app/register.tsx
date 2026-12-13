@@ -344,7 +344,7 @@ export default function RegisterScreen() {
     } else if (step === 3) {
       if (!otpSent) {
         if (isDuplicateAddress && !relation.trim()) m.relation = 'Please enter your relation';
-        if (!agreedToTerms) m.terms = 'Please read and agree to the terms';
+        if (!agreedToTerms) m.terms = 'Please tick to agree to the terms';
       } else if (verificationCode.length !== 6) {
         m.otp = 'Please enter the 6-digit OTP';
       }
@@ -721,8 +721,9 @@ export default function RegisterScreen() {
           <Shake active={!!missing.terms} trigger={shakeTick}>
           <TouchableOpacity
             style={[styles.termsBox, !!missing.terms && styles.fieldError, agreedToTerms && { borderColor: '#2563EB', backgroundColor: '#EFF6FF' }]}
-            // Ticking requires reading the terms first; un-ticking is always allowed
-            onPress={() => (agreedToTerms ? setAgreedToTerms(false) : setShowTerms(true))}
+            // Plain tick: tapping the box ticks or un-ticks it. The terms link
+            // still opens the full terms for anyone who wants to read them.
+            onPress={() => setAgreedToTerms((v) => !v)}
             activeOpacity={0.7}
           >
             <Ionicons name={agreedToTerms ? 'checkbox' : 'square-outline'} size={24} color={agreedToTerms ? '#2563EB' : missing.terms ? ERROR_RED : '#94A3B8'} />
