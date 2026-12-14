@@ -11,6 +11,8 @@ const officialSchema = new mongoose.Schema({
   bio: { type: String, default: '', trim: true, maxlength: 300 }, // shown on top of the official's page
   phone: { type: String, default: '', trim: true },
   photo: { type: String, default: '' },
+  // Background picture behind the profile in the Public Representative app
+  cover_photo: { type: String, default: '' },
   verified: { type: Boolean, default: true },
   // Visibility: every area, or only the listed areas
   all_areas: { type: Boolean, default: true },

@@ -19,6 +19,7 @@
 //   POST /api/rep/posts                multipart: text, kind (update|notice|event), image (optional)
 //   DELETE /api/rep/posts/:id
 //   PUT/DELETE /api/rep/me/photo       change / remove own profile photo (multipart 'image')
+//   PUT/DELETE /api/rep/me/cover       change / remove the background picture (multipart 'image')
 //   GET/PUT /api/rep/admin/settings    (Super Admin, normal admin token)
 const express = require('express');
 const router = express.Router();
@@ -133,6 +134,7 @@ const officialProfile = async (o) => {
     photo: officialPhoto(o, byPhone),
     // false when the photo shown comes from their resident account, not set on this profile
     has_own_photo: !!o.photo,
+    cover_photo: o.cover_photo || '',
     verified: !!o.verified,
     areas: areaNames(o),
     followers_count: (o.followers || []).length,
@@ -427,42 +429,51 @@ const postUpload = (req, res, next) => {
 };
 
 // ---------------------------------------------------------------------------
-// Profile photo: the official can change or remove their own photo
-// (residents see it on the official's page in the main app)
+// Profile photo and background (cover) picture: the official changes or
+// removes their own (residents see the profile photo in the main app)
 // ---------------------------------------------------------------------------
-const PHOTO_FOLDER = 'official_photos';
-// Only delete photos this route uploaded, never one the Super Admin linked from elsewhere
-const isOwnPhoto = (url) => typeof url === 'string' && url.includes(`/${PHOTO_FOLDER}/`);
+const PICTURES = {
+  photo: { field: 'photo', folder: 'official_photos' },
+  cover: { field: 'cover_photo', folder: 'official_covers' },
+};
+// Only delete pictures uploaded through these routes, never one the Super Admin linked from elsewhere
+const isOwnUpload = (url, folder) => typeof url === 'string' && url.includes(`/${folder}/`);
 
-const setPhoto = async (req, url) => {
+const setPicture = async (req, which, url) => {
+  const { field, folder } = PICTURES[which];
   const o = req.official;
-  await runUnscoped(() => Official.updateOne({ _id: o._id }, { $set: { photo: url } }));
-  if (isOwnPhoto(o.photo) && o.photo !== url) deleteFromS3(o.photo).catch(() => {});
-  const io = req.app.get('io');
-  if (io && io.sockets) io.sockets.emit('officials_updated');
+  const old = o[field];
+  await runUnscoped(() => Official.updateOne({ _id: o._id }, { $set: { [field]: url } }));
+  if (isOwnUpload(old, folder) && old !== url) deleteFromS3(old).catch(() => {});
+  if (which === 'photo') {
+    const io = req.app.get('io');
+    if (io && io.sockets) io.sockets.emit('officials_updated');
+  }
   const fresh = await runUnscoped(() => Official.findById(o._id).populate('areas', 'name').lean());
   return officialProfile(fresh);
 };
 
-router.put('/me/photo', repAuth, postUpload, async (req, res) => {
-  try {
-    const file = req.file;
-    if (!file) return res.status(400).json({ msg: 'Please choose a photo.' });
-    if (!String(file.mimetype || '').startsWith('image/')) return res.status(400).json({ msg: 'Only photos can be used.' });
-    const img = await uploadToS3(file.buffer, PHOTO_FOLDER);
-    res.json(await setPhoto(req, img.secure_url));
-  } catch (err) {
-    fail(res, err, 'update-photo');
-  }
-});
+for (const which of Object.keys(PICTURES)) {
+  router.put(`/me/${which}`, repAuth, postUpload, async (req, res) => {
+    try {
+      const file = req.file;
+      if (!file) return res.status(400).json({ msg: 'Please choose a photo.' });
+      if (!String(file.mimetype || '').startsWith('image/')) return res.status(400).json({ msg: 'Only photos can be used.' });
+      const img = await uploadToS3(file.buffer, PICTURES[which].folder);
+      res.json(await setPicture(req, which, img.secure_url));
+    } catch (err) {
+      fail(res, err, `update-${which}`);
+    }
+  });
 
-router.delete('/me/photo', repAuth, async (req, res) => {
-  try {
-    res.json(await setPhoto(req, ''));
-  } catch (err) {
-    fail(res, err, 'remove-photo');
-  }
-});
+  router.delete(`/me/${which}`, repAuth, async (req, res) => {
+    try {
+      res.json(await setPicture(req, which, ''));
+    } catch (err) {
+      fail(res, err, `remove-${which}`);
+    }
+  });
+}
 
 const postOut = (p, audience) => ({
   _id: p._id,

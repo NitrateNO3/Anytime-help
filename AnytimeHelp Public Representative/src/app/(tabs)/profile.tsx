@@ -1,28 +1,31 @@
-// Profile: the official's details (managed by the Super Admin), their own
-// profile photo (they can change or remove it here) and Log out.
+// Profile: background (cover) picture and profile photo, both changeable by the
+// official; the details managed by the Super Admin; Log out.
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import Constants from 'expo-constants';
-import * as ImagePicker from 'expo-image-picker';
-import { api, friendlyError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { clearSession, getSavedProfile, saveProfile, type RepProfile } from '../../lib/session';
 import { setOverdueBadge } from '../../lib/badge';
 import { fullNumber } from '../../lib/format';
 import { C, radius, shadow, TAB_BAR_SPACE } from '../../lib/theme';
 import Avatar from '../../components/Avatar';
 import { useAppAlert } from '../../components/AppAlert';
+import { COVER_DEFAULT, COVER_SCRIM, CoverEditButton, usePictureEditor } from '../../components/PictureSheet';
+
+const AVATAR = 96;
 
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { confirm, toast } = useAppAlert();
+  const { confirm } = useAppAlert();
   const [p, setP] = useState<RepProfile | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [photoSheet, setPhotoSheet] = useState(false);
-  const [savingPhoto, setSavingPhoto] = useState(false);
+  const pics = usePictureEditor(setP, p);
 
   const load = useCallback(async (pull = false) => {
     if (pull) setRefreshing(true);
@@ -40,57 +43,6 @@ export default function ProfileScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
-
-  const applyProfile = (next: RepProfile) => {
-    setP(next);
-    saveProfile(next).catch(() => {});
-  };
-
-  const pickPhoto = async (from: 'library' | 'camera') => {
-    setPhotoSheet(false);
-    try {
-      const perm = from === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        toast(from === 'camera' ? 'Please allow camera access in Settings.' : 'Please allow photo access in Settings.', 'info');
-        return;
-      }
-      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [1, 1] };
-      const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-      const asset = !res.canceled ? res.assets?.[0] : null;
-      if (!asset) return;
-
-      setSavingPhoto(true);
-      const type = asset.mimeType || 'image/jpeg';
-      const ext = type.split('/')[1] || 'jpg';
-      const form = new FormData();
-      form.append('image', { uri: asset.uri, type, name: asset.fileName || `photo.${ext}` } as any);
-      const up = await api.put<RepProfile>('/me/photo', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 });
-      applyProfile(up.data);
-      toast('Profile photo updated');
-    } catch (err) {
-      toast(friendlyError(err, 'Could not update the photo. Please try again.'), 'error');
-    } finally {
-      setSavingPhoto(false);
-    }
-  };
-
-  const removePhoto = async () => {
-    setPhotoSheet(false);
-    const ok = await confirm({ title: 'Remove photo?', message: 'This photo will be removed from your profile.', confirmText: 'Remove', danger: true });
-    if (!ok) return;
-    setSavingPhoto(true);
-    try {
-      const res = await api.delete<RepProfile>('/me/photo');
-      applyProfile(res.data);
-      toast('Profile photo removed');
-    } catch (err) {
-      toast(friendlyError(err, 'Could not remove the photo. Please try again.'), 'error');
-    } finally {
-      setSavingPhoto(false);
-    }
-  };
 
   const logout = async () => {
     const ok = await confirm({ title: 'Log out?', message: 'You can sign in again with your mobile number and an OTP.', confirmText: 'Log out', danger: true });
@@ -110,25 +62,31 @@ export default function ProfileScreen() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: C.bg }}
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: TAB_BAR_SPACE + insets.bottom }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={C.teal} colors={[C.teal]} />}
+      contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#FFFFFF" colors={[C.teal]} />}
     >
-      <Text style={styles.title}>Profile</Text>
+      {/* Cover */}
+      <View style={[styles.cover, { height: insets.top + 150 }]}>
+        {p?.cover_photo ? (
+          <Image source={{ uri: p.cover_photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        ) : (
+          <LinearGradient colors={COVER_DEFAULT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+        )}
+        <LinearGradient colors={COVER_SCRIM} style={StyleSheet.absoluteFill} />
+        {pics.busy === 'cover' ? <View style={styles.coverBusy}><ActivityIndicator color="#FFFFFF" /></View> : null}
+        <View style={[styles.coverBar, { paddingTop: insets.top + 10 }]}>
+          <Text style={styles.title}>Profile</Text>
+          {p ? <CoverEditButton onPress={() => pics.open('cover')} /> : null}
+        </View>
+      </View>
 
       <View style={styles.head}>
-        <Pressable
-          onPress={() => p && !savingPhoto && setPhotoSheet(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Change profile photo"
-        >
-          <Avatar uri={p?.photo} name={p?.name} size={88} />
-          {savingPhoto ? (
+        <Pressable onPress={() => p && pics.open('photo')} accessibilityRole="button" accessibilityLabel="Change profile photo">
+          <Avatar uri={p?.photo} name={p?.name} size={AVATAR} />
+          {pics.busy === 'photo' ? (
             <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View>
           ) : null}
           <View style={styles.camBadge}><Ionicons name="camera" size={15} color="#FFFFFF" /></View>
-        </Pressable>
-        <Pressable onPress={() => p && !savingPhoto && setPhotoSheet(true)} hitSlop={8}>
-          <Text style={styles.changePhoto}>{p?.photo ? 'Change photo' : 'Add photo'}</Text>
         </Pressable>
         <View style={styles.nameRow}>
           <Text style={styles.name}>{p?.name || ' '}</Text>
@@ -150,7 +108,7 @@ export default function ProfileScreen() {
       <View style={styles.note}>
         <Ionicons name="information-circle-outline" size={18} color={C.muted} />
         <Text style={styles.noteText}>
-          Your name, ward and areas are managed by the AnytimeHelp admin. To change them, please contact the admin.
+          Tap your photo or Edit cover to change them. Your name, ward and areas are managed by the AnytimeHelp admin. To change them, please contact the admin.
         </Text>
       </View>
 
@@ -159,39 +117,27 @@ export default function ProfileScreen() {
         <Text style={styles.logoutText}>Log out</Text>
       </Pressable>
 
-      <Modal visible={photoSheet} transparent animationType="fade" onRequestClose={() => setPhotoSheet(false)}>
-        <Pressable style={styles.sheetBackdrop} onPress={() => setPhotoSheet(false)}>
-          <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]} onPress={() => {}}>
-            <Text style={styles.sheetTitle}>Profile photo</Text>
-            <Pressable style={styles.sheetRow} onPress={() => pickPhoto('camera')}>
-              <Ionicons name="camera-outline" size={21} color={C.teal} />
-              <Text style={styles.sheetText}>Take photo</Text>
-            </Pressable>
-            <Pressable style={styles.sheetRow} onPress={() => pickPhoto('library')}>
-              <Ionicons name="image-outline" size={21} color={C.teal} />
-              <Text style={styles.sheetText}>Choose from gallery</Text>
-            </Pressable>
-            {p?.has_own_photo ? (
-              <Pressable style={styles.sheetRow} onPress={removePhoto}>
-                <Ionicons name="trash-outline" size={21} color={C.red} />
-                <Text style={[styles.sheetText, { color: C.red }]}>Remove photo</Text>
-              </Pressable>
-            ) : null}
-            <Pressable style={styles.sheetCancel} onPress={() => setPhotoSheet(false)}>
-              <Text style={styles.sheetCancelText}>Cancel</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
       <Text style={styles.version}>AnytimeHelp Representative · v{Constants.expoConfig?.version || '1.0.0'}</Text>
+
+      {pics.sheet}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 26, fontWeight: '800', color: C.ink, paddingHorizontal: 16 },
-  head: { alignItems: 'center', marginTop: 18, paddingHorizontal: 24 },
+  cover: { overflow: 'hidden', backgroundColor: C.teal },
+  coverBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
+  coverBusy: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)' },
+  title: { fontSize: 26, fontWeight: '800', color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 4 },
+  head: { alignItems: 'center', marginTop: -(AVATAR / 2 + 4), paddingHorizontal: 24 },
+  camBadge: {
+    position: 'absolute', right: 2, bottom: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: C.teal,
+    borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+  },
+  photoBusy: {
+    position: 'absolute', left: 4, top: 4, width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2,
+    backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center',
+  },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
   name: { fontSize: 21, fontWeight: '800', color: C.ink },
   bio: { fontSize: 13.5, color: C.muted, textAlign: 'center', marginTop: 6, lineHeight: 19 },
@@ -210,21 +156,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   logoutText: { fontSize: 16, fontWeight: '700', color: C.red },
-  camBadge: {
-    position: 'absolute', right: 2, bottom: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: C.teal,
-    borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
-  },
-  photoBusy: {
-    position: 'absolute', left: 4, top: 4, width: 88, height: 88, borderRadius: 44,
-    backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center',
-  },
-  changePhoto: { fontSize: 13.5, fontWeight: '700', color: C.teal, marginTop: 8 },
-  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 16, paddingHorizontal: 16 },
-  sheetTitle: { fontSize: 16, fontWeight: '800', color: C.ink, marginBottom: 6, textAlign: 'center' },
-  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15, borderBottomWidth: 1, borderBottomColor: C.line },
-  sheetText: { fontSize: 15.5, fontWeight: '600', color: C.ink },
-  sheetCancel: { marginTop: 12, height: 50, borderRadius: 14, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  sheetCancelText: { fontSize: 15.5, fontWeight: '700', color: C.ink2 },
   version: { textAlign: 'center', fontSize: 12, color: C.faint, marginTop: 18 },
 });

@@ -57,6 +57,7 @@ AnytimeHelp Public Representative/
       complaint/[id].tsx          one complaint: details, replies, escalate
       compose.tsx                 write an update or an announcement (modal)
     components/
+      PictureSheet.tsx            usePictureEditor(): change/remove profile photo or cover (sheet + upload), CoverEditButton, cover colours
       AppAlert.tsx                in-app toast + confirm dialog (never the system Alert)
       GlassTabBar.tsx             frosted-glass floating tab bar, same as the main app's (Liquid Glass on iOS 26+,
                                   blur on older iOS and Android 12+, sliding pill, slide a finger to switch tabs)
@@ -123,7 +124,8 @@ Pull down to refresh. Home also refreshes every time it comes into focus.
 
 ### 3.7 Profile (`src/app/(tabs)/profile.tsx`)
 - Name, bio, designation, ward, areas, followers. Read only: the Super Admin manages these.
-- **Profile photo**: the official can change it themselves (tap the photo: Take photo / Choose from gallery, cropped square) or remove it (only a photo set on the official profile, not the fallback from their resident account). Residents see the new photo on the official's page in the main app. The Super Admin can still change it from the admin panel.
+- **Background (cover) picture** behind the header: **Edit cover** on Home or Profile (Take photo / Gallery / Remove). Without one, a teal gradient is shown. A dark fade on top keeps the white text readable on any picture.
+- **Profile photo**: the official can change it themselves (also by tapping the photo on Home) (tap the photo: Take photo / Choose from gallery, cropped square) or remove it (only a photo set on the official profile, not the fallback from their resident account). Residents see the new photo on the official's page in the main app. The Super Admin can still change it from the admin panel.
 - **Log out** (with confirmation).
 
 ---
@@ -165,6 +167,8 @@ All routes are under `/api/rep`. "Rep" means it needs a rep token.
 | POST | `/auth/verify-otp` | none | `{ phone_number, otp }` | `{ token, official }` |
 | GET | `/auth/cooldown` | none | `?phone_number=` | `{ cooldown }` |
 | GET | `/me` | Rep | - | profile |
+| PUT | `/me/cover` | Rep | multipart `image` | new profile; background picture saved to S3 `official_covers/` (only shown in this app) |
+| DELETE | `/me/cover` | Rep | - | new profile (`cover_photo` empty: the teal default is shown) |
 | PUT | `/me/photo` | Rep | multipart `image` (cropped square, max 15 MB) | new profile; saved to S3 `official_photos/`, the old one is deleted if it was uploaded here |
 | DELETE | `/me/photo` | Rep | - | new profile (photo cleared; `has_own_photo` false) |
 | GET | `/dashboard` | Rep | - | `{ profile, stats, overdue_days, attention[], by_type[], announcements[], updated_at }` |
@@ -185,6 +189,7 @@ Error responses always carry a user-friendly `msg`. A 401 response also carries 
 | Model | New fields | Meaning |
 |---|---|---|
 | `Official` | `app_access` (Boolean, default false), `app_last_login_at` (Date) | Login allowed / last sign-in time |
+| `Official` | `cover_photo` (String, default empty) | Background picture behind the header in this app, set by the official |
 | `Complaint` | `rep_escalation { official, official_name, department, note, at }` | Escalation by a representative to an outside department. **Separate** from the existing `is_escalated` (escalation inside the society). |
 | `Complaint` | indexes `{ area, status, created_at }`, `{ 'rep_escalation.official' }` | Fast dashboard counts |
 | `OfficialPost` | `kind` (`update`/`notice`/`event`, default `update`), `seen_by` [User] | Post type and who has seen it |

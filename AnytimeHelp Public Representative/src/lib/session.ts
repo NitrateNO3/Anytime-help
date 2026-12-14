@@ -13,6 +13,7 @@ export type RepProfile = {
   bio: string;
   photo: string;
   has_own_photo?: boolean;
+  cover_photo?: string;
   verified: boolean;
   areas: string[];
   followers_count: number;

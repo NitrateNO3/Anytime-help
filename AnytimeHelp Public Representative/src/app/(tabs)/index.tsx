@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { api, friendlyError } from '../../lib/api';
-import { saveProfile } from '../../lib/session';
+import { saveProfile, type RepProfile } from '../../lib/session';
 import { setOverdueBadge } from '../../lib/badge';
 import { categoryStyle, compact, fullNumber, shortDate, timeOfDay } from '../../lib/format';
 import type { ComplaintItem, Dashboard } from '../../lib/types';
@@ -17,6 +17,8 @@ import Avatar from '../../components/Avatar';
 import ComplaintCard from '../../components/ComplaintCard';
 import EscalateSheet from '../../components/EscalateSheet';
 import { useAppAlert } from '../../components/AppAlert';
+import { Image as CoverImage } from 'expo-image';
+import { COVER_DEFAULT, COVER_SCRIM, CoverEditButton, usePictureEditor } from '../../components/PictureSheet';
 
 // Last dashboard, so returning to Home shows it at once while it refreshes
 let lastDashboard: Dashboard | null = null;
@@ -55,6 +57,16 @@ export default function HomeScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  // Profile photo / background changed from here: update the dashboard in place
+  const pics = usePictureEditor((profile: RepProfile) => {
+    setData(d => {
+      if (!d) return d;
+      const next = { ...d, profile };
+      lastDashboard = next;
+      return next;
+    });
+  }, data?.profile);
+
   const onEscalated = (updated: ComplaintItem) => {
     setData(d => d ? { ...d, attention: d.attention.map(c => (c._id === updated._id ? updated : c)) } : d);
     load();
@@ -75,8 +87,16 @@ export default function HomeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={C.teal} colors={[C.teal]} />}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header band */}
-        <LinearGradient colors={['#C9D6D6', '#E4ECEC', C.bg]} style={[styles.header, { paddingTop: insets.top + 10 }]}>
+        {/* Header: the official's background picture (or teal), with a dark fade so the text stays readable */}
+        <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+          {p?.cover_photo ? (
+            <CoverImage source={{ uri: p.cover_photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+          ) : (
+            <LinearGradient colors={COVER_DEFAULT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          )}
+          <LinearGradient colors={COVER_SCRIM} style={StyleSheet.absoluteFill} />
+          {pics.busy === 'cover' ? <View style={styles.coverBusy}><ActivityIndicator color="#FFFFFF" /></View> : null}
+
           <View style={styles.headerRow}>
             <View style={styles.brand}>
               <Image source={require('../../../assets/images/logo.png')} style={styles.brandLogo} />
@@ -87,15 +107,16 @@ export default function HomeScreen() {
             </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Pressable style={styles.roundBtn} onPress={() => router.push({ pathname: '/compose', params: { kind: 'update', photo: '1' } })} accessibilityLabel="Post a photo update">
-                <Ionicons name="camera-outline" size={20} color={C.ink2} />
+                <Ionicons name="camera-outline" size={20} color={C.ink} />
               </Pressable>
               <Pressable style={styles.roundBtn} onPress={() => router.push({ pathname: '/(tabs)/complaints', params: { filter: 'overdue' } })} accessibilityLabel="Overdue complaints">
-                <Ionicons name="notifications-outline" size={20} color={C.ink2} />
+                <Ionicons name="notifications-outline" size={20} color={C.ink} />
                 {s && s.overdue > 0 ? <View style={styles.dot} /> : null}
               </Pressable>
             </View>
           </View>
-        </LinearGradient>
+          {p ? <CoverEditButton onPress={() => pics.open('cover')} style={styles.coverEdit} /> : null}
+        </View>
 
         {!data ? (
           failed ? (
@@ -111,7 +132,10 @@ export default function HomeScreen() {
           <>
             {/* Profile card */}
             <View style={styles.profileWrap}>
-              <View style={styles.avatarFloat}><Avatar uri={p?.photo} name={p?.name} size={92} /></View>
+              <Pressable style={styles.avatarFloat} onPress={() => pics.open('photo')} accessibilityRole="button" accessibilityLabel="Change profile photo">
+                <Avatar uri={p?.photo} name={p?.name} size={92} />
+                {pics.busy === 'photo' ? <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View> : null}
+              </Pressable>
               <View style={styles.profileCard}>
                 <View style={styles.nameRow}>
                   <Text style={styles.name} numberOfLines={1}>{p?.name}</Text>
@@ -263,23 +287,31 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
+      {pics.sheet}
       <EscalateSheet complaint={escalating} onClose={() => setEscalating(null)} onDone={onEscalated} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: 16, paddingBottom: 70 },
+  header: { paddingHorizontal: 16, paddingBottom: 96, overflow: 'hidden', backgroundColor: C.teal },
+  coverBusy: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)' },
+  coverEdit: { position: 'absolute', right: 16, bottom: 60 },
+  photoBusy: {
+    position: 'absolute', left: 4, top: 4, width: 92, height: 92, borderRadius: 46,
+    backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center',
+  },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brand: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.55)',
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(15,23,42,0.42)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)',
     paddingLeft: 5, paddingRight: 14, paddingVertical: 5, borderRadius: 30,
   },
   brandLogo: { width: 36, height: 36, borderRadius: 9 },
-  brandName: { fontSize: 14.5, fontWeight: '800', color: '#FFFFFF', textShadowColor: 'rgba(15,23,42,0.25)', textShadowRadius: 3 },
-  brandSub: { fontSize: 10.5, color: '#F8FAFC', fontWeight: '600', textShadowColor: 'rgba(15,23,42,0.25)', textShadowRadius: 3 },
+  brandName: { fontSize: 14.5, fontWeight: '800', color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 3 },
+  brandSub: { fontSize: 10.5, color: '#E2E8F0', fontWeight: '600', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 3 },
   roundBtn: {
-    width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.6)',
+    width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.88)',
     alignItems: 'center', justifyContent: 'center',
   },
   dot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: C.red, borderWidth: 1.5, borderColor: '#FFFFFF' },
