@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.55)',
     paddingLeft: 5, paddingRight: 14, paddingVertical: 5, borderRadius: 30,
   },
-  brandLogo: { width: 34, height: 34, borderRadius: 17 },
+  brandLogo: { width: 36, height: 36, borderRadius: 9 },
   brandName: { fontSize: 14.5, fontWeight: '800', color: '#FFFFFF', textShadowColor: 'rgba(15,23,42,0.25)', textShadowRadius: 3 },
   brandSub: { fontSize: 10.5, color: '#F8FAFC', fontWeight: '600', textShadowColor: 'rgba(15,23,42,0.25)', textShadowRadius: 3 },
   roundBtn: {

@@ -43,21 +43,23 @@ AnytimeHelp Public Representative/
   app.json            Expo config (name, package id com.anytimehelp.representative, permissions)
   eas.json            EAS build profiles; OTA channels rep-development / rep-preview / rep-production
   package.json        Same Expo SDK (58) and library versions as the main app
-  assets/images/      logo.png, logo-home.png, favicon.png (copied from the main app)
+  assets/images/      icon.png (app icon, 1024), adaptive-icon.png (Android icon foreground), logo.png (splash, login, Home), favicon.png
   src/
     app/                          screens (expo-router: a file is a route)
       _layout.tsx                 root stack, alert provider, sign-out watcher
       index.tsx                   start: go to Home if signed in, else Login
       login.tsx                   mobile number -> OTP
-      (tabs)/_layout.tsx          floating bottom tab bar (Home, Complaints, My channel, Profile)
+      (tabs)/_layout.tsx          tabs (Home, Complaints, My channel, Profile) inside a BlurTargetView + GlassTabBar
       (tabs)/index.tsx            Home dashboard
       (tabs)/complaints.tsx       complaint list with filters and search
       (tabs)/channel.tsx          the official's posts
-      (tabs)/profile.tsx          profile and Log out
+      (tabs)/profile.tsx          profile, change/remove own photo, Log out
       complaint/[id].tsx          one complaint: details, replies, escalate
       compose.tsx                 write an update or an announcement (modal)
     components/
       AppAlert.tsx                in-app toast + confirm dialog (never the system Alert)
+      GlassTabBar.tsx             frosted-glass floating tab bar, same as the main app's (Liquid Glass on iOS 26+,
+                                  blur on older iOS and Android 12+, sliding pill, slide a finger to switch tabs)
       ComplaintCard.tsx           complaint card used on Home and Complaints
       EscalateSheet.tsx           bottom sheet: pick a department + note, then escalate
       Avatar.tsx                  round photo or initials
@@ -120,7 +122,8 @@ Pull down to refresh. Home also refreshes every time it comes into focus.
 - Delete a post (with confirmation). **New** opens Compose.
 
 ### 3.7 Profile (`src/app/(tabs)/profile.tsx`)
-- Photo, name, bio, designation, ward, areas, followers. Read only: the Super Admin manages these.
+- Name, bio, designation, ward, areas, followers. Read only: the Super Admin manages these.
+- **Profile photo**: the official can change it themselves (tap the photo: Take photo / Choose from gallery, cropped square) or remove it (only a photo set on the official profile, not the fallback from their resident account). Residents see the new photo on the official's page in the main app. The Super Admin can still change it from the admin panel.
 - **Log out** (with confirmation).
 
 ---
@@ -162,6 +165,8 @@ All routes are under `/api/rep`. "Rep" means it needs a rep token.
 | POST | `/auth/verify-otp` | none | `{ phone_number, otp }` | `{ token, official }` |
 | GET | `/auth/cooldown` | none | `?phone_number=` | `{ cooldown }` |
 | GET | `/me` | Rep | - | profile |
+| PUT | `/me/photo` | Rep | multipart `image` (cropped square, max 15 MB) | new profile; saved to S3 `official_photos/`, the old one is deleted if it was uploaded here |
+| DELETE | `/me/photo` | Rep | - | new profile (photo cleared; `has_own_photo` false) |
 | GET | `/dashboard` | Rep | - | `{ profile, stats, overdue_days, attention[], by_type[], announcements[], updated_at }` |
 | GET | `/complaints` | Rep | `?filter=open\|overdue\|escalated\|resolved\|all&category=&search=&page=&limit=` (limit max 50) | `{ items[], total, page, has_more, overdue_days }` |
 | GET | `/complaints/:id` | Rep | - | complaint with `description, photo, voice_note, replies[]` (404 if outside their areas) |
@@ -268,6 +273,7 @@ eas update --channel rep-production --message "what changed"           # OTA
 - **Do not put the post text in push notifications.** Only say who posted.
 - Every new rep query must use `areaFilter(official)` (section 4.3).
 - Keep `package.json` versions in step with the main app's Expo SDK.
+- `expo-blur` and `expo-glass-effect` are native modules: adding or upgrading them needs a new build, not an OTA.
 
 ---
 
@@ -293,4 +299,3 @@ Manual test checklist for the app:
 - **"Me too" button** in the main app, so more residents can mark themselves affected without raising a duplicate complaint (it would add to `upvotes`).
 - **Announcements to every resident in the ward**, not only followers. That needs the main app to show announcements to non-followers.
 - **Hindi language** support (the main app uses i18next).
-- An **app icon** of its own (it uses the main app's logo for now).

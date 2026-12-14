@@ -12,6 +12,7 @@ export type RepProfile = {
   ward: string;
   bio: string;
   photo: string;
+  has_own_photo?: boolean;
   verified: boolean;
   areas: string[];
   followers_count: number;

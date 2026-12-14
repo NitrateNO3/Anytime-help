@@ -1,11 +1,13 @@
-// Profile: the official's details (managed by the Super Admin) and Log out.
+// Profile: the official's details (managed by the Super Admin), their own
+// profile photo (they can change or remove it here) and Log out.
 import React, { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
-import { api } from '../../lib/api';
+import * as ImagePicker from 'expo-image-picker';
+import { api, friendlyError } from '../../lib/api';
 import { clearSession, getSavedProfile, saveProfile, type RepProfile } from '../../lib/session';
 import { setOverdueBadge } from '../../lib/badge';
 import { fullNumber } from '../../lib/format';
@@ -16,9 +18,11 @@ import { useAppAlert } from '../../components/AppAlert';
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { confirm } = useAppAlert();
+  const { confirm, toast } = useAppAlert();
   const [p, setP] = useState<RepProfile | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const [savingPhoto, setSavingPhoto] = useState(false);
 
   const load = useCallback(async (pull = false) => {
     if (pull) setRefreshing(true);
@@ -36,6 +40,57 @@ export default function ProfileScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const applyProfile = (next: RepProfile) => {
+    setP(next);
+    saveProfile(next).catch(() => {});
+  };
+
+  const pickPhoto = async (from: 'library' | 'camera') => {
+    setPhotoSheet(false);
+    try {
+      const perm = from === 'camera'
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        toast(from === 'camera' ? 'Please allow camera access in Settings.' : 'Please allow photo access in Settings.', 'info');
+        return;
+      }
+      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [1, 1] };
+      const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+      const asset = !res.canceled ? res.assets?.[0] : null;
+      if (!asset) return;
+
+      setSavingPhoto(true);
+      const type = asset.mimeType || 'image/jpeg';
+      const ext = type.split('/')[1] || 'jpg';
+      const form = new FormData();
+      form.append('image', { uri: asset.uri, type, name: asset.fileName || `photo.${ext}` } as any);
+      const up = await api.put<RepProfile>('/me/photo', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 });
+      applyProfile(up.data);
+      toast('Profile photo updated');
+    } catch (err) {
+      toast(friendlyError(err, 'Could not update the photo. Please try again.'), 'error');
+    } finally {
+      setSavingPhoto(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    setPhotoSheet(false);
+    const ok = await confirm({ title: 'Remove photo?', message: 'This photo will be removed from your profile.', confirmText: 'Remove', danger: true });
+    if (!ok) return;
+    setSavingPhoto(true);
+    try {
+      const res = await api.delete<RepProfile>('/me/photo');
+      applyProfile(res.data);
+      toast('Profile photo removed');
+    } catch (err) {
+      toast(friendlyError(err, 'Could not remove the photo. Please try again.'), 'error');
+    } finally {
+      setSavingPhoto(false);
+    }
+  };
 
   const logout = async () => {
     const ok = await confirm({ title: 'Log out?', message: 'You can sign in again with your mobile number and an OTP.', confirmText: 'Log out', danger: true });
@@ -61,7 +116,20 @@ export default function ProfileScreen() {
       <Text style={styles.title}>Profile</Text>
 
       <View style={styles.head}>
-        <Avatar uri={p?.photo} name={p?.name} size={88} />
+        <Pressable
+          onPress={() => p && !savingPhoto && setPhotoSheet(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Change profile photo"
+        >
+          <Avatar uri={p?.photo} name={p?.name} size={88} />
+          {savingPhoto ? (
+            <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View>
+          ) : null}
+          <View style={styles.camBadge}><Ionicons name="camera" size={15} color="#FFFFFF" /></View>
+        </Pressable>
+        <Pressable onPress={() => p && !savingPhoto && setPhotoSheet(true)} hitSlop={8}>
+          <Text style={styles.changePhoto}>{p?.photo ? 'Change photo' : 'Add photo'}</Text>
+        </Pressable>
         <View style={styles.nameRow}>
           <Text style={styles.name}>{p?.name || ' '}</Text>
           {p?.verified ? <Ionicons name="checkmark-circle" size={19} color={C.verified} /> : null}
@@ -82,7 +150,7 @@ export default function ProfileScreen() {
       <View style={styles.note}>
         <Ionicons name="information-circle-outline" size={18} color={C.muted} />
         <Text style={styles.noteText}>
-          Your name, photo, ward and areas are managed by the AnytimeHelp admin. To change them, please contact the admin.
+          Your name, ward and areas are managed by the AnytimeHelp admin. To change them, please contact the admin.
         </Text>
       </View>
 
@@ -90,6 +158,31 @@ export default function ProfileScreen() {
         <Ionicons name="log-out-outline" size={19} color={C.red} />
         <Text style={styles.logoutText}>Log out</Text>
       </Pressable>
+
+      <Modal visible={photoSheet} transparent animationType="fade" onRequestClose={() => setPhotoSheet(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setPhotoSheet(false)}>
+          <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>Profile photo</Text>
+            <Pressable style={styles.sheetRow} onPress={() => pickPhoto('camera')}>
+              <Ionicons name="camera-outline" size={21} color={C.teal} />
+              <Text style={styles.sheetText}>Take photo</Text>
+            </Pressable>
+            <Pressable style={styles.sheetRow} onPress={() => pickPhoto('library')}>
+              <Ionicons name="image-outline" size={21} color={C.teal} />
+              <Text style={styles.sheetText}>Choose from gallery</Text>
+            </Pressable>
+            {p?.has_own_photo ? (
+              <Pressable style={styles.sheetRow} onPress={removePhoto}>
+                <Ionicons name="trash-outline" size={21} color={C.red} />
+                <Text style={[styles.sheetText, { color: C.red }]}>Remove photo</Text>
+              </Pressable>
+            ) : null}
+            <Pressable style={styles.sheetCancel} onPress={() => setPhotoSheet(false)}>
+              <Text style={styles.sheetCancelText}>Cancel</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Text style={styles.version}>AnytimeHelp Representative · v{Constants.expoConfig?.version || '1.0.0'}</Text>
     </ScrollView>
@@ -117,5 +210,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   logoutText: { fontSize: 16, fontWeight: '700', color: C.red },
+  camBadge: {
+    position: 'absolute', right: 2, bottom: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: C.teal,
+    borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+  },
+  photoBusy: {
+    position: 'absolute', left: 4, top: 4, width: 88, height: 88, borderRadius: 44,
+    backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center',
+  },
+  changePhoto: { fontSize: 13.5, fontWeight: '700', color: C.teal, marginTop: 8 },
+  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
+  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 16, paddingHorizontal: 16 },
+  sheetTitle: { fontSize: 16, fontWeight: '800', color: C.ink, marginBottom: 6, textAlign: 'center' },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15, borderBottomWidth: 1, borderBottomColor: C.line },
+  sheetText: { fontSize: 15.5, fontWeight: '600', color: C.ink },
+  sheetCancel: { marginTop: 12, height: 50, borderRadius: 14, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  sheetCancelText: { fontSize: 15.5, fontWeight: '700', color: C.ink2 },
   version: { textAlign: 'center', fontSize: 12, color: C.faint, marginTop: 18 },
 });

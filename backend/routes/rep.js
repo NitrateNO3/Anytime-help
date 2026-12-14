@@ -18,6 +18,7 @@
 //   GET  /api/rep/posts                ?before=
 //   POST /api/rep/posts                multipart: text, kind (update|notice|event), image (optional)
 //   DELETE /api/rep/posts/:id
+//   PUT/DELETE /api/rep/me/photo       change / remove own profile photo (multipart 'image')
 //   GET/PUT /api/rep/admin/settings    (Super Admin, normal admin token)
 const express = require('express');
 const router = express.Router();
@@ -36,7 +37,7 @@ const { signOptions } = require('../utils/verifyToken');
 const { sendOtpSms } = require('../utils/otpSms');
 const { smsCooldown } = require('../utils/otpRateLimit');
 const { normalizePhone, userPhotosFor, officialPhoto } = require('../utils/officialAccess');
-const { uploadToS3 } = require('../utils/s3Uploader');
+const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const { sendPushNotifications } = require('../utils/push');
 const { als, runUnscoped } = require('../utils/areaContext');
 
@@ -130,6 +131,8 @@ const officialProfile = async (o) => {
     ward: o.ward || '',
     bio: o.bio || '',
     photo: officialPhoto(o, byPhone),
+    // false when the photo shown comes from their resident account, not set on this profile
+    has_own_photo: !!o.photo,
     verified: !!o.verified,
     areas: areaNames(o),
     followers_count: (o.followers || []).length,
@@ -422,6 +425,44 @@ const postUpload = (req, res, next) => {
     return res.status(400).json({ msg: 'Could not read the photo.' });
   });
 };
+
+// ---------------------------------------------------------------------------
+// Profile photo: the official can change or remove their own photo
+// (residents see it on the official's page in the main app)
+// ---------------------------------------------------------------------------
+const PHOTO_FOLDER = 'official_photos';
+// Only delete photos this route uploaded, never one the Super Admin linked from elsewhere
+const isOwnPhoto = (url) => typeof url === 'string' && url.includes(`/${PHOTO_FOLDER}/`);
+
+const setPhoto = async (req, url) => {
+  const o = req.official;
+  await runUnscoped(() => Official.updateOne({ _id: o._id }, { $set: { photo: url } }));
+  if (isOwnPhoto(o.photo) && o.photo !== url) deleteFromS3(o.photo).catch(() => {});
+  const io = req.app.get('io');
+  if (io && io.sockets) io.sockets.emit('officials_updated');
+  const fresh = await runUnscoped(() => Official.findById(o._id).populate('areas', 'name').lean());
+  return officialProfile(fresh);
+};
+
+router.put('/me/photo', repAuth, postUpload, async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file) return res.status(400).json({ msg: 'Please choose a photo.' });
+    if (!String(file.mimetype || '').startsWith('image/')) return res.status(400).json({ msg: 'Only photos can be used.' });
+    const img = await uploadToS3(file.buffer, PHOTO_FOLDER);
+    res.json(await setPhoto(req, img.secure_url));
+  } catch (err) {
+    fail(res, err, 'update-photo');
+  }
+});
+
+router.delete('/me/photo', repAuth, async (req, res) => {
+  try {
+    res.json(await setPhoto(req, ''));
+  } catch (err) {
+    fail(res, err, 'remove-photo');
+  }
+});
 
 const postOut = (p, audience) => ({
   _id: p._id,

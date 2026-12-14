@@ -89,7 +89,7 @@ export default function LoginScreen() {
                 <Ionicons name="shield-checkmark" size={14} color={C.orange2} />
                 <Text style={styles.badgeText}>PUBLIC REPRESENTATIVES</Text>
               </View>
-              <Image source={require('../../assets/images/logo-home.png')} style={styles.logo} resizeMode="contain" />
+              <Image source={require('../../assets/images/logo.png')} style={styles.logo} resizeMode="contain" />
               <Text style={styles.title}>Welcome Back</Text>
               <Text style={styles.subtitle}>Login to AnytimeHelp Representative</Text>
             </View>
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#FBD3A9',
   },
   badgeText: { color: C.orange2, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
-  logo: { width: 110, height: 110, marginTop: 14, marginBottom: 14 },
+  logo: { width: 120, height: 120, marginTop: 14, marginBottom: 14 },
   title: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
   subtitle: { fontSize: 15, color: '#D7EEEA', marginTop: 6, fontWeight: '500' },
   card: { backgroundColor: '#FFFFFF', borderRadius: 28, padding: 22, paddingTop: 26 },
