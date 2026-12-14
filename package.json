@@ -2,6 +2,9 @@
   "name": "anytime-help",
   "version": "1.0.0",
   "private": true,
+  "scripts": {
+    "build:apk": "rm -rf build && mkdir build && cd android && ./gradlew clean && ./gradlew generateCodegenArtifactsFromSchema && ./gradlew assembleRelease && cd .. && cp android/app/build/outputs/apk/release/app-release.apk ./build/anytime-help.apk"
+  },
   "dependencies": {
     "expo-updates": "~58.0.21"
   }
