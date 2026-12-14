@@ -7,6 +7,9 @@ const replySchema = new mongoose.Schema({
   // Voice reply (S3 URL of an .m4a) and its length in seconds
   voice: { type: String, default: null },
   voice_duration: { type: Number, default: null },
+  // Short video (S3 URL) and its length in seconds
+  video: { type: String, default: null },
+  video_duration: { type: Number, default: null },
   role: { type: String, required: true }, // 'Resident', 'Member', 'Staff', or 'Admin'
   created_at: { type: Date, default: Date.now }
 });

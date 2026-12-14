@@ -120,6 +120,9 @@ const TaskCard = React.memo(function TaskCard({ item, t, onOpen, onImage, onStat
   const isOpen = item.status !== 'DONE' && item.status !== 'RESOLVED';
   const highlight = item.is_escalated ? '#F2A49C' : (item.priority === 'High' || item.priority === 'Urgent') && isOpen ? '#F6C7BE' : C.line2;
   const code = item.complaint_id || `#AH-${item._id?.slice(-5).toUpperCase()}`;
+  // Staff/admin wrote last and the resident or member has not replied yet
+  const lastReply = Array.isArray(item.replies) && item.replies.length ? item.replies[item.replies.length - 1] : null;
+  const awaitingResponse = isOpen && !!lastReply && (lastReply.role === 'Staff' || lastReply.role === 'Admin');
   return (
     <View style={[styles.taskCard, { borderColor: highlight }, item.is_escalated && { borderWidth: 1.5 }]}>
       <TouchableOpacity activeOpacity={0.85} onPress={() => onOpen(item._id)} style={{ gap: 8 }}>
@@ -146,6 +149,12 @@ const TaskCard = React.memo(function TaskCard({ item, t, onOpen, onImage, onStat
             <Text style={[styles.statusCaps, { color: st.color }]}>{st.label}</Text>
           </View>
         </View>
+        {awaitingResponse ? (
+          <View style={styles.awaitingPill}>
+            <Ionicons name="time-outline" size={13} color="#B45309" />
+            <Text style={styles.awaitingText}>{t('staff.awaitingResponse', { defaultValue: 'Awaiting response' })}</Text>
+          </View>
+        ) : null}
         <Text style={styles.taskTitle}>{t(`categories.${item.title}`, { defaultValue: item.title })}</Text>
         {item.location ? (
           <View style={styles.addrRow}>
@@ -1819,6 +1828,8 @@ const styles = StyleSheet.create({
   statusWrap: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusDot: { width: 9, height: 9, borderRadius: 5 },
   statusCaps: { fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
+  awaitingPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FEF3C7', borderColor: '#FCD34D', borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  awaitingText: { fontSize: 11.5, fontWeight: '700', color: '#B45309' },
   taskTitle: { fontSize: 18, fontWeight: '800', color: C.ink, letterSpacing: -0.2 },
   addrRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   addrText: { flex: 1, fontSize: 13, color: C.ink3, lineHeight: 18 },

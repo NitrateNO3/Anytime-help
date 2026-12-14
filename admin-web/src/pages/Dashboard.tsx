@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
-import { Activity, CheckCircle, Clock, Trash2, Search, Filter, RotateCcw, X, AlertCircle, Hash } from 'lucide-react';
+import { Activity, CheckCircle, Clock, Trash2, Search, Filter, RotateCcw, X, AlertCircle, Hash, ImagePlus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { io } from 'socket.io-client';
 import { socketAuth, useAreaPhaseNames } from '../lib/area';
@@ -47,6 +47,9 @@ export default function Dashboard() {
   const [selectedComplaint, setSelectedComplaint] = useState<any>(null);
   const [replyText, setReplyText] = useState('');
   const [isReplying, setIsReplying] = useState(false);
+  // Photo or short video attached to the reply
+  const [replyMedia, setReplyMedia] = useState<{ file: File; kind: 'image' | 'video'; preview: string; duration?: number } | null>(null);
+  const replyMediaInputRef = useRef<HTMLInputElement>(null);
   const [isFetchingDetails, setIsFetchingDetails] = useState(false);
 
   const adminUserStr = localStorage.getItem('adminUser');
@@ -200,25 +203,87 @@ export default function Dashboard() {
     }
   };
 
+  const REPLY_MAX_IMAGE = 15 * 1024 * 1024;
+  const REPLY_MAX_VIDEO = 50 * 1024 * 1024;
+  const REPLY_MAX_VIDEO_SECONDS = 60;
+
+  const clearReplyMedia = () => {
+    setReplyMedia(prev => {
+      if (prev) URL.revokeObjectURL(prev.preview);
+      return null;
+    });
+  };
+
+  const handleReplyMediaPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // the same file can be picked again later
+    if (!file) return;
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+    if (!kind) { toast.error('Only photos and videos can be sent'); return; }
+    if (kind === 'image' && file.size > REPLY_MAX_IMAGE) { toast.error('Photo is too large (max 15 MB)'); return; }
+    if (kind === 'video' && file.size > REPLY_MAX_VIDEO) { toast.error('Video is too large (max 50 MB)'); return; }
+
+    const preview = URL.createObjectURL(file);
+    let duration: number | undefined;
+    if (kind === 'video') {
+      duration = await new Promise<number | undefined>((resolve) => {
+        const v = document.createElement('video');
+        v.preload = 'metadata';
+        v.onloadedmetadata = () => resolve(Number.isFinite(v.duration) ? v.duration : undefined);
+        v.onerror = () => resolve(undefined);
+        v.src = preview;
+      });
+      if (duration && duration > REPLY_MAX_VIDEO_SECONDS + 0.5) {
+        URL.revokeObjectURL(preview);
+        toast.error(`Videos can be up to ${REPLY_MAX_VIDEO_SECONDS} seconds. This one is ${Math.round(duration)} seconds.`);
+        return;
+      }
+    }
+    clearReplyMedia();
+    setReplyMedia({ file, kind, preview, duration });
+  };
+
+  // Drop the attachment when the complaint popup closes or changes
+  useEffect(() => {
+    clearReplyMedia();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedComplaint?._id]);
+
   const handleReply = async () => {
-    if (!replyText.trim() || !selectedComplaint) return;
-    const loadingId = toast.loading('Sending reply...');
+    if ((!replyText.trim() && !replyMedia) || !selectedComplaint) return;
+    const loadingId = toast.loading(replyMedia ? 'Uploading and sending reply...' : 'Sending reply...');
     setIsReplying(true);
     try {
       const token = localStorage.getItem('adminToken');
-      const res = await axios.post(`${API_URL}/complaints/${selectedComplaint._id}/reply`, {
-        text: replyText.trim()
-      }, {
+      const payload: any = { text: replyText.trim() };
+
+      if (replyMedia) {
+        const form = new FormData();
+        form.append('file', replyMedia.file, replyMedia.file.name);
+        if (replyMedia.duration) form.append('duration', String(Math.min(replyMedia.duration, REPLY_MAX_VIDEO_SECONDS)));
+        const up = await axios.post(`${API_URL}/complaints/media`, form, {
+          headers: { 'x-auth-token': token }
+        });
+        if (up.data?.type === 'video') {
+          payload.video = up.data.url;
+          if (up.data.duration) payload.video_duration = up.data.duration;
+        } else {
+          payload.image = up.data?.url;
+        }
+      }
+
+      const res = await axios.post(`${API_URL}/complaints/${selectedComplaint._id}/reply`, payload, {
         headers: { 'x-auth-token': token }
       });
       toast.success('Reply sent!', { id: loadingId });
       setReplyText('');
+      clearReplyMedia();
       setSelectedComplaint(res.data);
       
       // Update in the list as well
       setComplaints(prev => prev.map(c => c._id === res.data._id ? res.data : c));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to send reply', { id: loadingId });
+      toast.error(err.response?.data?.message || err.response?.data?.msg || 'Failed to send reply', { id: loadingId });
     } finally {
       setIsReplying(false);
     }
@@ -830,6 +895,28 @@ export default function Dashboard() {
                               🔥 ESCALATED
                             </span>
                           )}
+                          {(() => {
+                            // Staff/admin wrote last and the resident or member has not replied yet
+                            const replies = Array.isArray(item.replies) ? item.replies : [];
+                            const last = replies[replies.length - 1];
+                            const open = item.status !== 'DONE' && item.status !== 'RESOLVED';
+                            if (!open || !last || (last.role !== 'Staff' && last.role !== 'Admin')) return null;
+                            return (
+                              <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                fontSize: 10,
+                                fontWeight: 800,
+                                background: '#FFFBEB',
+                                color: '#B45309',
+                                border: '1px solid #FCD34D',
+                                padding: '2px 6px',
+                                borderRadius: 4
+                              }} title="Waiting for the resident or member to reply">
+                                AWAITING RESPONSE
+                              </span>
+                            );
+                          })()}
                         </div>
                       </td>
                       <td 
@@ -1194,6 +1281,14 @@ export default function Dashboard() {
                         {reply.voice ? (
                           <audio controls preload="none" src={reply.voice} style={{ marginTop: 8, width: '100%', maxWidth: 320, display: 'block' }} />
                         ) : null}
+                        {reply.video ? (
+                          <video
+                            src={reply.video}
+                            controls
+                            preload="metadata"
+                            style={{ marginTop: 8, display: 'block', width: 280, maxWidth: '100%', borderRadius: 8, background: '#000' }}
+                          />
+                        ) : null}
                         {reply.image ? (
                           <div style={{ marginTop: 8 }}>
                             <img 
@@ -1220,11 +1315,52 @@ export default function Dashboard() {
                   placeholder="Type your reply here... (This will be visible to the resident)"
                   style={{ width: '100%', height: 100, padding: 12, borderRadius: 8, border: '1px solid var(--border-color)', resize: 'none', marginBottom: 12, boxSizing: 'border-box' }}
                 />
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                {replyMedia && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, padding: 8, border: '1px solid var(--border-color)', borderRadius: 8, background: '#f8fafc' }}>
+                    {replyMedia.kind === 'image' ? (
+                      <img src={replyMedia.preview} alt="Attachment" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6 }} />
+                    ) : (
+                      <video src={replyMedia.preview} muted preload="metadata" style={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 6, background: '#000' }} />
+                    )}
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+                      <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{replyMedia.file.name}</div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                        {replyMedia.kind === 'image' ? 'Photo' : `Video${replyMedia.duration ? ` · ${Math.round(replyMedia.duration)}s` : ''}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={clearReplyMedia}
+                      disabled={isReplying}
+                      title="Remove attachment"
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <input
+                    ref={replyMediaInputRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    style={{ display: 'none' }}
+                    onChange={handleReplyMediaPicked}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => replyMediaInputRef.current?.click()}
+                    disabled={isReplying}
+                    title={`Attach a photo or video (up to ${REPLY_MAX_VIDEO_SECONDS} seconds)`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#F1F5F9', color: '#334155', border: '1px solid var(--border-color)', padding: '9px 14px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: isReplying ? 'not-allowed' : 'pointer' }}
+                  >
+                    <ImagePlus size={16} />
+                    Photo / Video
+                  </button>
                   <button 
                     onClick={handleReply}
-                    disabled={isReplying || !replyText.trim()}
-                    style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '10px 20px', borderRadius: 8, fontWeight: 600, cursor: isReplying || !replyText.trim() ? 'not-allowed' : 'pointer', opacity: isReplying || !replyText.trim() ? 0.7 : 1 }}
+                    disabled={isReplying || !(replyText.trim() || replyMedia)}
+                    style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '10px 20px', borderRadius: 8, fontWeight: 600, cursor: isReplying || !(replyText.trim() || replyMedia) ? 'not-allowed' : 'pointer', opacity: isReplying || !(replyText.trim() || replyMedia) ? 0.7 : 1 }}
                   >
                     {isReplying ? 'Sending...' : 'Send Reply'}
                   </button>

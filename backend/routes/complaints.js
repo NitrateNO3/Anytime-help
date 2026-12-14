@@ -24,6 +24,23 @@ const cleanVoiceDuration = (d) => {
   return Number.isFinite(n) && n > 0 ? Math.round(Math.min(n, MAX_VOICE_SECONDS) * 10) / 10 : null;
 };
 
+// Photos and short videos on replies (sent from the admin panel)
+const MAX_REPLY_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_REPLY_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_REPLY_VIDEO_SECONDS = 60;
+const REPLY_VIDEO_FOLDER = 'complaint-video';
+const mediaUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_REPLY_VIDEO_BYTES, files: 1 } });
+const MEDIA_EXT = {
+  'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp', 'video/webm': 'webm',
+};
+// Only accept video URLs this server uploaded
+const isOwnVideoUrl = (url) => typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\.amazonaws\.com\/complaint-video\//i.test(url);
+const cleanVideoDuration = (d) => {
+  const n = Number(d);
+  return Number.isFinite(n) && n > 0 ? Math.round(Math.min(n, MAX_REPLY_VIDEO_SECONDS) * 10) / 10 : null;
+};
+
 // Escape text so it is matched literally inside a RegExp
 // (category names like "Electricity (Street Light)" contain regex characters).
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -48,6 +65,41 @@ const storeAfterImage = async (afterImage) => {
   }
   return afterImage;
 };
+
+// POST /api/complaints/media
+// Upload a photo or a short video for a reply (multipart field "file").
+// Returns { url, type, duration }; send it as image, or as video (+ video_duration).
+router.post('/media', auth, (req, res, next) => {
+  // Multer calls back outside this request's area context; re-enter it
+  const store = als.getStore();
+  mediaUpload.single('file')(req, res, (err) => {
+    if (!err) return store ? als.run(store, next) : next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ msg: 'File is too large. Videos can be up to 50 MB.' });
+    return res.status(400).json({ msg: 'Could not read the file.' });
+  });
+}, async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file) return res.status(400).json({ msg: 'No file received.' });
+    const mime = (file.mimetype || '').toLowerCase();
+    const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : null;
+    if (!type) return res.status(400).json({ msg: 'Only photos and videos can be sent.' });
+    if (type === 'image' && file.size > MAX_REPLY_IMAGE_BYTES) {
+      return res.status(413).json({ msg: 'Photo is too large (max 15 MB).' });
+    }
+    const duration = Number(req.body.duration);
+    if (type === 'video' && Number.isFinite(duration) && duration > MAX_REPLY_VIDEO_SECONDS + 1) {
+      return res.status(400).json({ msg: `Video must be ${MAX_REPLY_VIDEO_SECONDS} seconds or shorter.` });
+    }
+    const folder = type === 'image' ? 'complaint-replies' : REPLY_VIDEO_FOLDER;
+    const ext = MEDIA_EXT[mime] || (type === 'image' ? 'jpg' : 'mp4');
+    const result = await uploadToS3(file.buffer, folder, { mimeType: mime, ext });
+    res.status(201).json({ url: result.secure_url, type, duration: type === 'video' ? cleanVideoDuration(duration) : null });
+  } catch (err) {
+    console.error('Error uploading complaint reply media:', err);
+    res.status(500).json({ msg: 'Could not upload the file. Please try again.' });
+  }
+});
 
 // POST /api/complaints/voice
 // Upload a voice note for a new complaint or a reply (multipart field "file").
@@ -1083,8 +1135,9 @@ router.post('/:id/reply', auth, async (req, res) => {
     }
     
     const replyVoice = isOwnVoiceUrl(req.body.voice) ? req.body.voice : null;
-    if ((!req.body.text || !req.body.text.trim()) && !req.body.image && !replyVoice) {
-      return res.status(400).json({ message: 'Reply must include text, a photo or a voice note' });
+    const replyVideo = isOwnVideoUrl(req.body.video) ? req.body.video : null;
+    if ((!req.body.text || !req.body.text.trim()) && !req.body.image && !replyVoice && !replyVideo) {
+      return res.status(400).json({ message: 'Reply must include text, a photo, a video or a voice note' });
     }
     
     // Store reply photos on S3, not as base64 inside the complaint
@@ -1104,6 +1157,8 @@ router.post('/:id/reply', auth, async (req, res) => {
       image: replyImage,
       voice: replyVoice,
       voice_duration: replyVoice ? cleanVoiceDuration(req.body.voice_duration) : null,
+      video: replyVideo,
+      video_duration: replyVideo ? cleanVideoDuration(req.body.video_duration) : null,
       role: role
     });
     

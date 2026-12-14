@@ -3,7 +3,7 @@ import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { 
   MessageSquare, Plus, Edit2, Trash2, Search, X, Eye, 
-  Send, Shield, RefreshCw, Check, CornerDownRight, Users
+  Send, Shield, RefreshCw, Check, CornerDownRight, Users, ImagePlus
 } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
 import { socketAuth } from '../lib/area';
@@ -154,6 +154,9 @@ export default function ChatGroups() {
   const isAdminTypingRef = useRef<boolean>(false);
   const lastAdminTypingHeartbeatRef = useRef<number>(0);
   const typingTimersRef = useRef<{ [userName: string]: any }>({});
+  // Photo / video being uploaded from the group chat
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -464,6 +467,88 @@ export default function ChatGroups() {
   };
 
   // Send Message / Edit Message / Reply
+  // Send a photo or a short video (up to 15 s, like the app). The text in the box goes as its caption.
+  const MEDIA_MAX_IMAGE = 15 * 1024 * 1024;
+  const MEDIA_MAX_VIDEO = 50 * 1024 * 1024;
+  const MEDIA_MAX_VIDEO_SECONDS = 15;
+
+  const readMediaInfo = (file: File, kind: 'image' | 'video') => new Promise<{ width?: number; height?: number; duration?: number }>((resolve) => {
+    const url = URL.createObjectURL(file);
+    const done = (info: { width?: number; height?: number; duration?: number }) => { URL.revokeObjectURL(url); resolve(info); };
+    if (kind === 'image') {
+      const img = new Image();
+      img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => done({});
+      img.src = url;
+    } else {
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+      video.onloadedmetadata = () => done({ duration: Number.isFinite(video.duration) ? video.duration : undefined });
+      video.onerror = () => done({});
+      video.src = url;
+    }
+  });
+
+  const handleMediaPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // the same file can be picked again later
+    if (!file || !activeChatGroup || mediaUploading || editingMsgId) return;
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+    if (!kind) { toast.error('Only photos and videos can be sent'); return; }
+    if (kind === 'image' && file.size > MEDIA_MAX_IMAGE) { toast.error('Photo is too large (max 15 MB)'); return; }
+    if (kind === 'video' && file.size > MEDIA_MAX_VIDEO) { toast.error('Video is too large (max 50 MB)'); return; }
+
+    const info = await readMediaInfo(file, kind);
+    if (kind === 'video' && info.duration && info.duration > MEDIA_MAX_VIDEO_SECONDS + 0.5) {
+      toast.error(`Videos can be up to ${MEDIA_MAX_VIDEO_SECONDS} seconds. This one is ${Math.round(info.duration)} seconds.`);
+      return;
+    }
+
+    const groupId = activeChatGroup._id;
+    const caption = chatInput.trim();
+    const currentReplying = replyingMessage;
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (info.duration) form.append('duration', String(Math.min(info.duration, MEDIA_MAX_VIDEO_SECONDS)));
+    if (info.width) form.append('width', String(info.width));
+    if (info.height) form.append('height', String(info.height));
+    if (caption) form.append('text', caption);
+    if (currentReplying) form.append('reply_to_message_id', currentReplying._id);
+    form.append('send', '1');
+
+    setMediaUploading(true);
+    try {
+      const res = await axios.post(`${API_URL}/chat/groups/${groupId}/upload`, form, getHeaders());
+      let saved: MessageItem | undefined = res.data?.message;
+      if (!saved && res.data?.attachment) {
+        // Uploaded but not posted: post it now
+        const payload: any = { text: caption, attachments: [res.data.attachment] };
+        if (currentReplying) payload.reply_to_message_id = currentReplying._id;
+        const r2 = await axios.post(`${API_URL}/chat/groups/${groupId}/messages`, payload, getHeaders());
+        saved = r2.data?.message;
+      }
+      if (caption) setChatInput('');
+      if (currentReplying) setReplyingMessage(null);
+      if (saved) {
+        const msg = saved;
+        setChatMessages(prev => (prev.some(m => m._id === msg._id) ? prev : [...prev, msg]));
+        setGroups(prev => prev.map(g => (g._id === groupId ? {
+          ...g,
+          last_message: {
+            text: msg.text || (kind === 'image' ? 'Photo' : 'Video'),
+            sender_name: msg.sender_name || 'Admin',
+            timestamp: msg.createdAt || new Date().toISOString()
+          }
+        } : g)));
+        scrollToBottom();
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.msg || (kind === 'image' ? 'Could not send the photo' : 'Could not send the video'));
+    } finally {
+      setMediaUploading(false);
+    }
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim() || !activeChatGroup) return;
@@ -1354,6 +1439,26 @@ export default function ChatGroups() {
               )}
 
               <div className="admin-chat-input-row">
+                {/* Photo or short video; the typed text goes as its caption */}
+                <input
+                  ref={mediaInputRef}
+                  type="file"
+                  accept="image/*,video/*"
+                  style={{ display: 'none' }}
+                  onChange={handleMediaPicked}
+                />
+                <button
+                  type="button"
+                  className="admin-chat-send-btn"
+                  style={{ background: '#F1F5F9', color: '#334155', flexShrink: 0, cursor: mediaUploading || editingMsgId ? 'not-allowed' : 'pointer' }}
+                  onClick={() => mediaInputRef.current?.click()}
+                  disabled={mediaUploading || !!editingMsgId}
+                  title={mediaUploading ? 'Uploading...' : 'Send a photo or video (up to 15 seconds)'}
+                >
+                  {mediaUploading
+                    ? <RefreshCw size={16} strokeWidth={2.2} style={{ animation: 'spin 1s linear infinite' }} />
+                    : <ImagePlus size={17} strokeWidth={2.2} />}
+                </button>
                 <input
                   type="text"
                   className="admin-chat-input"

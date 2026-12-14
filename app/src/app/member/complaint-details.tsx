@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, Modal, Platform, StatusBar, Animated, Linking, TextInput, KeyboardAvoidingView, Share, RefreshControl } from 'react-native';
 import { AppAlert } from '../../components/AppAlert';
 import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../../components/ComplaintVoice';
+import { VideoTile, VideoViewer } from '../../components/chat/ChatMedia';
 import ZoomableImage from '../../components/ZoomableImage';
 import ProfileAvatar from '../../components/ProfileAvatar';
 import UserProfileCard, { ProfileCardTarget } from '../../components/UserProfileCard';
@@ -55,6 +56,8 @@ export default function ComplaintDetails() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
+  // Video sent with a reply (from the admin panel), playing full screen
+  const [replyVideo, setReplyVideo] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
@@ -1118,6 +1121,11 @@ export default function ComplaintDetails() {
                     {reply.voice ? (
                       <ComplaintVoicePlayer uri={reply.voice} duration={reply.voice_duration} style={{ marginTop: reply.text ? 8 : 4, backgroundColor: '#FFFFFF' }} />
                     ) : null}
+                    {reply.video ? (
+                      <View style={{ marginTop: 8 }}>
+                        <VideoTile duration={reply.video_duration || undefined} isMe={false} onPress={() => setReplyVideo(reply.video)} />
+                      </View>
+                    ) : null}
                     {reply.image ? (
                       <TouchableOpacity 
                         activeOpacity={0.85} 
@@ -1230,6 +1238,7 @@ export default function ComplaintDetails() {
       </KeyboardAvoidingView>
 
       {/* Full Screen Image Modal */}
+      <VideoViewer uri={replyVideo} onClose={() => setReplyVideo(null)} />
       <Modal visible={!!fullScreenImage} transparent={true} animationType="fade" onRequestClose={() => setFullScreenImage(null)}>
         <View style={styles.fullScreenImageContainer}>
           <TouchableOpacity style={styles.closeImageBtn} onPress={() => setFullScreenImage(null)}>

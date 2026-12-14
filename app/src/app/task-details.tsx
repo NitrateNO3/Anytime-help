@@ -3,6 +3,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, StatusBar, ActivityIndicator, Modal, Platform, Linking, TextInput, Share, KeyboardAvoidingView } from 'react-native';
 import { AppAlert } from '../components/AppAlert';
 import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../components/ComplaintVoice';
+import { VideoTile, VideoViewer } from '../components/chat/ChatMedia';
 import ZoomableImage from '../components/ZoomableImage';
 import ProfileAvatar from '../components/ProfileAvatar';
 import UserProfileCard, { ProfileCardTarget } from '../components/UserProfileCard';
@@ -92,6 +93,8 @@ export default function TaskDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
+  // Video sent with a reply (from the admin panel), playing full screen
+  const [replyVideo, setReplyVideo] = useState<string | null>(null);
   const [fullTextModal, setFullTextModal] = useState<{ title: string; text: string } | null>(null);
 
   // Sheets
@@ -582,6 +585,11 @@ export default function TaskDetailsScreen() {
                   {reply.voice ? (
                     <ComplaintVoicePlayer uri={reply.voice} duration={reply.voice_duration} style={{ marginTop: 6, backgroundColor: '#FFFFFF' }} />
                   ) : null}
+                  {reply.video ? (
+                    <View style={{ marginTop: 8 }}>
+                      <VideoTile duration={reply.video_duration || undefined} isMe={false} onPress={() => setReplyVideo(reply.video)} />
+                    </View>
+                  ) : null}
                 </TouchableOpacity>
               );
             })
@@ -806,6 +814,7 @@ export default function TaskDetailsScreen() {
       </Modal>
 
       {/* Full screen image */}
+      <VideoViewer uri={replyVideo} onClose={() => setReplyVideo(null)} />
       <Modal visible={!!fullScreenImage} transparent animationType="fade" onRequestClose={() => setFullScreenImage(null)}>
         <View style={styles.fullScreenImageContainer}>
           <TouchableOpacity accessibilityLabel="Close" style={styles.closeImageBtn} onPress={() => setFullScreenImage(null)}>
