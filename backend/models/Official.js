@@ -18,6 +18,10 @@ const officialSchema = new mongoose.Schema({
   followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   order: { type: Number, default: 100 },
   is_active: { type: Boolean, default: true },
+  // Public Representative app: the Super Admin allows this official to sign in
+  // (phone + OTP on `phone`). Off by default; turning it off ends access at once.
+  app_access: { type: Boolean, default: false },
+  app_last_login_at: { type: Date, default: null },
 }, { timestamps: true });
 
 officialSchema.index({ order: 1, createdAt: 1 });

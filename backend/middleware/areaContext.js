@@ -28,6 +28,12 @@ module.exports = function areaContext(req, res, next) {
 
     try {
       const decoded = verifyToken(token);
+      // Public Representative app token: no single area. Rep routes stay
+      // unscoped and filter by the official's own areas themselves.
+      if (decoded && decoded.rep) {
+        req.isRep = true;
+        return next();
+      }
       // store.area is still null here, so this lookup is unscoped.
       const user = await User.findById(decoded.user.id).select('role area').lean();
       if (user) {

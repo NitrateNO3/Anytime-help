@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { Plus, Edit, Trash2, X, BadgeCheck, ImagePlus, Newspaper, Search, Users, Eye, Globe, Phone, ThumbsUp, Heart, Landmark } from 'lucide-react';
+import { Plus, Edit, Trash2, X, BadgeCheck, ImagePlus, Newspaper, Search, Users, Eye, Globe, Phone, ThumbsUp, Heart, Landmark, Smartphone, Settings } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { socketAuth, isPlatformSuperAdmin, getSelectedArea, setSelectedArea } from '../lib/area';
 import '../index.css';
@@ -26,6 +26,9 @@ interface Official {
   followers_count: number;
   all_areas?: boolean;
   areas?: { _id: string; name?: string }[];
+  // Public Representative app login (phone + OTP on `phone`)
+  app_access?: boolean;
+  app_last_login_at?: string | null;
 }
 
 interface OfficialPost {
@@ -40,8 +43,76 @@ interface OfficialPost {
 
 const EMPTY = {
   name: '', designation: 'Parshad', ward: '', bio: '', phone: '', order: 100, verified: true, is_active: true,
-  all_areas: true, areas: [] as string[],
+  all_areas: true, areas: [] as string[], app_access: false,
 };
+
+// Super Admin: settings of the Public Representative app (overdue rule, escalation departments)
+function RepSettingsModal({ onClose, config }: { onClose: () => void; config: () => any }) {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [days, setDays] = useState(7);
+  const [departments, setDepartments] = useState('');
+
+  useEffect(() => {
+    axios.get(`${API_URL}/rep/admin/settings`, config())
+      .then(res => {
+        setDays(res.data.overdue_days || 7);
+        setDepartments((res.data.departments || []).join('\n'));
+      })
+      .catch(() => toast.error('Could not load the settings'))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = async () => {
+    const list = departments.split('\n').map(d => d.trim()).filter(Boolean);
+    if (!list.length) { toast.error('Add at least one department'); return; }
+    if (!(days >= 1 && days <= 365)) { toast.error('Overdue days must be between 1 and 365'); return; }
+    setSaving(true);
+    try {
+      await axios.put(`${API_URL}/rep/admin/settings`, { overdue_days: days, departments: list }, config());
+      toast.success('Settings saved');
+      onClose();
+    } catch (err: any) {
+      toast.error(err.response?.data?.msg || 'Could not save the settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay ar-modal-backdrop">
+      <div className="modal-content ar-modal" style={{ maxWidth: 480 }}>
+        <div className="modal-header">
+          <h2 className="modal-title">Representative App Settings</h2>
+          <button className="btn-icon" onClick={onClose}><X size={20} /></button>
+        </div>
+        <div className="modal-body">
+          {loading ? (
+            <p style={{ color: 'var(--text-muted)' }}>Loading...</p>
+          ) : (
+            <>
+              <div className="form-group">
+                <label className="form-label">Overdue after (days)</label>
+                <input type="number" min={1} max={365} className="form-control" value={days} onChange={e => setDays(Number(e.target.value))} />
+                <small style={{ color: 'var(--text-muted)' }}>An open complaint older than this is shown as overdue in the app.</small>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Escalation departments (one per line)</label>
+                <textarea className="form-control" rows={7} value={departments} onChange={e => setDepartments(e.target.value)} placeholder={'MCG Roads\nMCG Water Supply'} />
+                <small style={{ color: 'var(--text-muted)' }}>A representative picks one of these when escalating a complaint.</small>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button className="btn btn-outline" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={save} disabled={loading || saving}>{saving ? 'Saving...' : 'Save'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // Super Admin: post / delete updates on one official's page
 function PostsModal({ official, onClose }: { official: Official; onClose: () => void }) {
@@ -154,6 +225,7 @@ export default function Officials() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...EMPTY });
   const [postsFor, setPostsFor] = useState<Official | null>(null);
+  const [showRepSettings, setShowRepSettings] = useState(false);
   const [allAreas, setAllAreas] = useState<{ _id: string; name: string; city?: string }[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
@@ -194,6 +266,7 @@ export default function Officials() {
       name: o.name, designation: o.designation, ward: o.ward, bio: o.bio || '', phone: o.phone || '', order: o.order,
       verified: o.verified, is_active: o.is_active,
       all_areas: o.all_areas !== false, areas: (o.areas || []).map(a => a._id),
+      app_access: !!o.app_access,
     });
     setIsModalOpen(true);
   };
@@ -243,6 +316,20 @@ export default function Officials() {
     try {
       await axios.put(`${API_URL}/officials/${o._id}`, { is_active: next }, config());
       toast.success(next ? 'Official is visible in the app' : 'Official hidden from the app');
+      fetchList(false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.msg || 'Failed to update');
+    }
+  };
+
+  // Allow / stop the official signing in to the Public Representative app
+  const toggleAppAccess = async (o: Official) => {
+    const next = !o.app_access;
+    if (next && !o.phone) { toast.error('Add the official\'s mobile number first'); return; }
+    if (!next && !(await confirmDialog({ title: `Turn off app access for "${o.name}"?`, message: 'They will be signed out of the Representative app straight away.', confirmText: 'Turn off' }))) return;
+    try {
+      await axios.put(`${API_URL}/officials/${o._id}`, { app_access: next }, config());
+      toast.success(next ? `${o.name} can now sign in to the Representative app` : 'App access turned off');
       fetchList(false);
     } catch (err: any) {
       toast.error(err.response?.data?.msg || 'Failed to update');
@@ -306,7 +393,12 @@ export default function Officials() {
           <h1 className="ar-title">Officials</h1>
           <p className="ar-subtitle">Officials are listed in every area. Their status shows only to followers in their own areas.</p>
         </div>
-        <button className="ar-add-btn" onClick={openAdd}><Plus size={18} /> Add Official</button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button className="ar-ghost" onClick={() => setShowRepSettings(true)} title="Overdue rule and escalation departments for the Representative app">
+            <Settings size={16} style={{ marginRight: 6, verticalAlign: '-3px' }} />Rep App Settings
+          </button>
+          <button className="ar-add-btn" onClick={openAdd}><Plus size={18} /> Add Official</button>
+        </div>
       </div>
 
       <div className="ar-summary">
@@ -369,6 +461,9 @@ export default function Officials() {
                     <div className="ar-meta" style={{ marginTop: 8 }}>
                       <span className={`ar-pill ${o.is_active ? 'live' : 'off'}`}><span className="ar-dot" />{o.is_active ? 'Visible' : 'Hidden'}</span>
                       {o.verified && <span className="ar-pill current">Verified</span>}
+                      <span className={`ar-pill ${o.app_access ? 'live' : 'off'}`} title={o.app_last_login_at ? `Last sign-in: ${new Date(o.app_last_login_at).toLocaleString('en-IN')}` : 'Never signed in'}>
+                        <Smartphone size={12} /> {o.app_access ? 'Rep app on' : 'Rep app off'}
+                      </span>
                     </div>
                   </div>
                   <button className="ar-icon-btn" title="Edit official" onClick={() => openEdit(o)}><Edit size={15} /></button>
@@ -410,6 +505,9 @@ export default function Officials() {
                 <div className="ar-footer">
                   <button className="ar-open" onClick={() => setPostsFor(o)}>
                     <Newspaper size={16} /> Updates
+                  </button>
+                  <button className="ar-ghost" onClick={() => toggleAppAccess(o)} title={o.app_access ? 'Stop this official signing in to the Representative app' : 'Let this official sign in to the Representative app with their mobile number'}>
+                    {o.app_access ? 'App off' : 'App on'}
                   </button>
                   <button className="ar-ghost" onClick={() => toggleVisible(o)} title={o.is_active ? 'Hide from the app' : 'Show in the app'}>
                     {o.is_active ? 'Hide' : 'Show'}
@@ -514,6 +612,12 @@ export default function Officials() {
                   <input type="checkbox" style={{ width: 'auto' }} checked={form.is_active} onChange={e => set('is_active', e.target.checked)} /> Visible in app
                 </label>
               </div>
+              <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input type="checkbox" style={{ width: 'auto' }} checked={form.app_access} onChange={e => set('app_access', e.target.checked)} /> Allow login to the Public Representative app
+                </label>
+                <small style={{ color: 'var(--text-muted)' }}>They sign in with the mobile number above and an OTP. There is no sign-up in that app.</small>
+              </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-outline" onClick={() => setIsModalOpen(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">{editingId ? 'Update' : 'Add Official'}</button>
@@ -524,6 +628,7 @@ export default function Officials() {
       )}
 
       {postsFor && <PostsModal official={postsFor} onClose={() => setPostsFor(null)} />}
+      {showRepSettings && <RepSettingsModal onClose={() => setShowRepSettings(false)} config={config} />}
 
       {deleteId && (
         <div className="modal-overlay ar-modal-backdrop">

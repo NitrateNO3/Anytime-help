@@ -20,6 +20,11 @@ const officialPostSchema = new mongoose.Schema({
     love: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   },
   created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  // update = normal channel post; notice / event = announcement from the
+  // Public Representative app (shown with a tag and a "Seen by" count)
+  kind: { type: String, enum: ['update', 'notice', 'event'], default: 'update' },
+  // Users who opened the official's page after this was posted
+  seen_by: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
 }, { timestamps: true });
 
 officialPostSchema.index({ official: 1, createdAt: -1 });

@@ -134,6 +134,15 @@ const complaintSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // Escalated by a Public Representative to an outside authority (e.g. "MCG Roads").
+  // Separate from is_escalated (the in-society escalation by residents/members).
+  rep_escalation: {
+    official: { type: mongoose.Schema.Types.ObjectId, ref: 'Official', default: null },
+    official_name: { type: String, default: null },
+    department: { type: String, default: null },
+    note: { type: String, default: '' },
+    at: { type: Date, default: null },
+  },
   created_at: {
     type: Date,
     default: Date.now,
@@ -182,6 +191,8 @@ complaintSchema.index({ is_escalated: -1, status_priority: 1, created_at: -1 });
 complaintSchema.index({ department: 1, status: 1 });
 complaintSchema.index({ assigned_staff: 1, status: 1 });
 complaintSchema.index({ category: 1 });
+complaintSchema.index({ area: 1, status: 1, created_at: -1 });
+complaintSchema.index({ 'rep_escalation.official': 1 });
 
 complaintSchema.plugin(require('./plugins/areaScope'));
 

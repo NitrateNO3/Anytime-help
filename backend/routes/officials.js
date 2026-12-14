@@ -50,6 +50,8 @@ const toPublic = (o, req) => {
     // Area targeting is admin-only detail
     ...(isSuperAdmin(req) ? {
       all_areas: o.all_areas !== false,
+      app_access: !!o.app_access,
+      app_last_login_at: o.app_last_login_at || null,
       areas: (o.areas || []).map(a => (a && a.name ? { _id: a._id, name: a.name } : { _id: a })),
     } : {}),
   };
@@ -87,6 +89,7 @@ const pickFields = (body) => {
   if (body.order !== undefined) out.order = Number(body.order) || 0;
   if (body.verified !== undefined) out.verified = body.verified === true || body.verified === 'true';
   if (body.is_active !== undefined) out.is_active = body.is_active === true || body.is_active === 'true';
+  if (body.app_access !== undefined) out.app_access = body.app_access === true || body.app_access === 'true';
   if (body.all_areas !== undefined) out.all_areas = body.all_areas === true || body.all_areas === 'true';
   if (body.areas !== undefined) out.areas = toIdList(body.areas);
   return out;
@@ -224,7 +227,7 @@ const postToPublic = (p, me) => {
   const media = p.media && p.media.url
     ? { url: p.media.url, type: p.media.type, mime: p.media.mime, duration: p.media.duration }
     : undefined;
-  return { _id: p._id, official: p.official, text: p.text, image_url: p.image_url, media, createdAt: p.createdAt, counts, my_reactions: mine };
+  return { _id: p._id, official: p.official, text: p.text, image_url: p.image_url, media, kind: p.kind || 'update', createdAt: p.createdAt, counts, my_reactions: mine };
 };
 
 const emitPostChange = (req, officialId) => {
@@ -246,7 +249,13 @@ router.get('/:id/posts', auth, async (req, res) => {
     const limit = Math.min(50, Number(req.query.limit) || 30);
     const query = { official: official._id };
     if (req.query.before) query.createdAt = { $lt: new Date(req.query.before) };
-    const posts = await OfficialPost.find(query).sort({ createdAt: -1 }).limit(limit).lean();
+    const posts = await OfficialPost.find(query).sort({ createdAt: -1 }).limit(limit).select('-seen_by').lean();
+    // "Seen by" for the Public Representative app: a reader (not the official
+    // and not the Super Admin) opening the page has seen these posts
+    if (posts.length && !canPostAs(req, official)) {
+      OfficialPost.updateMany({ _id: { $in: posts.map(p => p._id) } }, { $addToSet: { seen_by: req.user._id } })
+        .catch(e => console.error('Could not mark official posts seen:', e.message));
+    }
     res.json({
       official: toPublic(official, req),
       can_post: canPostAs(req, official),

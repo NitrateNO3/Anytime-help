@@ -141,6 +141,7 @@ app.use('/api/home-perks', require('./routes/homePerks'));
 app.use('/api/sponsored-ads', require('./routes/sponsoredAds'));
 app.use('/api/stories', require('./routes/stories'));
 app.use('/api/officials', require('./routes/officials'));
+app.use('/api/rep', require('./routes/rep')); // Public Representative app
 app.use('/api/businesses', require('./routes/businesses'));
 app.use('/api/member-fees', require('./routes/memberFees'));
 app.use('/api/updates', require('./routes/updates'));
