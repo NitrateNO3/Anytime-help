@@ -2,10 +2,14 @@
 // One hook used by Home and Profile, so both stay in step:
 //
 //   const pics = usePictureEditor(profile => setProfile(profile));
-//   pics.open('cover')            // shows the sheet
+//   pics.open('cover')            // shows the change / remove sheet
+//   pics.view('photo', ref)       // opens the picture full screen from that view
+//                                 // (or the sheet when there is no picture yet)
 //   pics.busy === 'cover'         // while uploading
 //   {pics.sheet}                  // render once in the screen
 import React, { useState } from 'react';
+import type { View as RNViewComponent } from 'react-native';
+type RNView = React.ComponentRef<typeof RNViewComponent>;
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +18,7 @@ import { api, friendlyError } from '../lib/api';
 import { saveProfile, type RepProfile } from '../lib/session';
 import { C } from '../lib/theme';
 import { useAppAlert } from './AppAlert';
+import PhotoViewer, { type ViewerOrigin } from './PhotoViewer';
 
 export type PictureKind = 'photo' | 'cover';
 
@@ -37,6 +42,29 @@ export function usePictureEditor(onProfile: (p: RepProfile) => void, profile: Re
   const { toast, confirm } = useAppAlert();
   const [sheetFor, setSheetFor] = useState<PictureKind | null>(null);
   const [busy, setBusy] = useState<PictureKind | null>(null);
+  const [viewing, setViewing] = useState<{ kind: PictureKind; origin: ViewerOrigin | null } | null>(null);
+
+  const uriOf = (kind: PictureKind) => (kind === 'photo' ? profile?.photo : profile?.cover_photo) || '';
+
+  // inset: space between the measured view and the picture inside it (the
+  // Avatar's white ring)
+  const view = (kind: PictureKind, node: RNView | null, inset = 0) => {
+    if (busy) return;
+    if (!uriOf(kind)) {
+      setSheetFor(kind);
+      return;
+    }
+    if (!node) {
+      setViewing({ kind, origin: null });
+      return;
+    }
+    node.measureInWindow((x, y, w, h) => {
+      setViewing({
+        kind,
+        origin: w && h ? { x: x + inset, y: y + inset, width: w - inset * 2, height: h - inset * 2, round: kind === 'photo' } : null,
+      });
+    });
+  };
 
   const apply = (next: RepProfile) => {
     onProfile(next);
@@ -95,6 +123,16 @@ export function usePictureEditor(onProfile: (p: RepProfile) => void, profile: Re
   const canRemove = sheetFor === 'photo' ? !!profile?.has_own_photo : sheetFor === 'cover' ? !!profile?.cover_photo : false;
 
   const sheet = (
+    <>
+    <PhotoViewer
+      visible={!!viewing}
+      uri={viewing ? uriOf(viewing.kind) : ''}
+      title={viewing?.kind === 'cover' ? 'Background picture' : profile?.name || 'Profile photo'}
+      origin={viewing?.origin}
+      onClose={() => setViewing(null)}
+      // Kind taken now: the viewer is already closed (viewing = null) when Edit runs
+      onEdit={viewing ? ((k: PictureKind) => () => setSheetFor(k))(viewing.kind) : undefined}
+    />
     <Modal visible={!!sheetFor} transparent animationType="fade" onRequestClose={() => setSheetFor(null)}>
       <Pressable style={styles.backdrop} onPress={() => setSheetFor(null)}>
         <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]} onPress={() => {}}>
@@ -119,9 +157,11 @@ export function usePictureEditor(onProfile: (p: RepProfile) => void, profile: Re
         </Pressable>
       </Pressable>
     </Modal>
+    </>
   );
 
   return {
+    view,
     open: (kind: PictureKind) => { if (!busy) setSheetFor(kind); },
     busy,
     sheet,

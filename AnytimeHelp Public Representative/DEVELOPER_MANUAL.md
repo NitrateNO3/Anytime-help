@@ -57,6 +57,7 @@ AnytimeHelp Public Representative/
       complaint/[id].tsx          one complaint: details, replies, escalate
       compose.tsx                 write an update or an announcement (modal)
     components/
+      PhotoViewer.tsx             full-screen photo / cover viewer: grows out of the tapped spot, drag or back to close
       PictureSheet.tsx            usePictureEditor(): change/remove profile photo or cover (sheet + upload), CoverEditButton, cover colours
       AppAlert.tsx                in-app toast + confirm dialog (never the system Alert)
       GlassTabBar.tsx             frosted-glass floating tab bar, same as the main app's (Liquid Glass on iOS 26+,
@@ -125,6 +126,7 @@ Pull down to refresh. Home also refreshes every time it comes into focus.
 ### 3.7 Profile (`src/app/(tabs)/profile.tsx`)
 - Name, bio, designation, ward, areas, followers. Read only: the Super Admin manages these.
 - **Background (cover) picture** behind the header: **Edit cover** on Home or Profile (Take photo / Gallery / Remove). Without one, a teal gradient is shown. A dark fade on top keeps the white text readable on any picture.
+- **Tap to view**: tapping the profile photo or the background opens it full screen with a grow-from-the-spot animation (components/PhotoViewer); drag up/down or back closes it, **Edit** in its header opens change / remove. With no picture set, the tap opens change directly.
 - **Profile photo**: the official can change it themselves (also by tapping the photo on Home) (tap the photo: Take photo / Choose from gallery, cropped square) or remove it (only a photo set on the official profile, not the fallback from their resident account). Residents see the new photo on the official's page in the main app. The Super Admin can still change it from the admin panel.
 - **Log out** (with confirmation).
 

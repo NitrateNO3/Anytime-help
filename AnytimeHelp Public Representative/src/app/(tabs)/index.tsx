@@ -32,6 +32,8 @@ export default function HomeScreen() {
   const [failed, setFailed] = useState(false);
   const [escalating, setEscalating] = useState<ComplaintItem | null>(null);
   const loadingRef = useRef(false);
+  const coverRef = useRef<React.ComponentRef<typeof View>>(null);
+  const avatarRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const load = useCallback(async (pull = false) => {
     if (loadingRef.current) return;
@@ -88,13 +90,15 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Header: the official's background picture (or teal), with a dark fade so the text stays readable */}
-        <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+        <View ref={coverRef} collapsable={false} style={[styles.header, { paddingTop: insets.top + 10 }]}>
           {p?.cover_photo ? (
             <CoverImage source={{ uri: p.cover_photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
           ) : (
             <LinearGradient colors={COVER_DEFAULT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
           )}
           <LinearGradient colors={COVER_SCRIM} style={StyleSheet.absoluteFill} />
+          {/* Tap the background to see it full screen (buttons on top keep their own taps) */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => pics.view('cover', coverRef.current)} accessibilityLabel="View background picture" />
           {pics.busy === 'cover' ? <View style={styles.coverBusy}><ActivityIndicator color="#FFFFFF" /></View> : null}
 
           <View style={styles.headerRow}>
@@ -132,8 +136,8 @@ export default function HomeScreen() {
           <>
             {/* Profile card */}
             <View style={styles.profileWrap}>
-              <Pressable style={styles.avatarFloat} onPress={() => pics.open('photo')} accessibilityRole="button" accessibilityLabel="Change profile photo">
-                <Avatar uri={p?.photo} name={p?.name} size={92} />
+              <Pressable style={styles.avatarFloat} onPress={() => pics.view('photo', avatarRef.current, 4)} accessibilityRole="button" accessibilityLabel="View profile photo">
+                <View ref={avatarRef} collapsable={false}><Avatar uri={p?.photo} name={p?.name} size={92} /></View>
                 {pics.busy === 'photo' ? <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View> : null}
               </Pressable>
               <View style={styles.profileCard}>

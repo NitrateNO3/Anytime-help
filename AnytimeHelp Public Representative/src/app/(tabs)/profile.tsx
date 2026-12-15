@@ -1,6 +1,6 @@
 // Profile: background (cover) picture and profile photo, both changeable by the
 // official; the details managed by the Super Admin; Log out.
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,6 +26,8 @@ export default function ProfileScreen() {
   const [p, setP] = useState<RepProfile | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const pics = usePictureEditor(setP, p);
+  const coverRef = useRef<React.ComponentRef<typeof View>>(null);
+  const avatarRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const load = useCallback(async (pull = false) => {
     if (pull) setRefreshing(true);
@@ -66,13 +68,14 @@ export default function ProfileScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#FFFFFF" colors={[C.teal]} />}
     >
       {/* Cover */}
-      <View style={[styles.cover, { height: insets.top + 150 }]}>
+      <View ref={coverRef} collapsable={false} style={[styles.cover, { height: insets.top + 150 }]}>
         {p?.cover_photo ? (
           <Image source={{ uri: p.cover_photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
         ) : (
           <LinearGradient colors={COVER_DEFAULT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
         )}
         <LinearGradient colors={COVER_SCRIM} style={StyleSheet.absoluteFill} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => pics.view('cover', coverRef.current)} accessibilityLabel="View background picture" />
         {pics.busy === 'cover' ? <View style={styles.coverBusy}><ActivityIndicator color="#FFFFFF" /></View> : null}
         <View style={[styles.coverBar, { paddingTop: insets.top + 10 }]}>
           <Text style={styles.title}>Profile</Text>
@@ -81,12 +84,14 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.head}>
-        <Pressable onPress={() => p && pics.open('photo')} accessibilityRole="button" accessibilityLabel="Change profile photo">
-          <Avatar uri={p?.photo} name={p?.name} size={AVATAR} />
+        <Pressable onPress={() => p && pics.view('photo', avatarRef.current, 4)} accessibilityRole="button" accessibilityLabel="View profile photo">
+          <View ref={avatarRef} collapsable={false}><Avatar uri={p?.photo} name={p?.name} size={AVATAR} /></View>
           {pics.busy === 'photo' ? (
             <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View>
           ) : null}
-          <View style={styles.camBadge}><Ionicons name="camera" size={15} color="#FFFFFF" /></View>
+          <Pressable style={styles.camBadge} onPress={() => p && pics.open('photo')} hitSlop={8} accessibilityLabel="Change profile photo">
+            <Ionicons name="camera" size={15} color="#FFFFFF" />
+          </Pressable>
         </Pressable>
         <View style={styles.nameRow}>
           <Text style={styles.name}>{p?.name || ' '}</Text>
@@ -108,7 +113,7 @@ export default function ProfileScreen() {
       <View style={styles.note}>
         <Ionicons name="information-circle-outline" size={18} color={C.muted} />
         <Text style={styles.noteText}>
-          Tap your photo or Edit cover to change them. Your name, ward and areas are managed by the AnytimeHelp admin. To change them, please contact the admin.
+          Tap your photo or the background to see it. Use the camera button or Edit cover to change them. Your name, ward and areas are managed by the AnytimeHelp admin. To change them, please contact the admin.
         </Text>
       </View>
 
