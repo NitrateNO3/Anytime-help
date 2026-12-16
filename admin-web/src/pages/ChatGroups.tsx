@@ -1593,7 +1593,7 @@ export default function ChatGroups() {
 
                     <label
                       style={{
-                        display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, marginLeft: 27,
+                        display: 'flex', alignItems: 'center', gap: 10, fontSize: 13,
                         cursor: canResidentsView ? 'pointer' : 'not-allowed',
                         color: canResidentsView ? '#334155' : '#94a3b8'
                       }}
