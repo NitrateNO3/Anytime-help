@@ -113,6 +113,10 @@ const getGroupPermissions = (group, user) => {
     if (isChatMember) {
       return { can_view: true, can_send: true, is_member: true, is_view_only: false, is_admin: false };
     }
+    // Admin turned on "Residents can also send & reply" for a resident-visible group
+    if (group.can_residents_view && group.residents_can_send) {
+      return { can_view: true, can_send: true, is_member: false, is_view_only: false, is_admin: false };
+    }
     if (isViewOnlyMember || group.can_residents_view) {
       return { can_view: true, can_send: false, is_member: false, is_view_only: true, is_admin: false };
     }
@@ -195,6 +199,7 @@ router.post('/groups', auth, async (req, res) => {
       view_only_members,
       can_other_members_view, 
       can_residents_view,
+      residents_can_send,
       target_phases 
     } = req.body;
 
@@ -224,6 +229,7 @@ router.post('/groups', auth, async (req, res) => {
       view_only_members: validatedViewOnlyMemberIds,
       can_other_members_view: !!can_other_members_view,
       can_residents_view: !!can_residents_view,
+      residents_can_send: !!can_residents_view && !!residents_can_send,
       target_phases: target_phases || []
     });
 
@@ -304,7 +310,7 @@ router.get('/unread', auth, async (req, res) => {
 router.post('/groups/:id/read', auth, async (req, res) => {
   try {
     const group = await ChatGroup.findById(req.params.id)
-      .select('_id members view_only_members can_other_members_view can_residents_view is_active');
+      .select('_id members view_only_members can_other_members_view can_residents_view residents_can_send is_active');
     if (!group || !group.is_active) return res.status(404).json({ msg: 'Chat group not found' });
     if (!getGroupPermissions(group, req.user).can_view) return res.status(403).json({ msg: 'Access denied' });
     await ChatReadState.updateOne(
@@ -451,6 +457,7 @@ router.put('/groups/:id', auth, async (req, res) => {
       view_only_members,
       can_other_members_view, 
       can_residents_view,
+      residents_can_send,
       target_phases,
       is_active 
     } = req.body;
@@ -463,6 +470,9 @@ router.put('/groups/:id', auth, async (req, res) => {
     if (group_type !== undefined) group.group_type = group_type;
     if (can_other_members_view !== undefined) group.can_other_members_view = !!can_other_members_view;
     if (can_residents_view !== undefined) group.can_residents_view = !!can_residents_view;
+    if (residents_can_send !== undefined) group.residents_can_send = !!residents_can_send;
+    // Sending needs the group to be visible to residents
+    if (!group.can_residents_view) group.residents_can_send = false;
     if (target_phases !== undefined) group.target_phases = target_phases;
     if (is_active !== undefined) group.is_active = !!is_active;
 

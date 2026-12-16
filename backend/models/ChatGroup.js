@@ -47,6 +47,13 @@ const chatGroupSchema = new mongoose.Schema({
     default: false 
   },
 
+  // Permission 3: Residents who can view this group may also send messages and reply
+  // (only takes effect while can_residents_view is on)
+  residents_can_send: {
+    type: Boolean,
+    default: false
+  },
+
   // Optional targeted resident audience if can_residents_view is true (All, or specific Phase/Block)
   target_phases: [{ 
     type: String 

@@ -30,6 +30,7 @@ interface ChatGroupItem {
   view_only_members: MemberUser[];
   can_other_members_view: boolean;
   can_residents_view: boolean;
+  residents_can_send?: boolean;
   last_message?: {
     text: string;
     sender_name: string;
@@ -170,6 +171,7 @@ export default function ChatGroups() {
   const [selectedViewOnlyIds, setSelectedViewOnlyIds] = useState<string[]>([]);
   const [canOtherMembersView, setCanOtherMembersView] = useState(false);
   const [canResidentsView, setCanResidentsView] = useState(false);
+  const [residentsCanSend, setResidentsCanSend] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
 
   const groupTypes = ['General', 'Executive', 'Finance', 'Security', 'Maintenance', 'Events', 'SubCommittee', 'Other'];
@@ -680,6 +682,7 @@ export default function ChatGroups() {
     setSelectedViewOnlyIds([]);
     setCanOtherMembersView(false);
     setCanResidentsView(false);
+    setResidentsCanSend(false);
     setMemberSearch('');
     setIsModalOpen(true);
   };
@@ -693,6 +696,7 @@ export default function ChatGroups() {
     setSelectedViewOnlyIds((group.view_only_members || []).map((m: any) => m._id || m));
     setCanOtherMembersView(!!group.can_other_members_view);
     setCanResidentsView(!!group.can_residents_view);
+    setResidentsCanSend(!!group.can_residents_view && !!group.residents_can_send);
     setMemberSearch('');
     setIsModalOpen(true);
   };
@@ -752,7 +756,8 @@ export default function ChatGroups() {
       members: selectedMemberIds,
       view_only_members: selectedViewOnlyIds,
       can_other_members_view: canOtherMembersView,
-      can_residents_view: canResidentsView
+      can_residents_view: canResidentsView,
+      residents_can_send: canResidentsView && residentsCanSend
     };
 
     try {
@@ -968,7 +973,7 @@ export default function ChatGroups() {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ width: 8, height: 8, borderRadius: '50%', background: group.can_residents_view ? '#10b981' : '#cbd5e1' }} />
-                      <span>Residents: <strong style={{ color: group.can_residents_view ? '#059669' : '#64748b' }}>{group.can_residents_view ? 'Public Read-Only' : 'Restricted'}</strong></span>
+                      <span>Residents: <strong style={{ color: group.can_residents_view ? '#059669' : '#64748b' }}>{group.can_residents_view ? (group.residents_can_send ? 'Can Send & Reply' : 'Public Read-Only') : 'Restricted'}</strong></span>
                     </div>
                   </div>
                 </div>
@@ -1577,10 +1582,31 @@ export default function ChatGroups() {
                       <input
                         type="checkbox"
                         checked={canResidentsView}
-                        onChange={(e) => setCanResidentsView(e.target.checked)}
+                        onChange={(e) => {
+                          setCanResidentsView(e.target.checked);
+                          if (!e.target.checked) setResidentsCanSend(false);
+                        }}
                         style={{ width: 17, height: 17, accentColor: 'var(--primary)' }}
                       />
                       <span>Allow <strong>Residents</strong> to view this chat (Public Read-Only Transparency)</span>
+                    </label>
+
+                    <label
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, marginLeft: 27,
+                        cursor: canResidentsView ? 'pointer' : 'not-allowed',
+                        color: canResidentsView ? '#334155' : '#94a3b8'
+                      }}
+                      title={canResidentsView ? undefined : 'Turn on resident viewing first'}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={canResidentsView && residentsCanSend}
+                        disabled={!canResidentsView}
+                        onChange={(e) => setResidentsCanSend(e.target.checked)}
+                        style={{ width: 17, height: 17, accentColor: 'var(--primary)' }}
+                      />
+                      <span>Residents can also <strong>send messages &amp; reply</strong> in this chat</span>
                     </label>
                   </div>
                 </div>
