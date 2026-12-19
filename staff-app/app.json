@@ -1,14 +1,25 @@
 {
   "expo": {
-    "name": "staff-app",
-    "slug": "staff-app",
+    "name": "Anytime Help Staff",
+    "slug": "anytime-staff-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "staffapp",
+    "icon": "./assets/images/logo.png",
+    "scheme": "anytime-staff",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/logo.png",
+      "bundleIdentifier": "com.quenchmark.anytimestaff",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "remote-notification"
+        ],
+        "NSCameraUsageDescription": "Anytime Help Staff requires camera access so you can take after-work photos and task updates.",
+        "NSPhotoLibraryUsageDescription": "Anytime Help Staff requires photo library access so you can attach photos to tasks, announcements, and community channels.",
+        "NSMicrophoneUsageDescription": "Anytime Help Staff requires microphone access so you can record voice messages and videos in staff channels.",
+        "NSPhotoLibraryAddUsageDescription": "Anytime Help Staff requires photo library access to save task evidence photos."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -17,10 +28,12 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.quenchmark.anytimestaff",
+      "versionCode": 1
     },
     "web": {
-      "output": "server",
+      "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -28,15 +41,48 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#EEF7FF",
+          "image": "./assets/images/logo.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
         }
-      ]
+      ],
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/logo.png",
+          "color": "#2563EB",
+          "mode": "production",
+          "enableRemoteNotifications": true,
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      "expo-localization",
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Anytime Help Staff requires photo library access to select and upload task or announcement photos.",
+          "cameraPermission": "Anytime Help Staff requires camera access so you can capture after-work proof and task photos.",
+          "microphonePermission": "Anytime Help Staff requires microphone access so you can record voice messages and videos in channels."
+        }
+      ],
+      "expo-build-properties",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Anytime Help Staff requires microphone access so you can record voice messages and videos in channels."
+        }
+      ],
+      "expo-video",
+      "expo-asset"
     ],
     "experiments": {
-      "typedRoutes": true,
-      "reactCompiler": true
+      "typedRoutes": true
     }
   }
 }

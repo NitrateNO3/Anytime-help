@@ -1,98 +1,122 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useState, useRef } from 'react';
+import { View, Image, StyleSheet, TouchableOpacity, Text, Dimensions, SafeAreaView, Platform } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useRouter } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+const { width } = Dimensions.get('window');
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+export default function Index() {
+  const router = useRouter();
+  const [destination, setDestination] = useState<string | null>(null);
+  const navigatedRef = useRef(false);
+
+  useEffect(() => {
+    checkToken();
+  }, []);
+
+  const checkToken = async () => {
+    try {
+      const token = await SecureStore.getItemAsync('userToken');
+      const userData = await SecureStore.getItemAsync('userData');
+
+      let target = '/login';
+      if (token && userData) {
+        const user = JSON.parse(userData);
+        if (user.role === 'Staff') {
+          target = '/staff';
+        } else {
+          // Staff-only app: clear any non-staff session
+          await SecureStore.deleteItemAsync('userToken');
+          await SecureStore.deleteItemAsync('userData');
+          target = '/login';
+        }
+      }
+
+      setDestination(target);
+
+      // If staff is already logged in, show the splash screen for 1.6s before auto-transitioning
+      if (target !== '/login') {
+        const timer = setTimeout(() => {
+          if (!navigatedRef.current) {
+            navigatedRef.current = true;
+            router.replace(target as any);
+          }
+        }, 1600);
+        return () => clearTimeout(timer);
+      }
+    } catch (e) {
+      setDestination('/login');
+    }
+  };
+
+  const handleGetStarted = () => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
+    router.replace((destination || '/login') as any);
+  };
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      <Image
+        source={require('../../assets/images/Splash.png')}
+        style={styles.splashImage}
+        resizeMode="cover"
+      />
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
+      <SafeAreaView style={styles.overlaySafeArea}>
+        <View style={styles.spacer} />
+        <TouchableOpacity
+          style={styles.getStartedBtn}
+          activeOpacity={0.85}
+          onPress={handleGetStarted}
+        >
+          <Text style={styles.getStartedBtnText}>Get Started</Text>
+        </TouchableOpacity>
       </SafeAreaView>
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+    backgroundColor: '#EEF7FF',
   },
-  safeArea: {
+  splashImage: {
+    width: '100%',
+    height: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
+  overlaySafeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    paddingBottom: Platform.OS === 'ios' ? 14 : 24,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  spacer: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
   },
-  title: {
-    textAlign: 'center',
+  getStartedBtn: {
+    width: Math.min(width - 32, 360),
+    height: 52,
+    backgroundColor: '#1B40B6',
+    borderRadius: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 4,
+    shadowColor: '#1B40B6',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
   },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  getStartedBtnText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
 });
