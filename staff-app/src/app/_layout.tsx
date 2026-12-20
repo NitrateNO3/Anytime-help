@@ -307,6 +307,7 @@ export default function RootLayout() {
             <Stack.Screen name="staff-about" />
             <Stack.Screen name="staff-privacy" />
             <Stack.Screen name="staff-support" />
+            <Stack.Screen name="staff-raise" />
           </Stack>
         </CopilotProvider>
         <Toast />

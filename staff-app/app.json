@@ -83,6 +83,23 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "owner": "quenchmark",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "YOUR_STAFF_APP_EAS_PROJECT_ID"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/YOUR_STAFF_APP_EAS_PROJECT_ID"
     }
   }
 }
