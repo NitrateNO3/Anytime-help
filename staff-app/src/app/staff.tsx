@@ -1522,15 +1522,15 @@ export default function StaffScreen() {
         ))}
       </View>
 
-      {/* FAB: new announcement (hidden while the staff chat is open: it covered the send button) */}
+      {/* FAB: raise complaint on Tasks tab, new announcement on others (hidden while the staff chat is open) */}
       {!(isCommunity && staffChatOpen) && (
       <TouchableOpacity
-        accessibilityLabel={t('staff.newAnnouncement', { defaultValue: 'New Announcement' })}
+        accessibilityLabel={isTasks ? t('staff.raiseComplaint', { defaultValue: 'Raise Complaint' }) : t('staff.newAnnouncement', { defaultValue: 'New Announcement' })}
         activeOpacity={0.85}
         style={[styles.fab, { bottom: tabBarBottom + 82 }]}
-        onPress={() => setBroadcastModalVisible(true)}
+        onPress={() => isTasks ? router.push('/staff-raise') : setBroadcastModalVisible(true)}
       >
-        <Ionicons name="megaphone" size={26} color="#FFFFFF" />
+        <Ionicons name={isTasks ? 'add' : 'megaphone'} size={26} color="#FFFFFF" />
       </TouchableOpacity>
       )}
 

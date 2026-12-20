@@ -30,7 +30,13 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.quenchmark.anytimestaff",
-      "versionCode": 1
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
     },
     "web": {
       "output": "static",
@@ -84,7 +90,7 @@
     "experiments": {
       "typedRoutes": true
     },
-    "owner": "quenchmark",
+    "owner": "prince-sani",
     "extra": {
       "router": {
         "asyncRoutes": {
@@ -92,14 +98,14 @@
         }
       },
       "eas": {
-        "projectId": "YOUR_STAFF_APP_EAS_PROJECT_ID"
+        "projectId": "3853cbbe-a5d9-4e6f-9873-58ec8221f6be"
       }
     },
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/YOUR_STAFF_APP_EAS_PROJECT_ID"
+      "url": "https://u.expo.dev/3853cbbe-a5d9-4e6f-9873-58ec8221f6be"
     }
   }
 }
