@@ -59,22 +59,30 @@ export default function RootLayout() {
   const checkVersion = async () => {
     try {
       const res = await axios.get(`${API_URL}/api/config`);
-      const { min_version, play_store_url, app_store_url, maintenance: maintenanceData } = res.data || {};
+      const {
+        staff_min_version,
+        staff_play_store_url,
+        staff_app_store_url,
+        maintenance: maintenanceData,
+      } = res.data || {};
       applyMaintenance(maintenanceData);
 
-      if (!min_version || typeof min_version !== 'string') {
+      // Only check the standalone Staff app's own version fields (never the main Resident app's)
+      if (!staff_min_version || typeof staff_min_version !== 'string') {
         return;
       }
 
       const currentVersion = Constants.expoConfig?.version || '1.0.0';
-      const isOutdated = currentVersion.localeCompare(min_version, undefined, { numeric: true, sensitivity: 'base' }) < 0;
+      const isOutdated = currentVersion.localeCompare(staff_min_version, undefined, { numeric: true, sensitivity: 'base' }) < 0;
 
       if (isOutdated) {
         const targetUrl = Platform.OS === 'ios'
-          ? (app_store_url || 'https://apps.apple.com/app/anytime-help/id6744002621')
-          : (play_store_url || 'https://play.google.com/store/apps/details?id=com.quenchmark.anytimestaff');
+          ? (staff_app_store_url || '')
+          : (staff_play_store_url || 'https://play.google.com/store/apps/details?id=com.quenchmark.anytimestaff');
         setPlayStoreUrl(targetUrl);
         setShowUpdateModal(true);
+      } else {
+        setShowUpdateModal(false);
       }
     } catch (e) {
       console.error('Error checking version:', e);

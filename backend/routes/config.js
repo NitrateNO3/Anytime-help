@@ -29,6 +29,11 @@ router.get('/', async (req, res) => {
     min_version: "1.0.2",
     latest_version: "1.0.2",
     play_store_url: "https://play.google.com/store/apps/details?id=com.aman_mirza.app",
+    // Separate version config for the standalone Anytime Help Staff app
+    staff_min_version: "1.0.0",
+    staff_latest_version: "1.0.0",
+    staff_play_store_url: "https://play.google.com/store/apps/details?id=com.quenchmark.anytimestaff",
+    staff_app_store_url: "",
     maintenance: await getMaintenance()
   });
 });
