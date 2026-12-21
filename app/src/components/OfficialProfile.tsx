@@ -25,9 +25,39 @@ interface OfficialPost {
   image_url: string;
   // Short video or voice note
   media?: { url: string; type: 'video' | 'audio'; mime?: string; duration?: number };
+  // "Ask residents" poll from the Public Representative app
+  kind?: string;
+  poll?: { options: { text: string; votes: number }[]; total: number; my_vote: number };
   createdAt: string;
   counts: Record<ReactionType, number>;
   my_reactions: ReactionType[];
+}
+
+// Poll: tap an answer to vote (tap another to change it); results show after voting
+function PollBox({ post, onVote }: { post: OfficialPost; onVote: (option: number) => void }) {
+  const poll = post.poll!;
+  const voted = poll.my_vote >= 0;
+  return (
+    <View style={styles.poll}>
+      {poll.options.map((op, i) => {
+        const pct = poll.total ? Math.round((op.votes / poll.total) * 100) : 0;
+        const mine = poll.my_vote === i;
+        return (
+          <Pressable key={i} onPress={() => onVote(i)} style={[styles.pollOption, mine && styles.pollOptionMine]}>
+            {voted ? <View style={[styles.pollFill, { width: `${pct}%` }, mine && { backgroundColor: '#BBF7D0' }]} /> : null}
+            <View style={styles.pollRow}>
+              {mine ? <Ionicons name="checkmark-circle" size={16} color="#15803D" /> : null}
+              <Text style={[styles.pollText, mine && { color: '#14532D' }]} numberOfLines={2}>{op.text}</Text>
+              {voted ? <Text style={styles.pollPct}>{pct}%</Text> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+      <Text style={styles.pollFoot}>
+        {voted ? `${poll.total} ${poll.total === 1 ? 'vote' : 'votes'} · Tap another answer to change` : 'Tap an answer to vote'}
+      </Text>
+    </View>
+  );
 }
 
 export interface OfficialProfileData {
@@ -111,10 +141,12 @@ function ReactionButton({ config, active, count, onPress }: {
 }
 
 // Post body: double-tap anywhere on it to heart it (with a pop), like Instagram / X
-function PostCard({ post, onDoubleTap, onOpenVideo }: {
+function PostCard({ post, onDoubleTap, onOpenVideo, onVote, pinned }: {
   post: OfficialPost;
   onDoubleTap: () => void;
   onOpenVideo: (uri: string) => void;
+  onVote: (postId: string, option: number) => void;
+  pinned?: boolean;
 }) {
   const lastTap = useRef(0);
   const pop = useRef(new Animated.Value(0)).current;
@@ -135,7 +167,13 @@ function PostCard({ post, onDoubleTap, onOpenVideo }: {
   };
 
   return (
-    <Pressable onPress={handlePress} style={styles.card}>
+    <Pressable onPress={handlePress} style={[styles.card, pinned && styles.cardPinned]}>
+      {pinned ? (
+        <View style={styles.pinnedTag}>
+          <Ionicons name="pin" size={12} color="#B45309" />
+          <Text style={styles.pinnedText}>PINNED</Text>
+        </View>
+      ) : null}
       {!!post.image_url && (
         <Image source={{ uri: post.image_url }} style={styles.cardImage} resizeMode="cover" />
       )}
@@ -149,7 +187,8 @@ function PostCard({ post, onDoubleTap, onOpenVideo }: {
           <VoiceNotePlayer uri={post.media.url} duration={post.media.duration} isMe={false} />
         </View>
       )}
-      {!!post.text && <Text style={styles.cardText}>{post.text}</Text>}
+      {!!post.text && <Text style={[styles.cardText, post.kind === 'poll' && { fontWeight: '700' }]}>{post.text}</Text>}
+      {post.kind === 'poll' && post.poll ? <PollBox post={post} onVote={(i) => onVote(post._id, i)} /> : null}
       <Text style={styles.cardTime}>{timeAgo(post.createdAt)}</Text>
       <Animated.View
         pointerEvents="none"
@@ -173,6 +212,32 @@ export default function OfficialProfile({
   // Height of the floating glass composer; the posts scroll behind it
   const [composerHeight, setComposerHeight] = useState(66);
   const [posts, setPosts] = useState<OfficialPost[]>([]);
+  const [pinned, setPinned] = useState<OfficialPost | null>(null);
+
+  // Poll vote: shown at once, then confirmed by the server
+  const vote = useCallback(async (postId: string, option: number) => {
+    const apply = (p: OfficialPost) => {
+      if (p._id !== postId || !p.poll || p.poll.my_vote === option) return p;
+      const options = p.poll.options.map((op, i) => ({
+        ...op,
+        votes: op.votes + (i === option ? 1 : 0) - (i === p.poll!.my_vote ? 1 : 0),
+      }));
+      return { ...p, poll: { options, total: p.poll.total + (p.poll.my_vote >= 0 ? 0 : 1), my_vote: option } };
+    };
+    setPosts(prev => prev.map(apply));
+    setPinned(prev => (prev ? apply(prev) : prev));
+    try {
+      const res = await axios.post(`${API_URL}/officials/posts/${postId}/vote`, { option });
+      if (res.data?.poll) {
+        const fix = (p: OfficialPost) => (p._id === postId ? { ...p, poll: res.data.poll } : p);
+        setPosts(prev => prev.map(fix));
+        setPinned(prev => (prev ? fix(prev) : prev));
+      }
+    } catch (err) {
+      console.log('Poll vote failed:', err);
+      AppAlert.alert('Could not save your answer', 'Please try again.');
+    }
+  }, []);
   // Photos and videos from the loaded posts (newest first), for the info page
   const infoMedia = useMemo<ChannelInfoMedia[]>(() => {
     const out: ChannelInfoMedia[] = [];
@@ -224,6 +289,7 @@ export default function OfficialProfile({
         ? [...prev, ...list.filter(p => !prev.some(x => x._id === p._id))]
         : mergeFromServer(list, prev)));
       setHasMore(!!res.data?.has_more);
+      if (mode !== 'more') setPinned(res.data?.pinned || null);
       setCanPost(!!res.data?.can_post);
       setRequiresFollow(!!res.data?.requires_follow);
     } catch (err) {
@@ -439,7 +505,7 @@ export default function OfficialProfile({
         {showDay && (
           <View style={styles.dayPill}><Text style={styles.dayText}>{label}</Text></View>
         )}
-        <PostCard post={item} onDoubleTap={() => toggleReaction(item._id, 'love', true)} onOpenVideo={setViewerVideo} />
+        <PostCard post={item} onDoubleTap={() => toggleReaction(item._id, 'love', true)} onOpenVideo={setViewerVideo} onVote={vote} />
         <View style={styles.reactRow}>
           {REACTION_ICONS.map(r => (
             <ReactionButton
@@ -526,7 +592,12 @@ export default function OfficialProfile({
           onEndReachedThreshold={0.4}
           onEndReached={() => { if (hasMore && !loadingMore) load('more'); }}
           ListHeaderComponent={
-            official.bio ? <Text style={styles.bio}>{official.bio}</Text> : <View style={{ height: 8 }} />
+            <View>
+              {official.bio ? <Text style={styles.bio}>{official.bio}</Text> : <View style={{ height: 8 }} />}
+              {pinned ? (
+                <PostCard post={pinned} pinned onDoubleTap={() => {}} onOpenVideo={setViewerVideo} onVote={vote} />
+              ) : null}
+            </View>
           }
           ListEmptyComponent={
             requiresFollow ? (
@@ -638,6 +709,17 @@ const styles = StyleSheet.create({
     shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 1 }, elevation: 1,
   },
   cardImage: { width: '100%', aspectRatio: 16 / 9, borderRadius: 14, backgroundColor: '#E2E8F0', marginBottom: 8 },
+  cardPinned: { borderColor: '#FCD9A8', backgroundColor: '#FFFBF3' },
+  pinnedTag: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6, paddingHorizontal: 4 },
+  pinnedText: { fontSize: 10.5, fontWeight: '800', color: '#B45309', letterSpacing: 0.6 },
+  poll: { marginTop: 10, gap: 8, paddingHorizontal: 4 },
+  pollOption: { borderRadius: 10, borderWidth: 1, borderColor: '#CBD5E1', overflow: 'hidden', minHeight: 42, justifyContent: 'center' },
+  pollOptionMine: { borderColor: '#16A34A' },
+  pollFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#E2E8F0' },
+  pollRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
+  pollText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#0F172A' },
+  pollPct: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  pollFoot: { fontSize: 11.5, color: '#64748B' },
   cardText: { fontSize: 14.5, color: '#0F172A', lineHeight: 21, paddingHorizontal: 4 },
   cardTime: { alignSelf: 'flex-end', fontSize: 11, color: '#94A3B8', marginTop: 6, marginRight: 4 },
   reactRow: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 6, paddingHorizontal: 2 },

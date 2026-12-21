@@ -22,7 +22,14 @@ const officialPostSchema = new mongoose.Schema({
   created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   // update = normal channel post; notice / event = announcement from the
   // Public Representative app (shown with a tag and a "Seen by" count)
-  kind: { type: String, enum: ['update', 'notice', 'event'], default: 'update' },
+  // poll = "Ask residents": the text is the question, residents pick one option
+  kind: { type: String, enum: ['update', 'notice', 'event', 'poll'], default: 'update' },
+  poll: {
+    options: [{
+      text: { type: String, trim: true, maxlength: 80 },
+      votes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    }],
+  },
   // Users who opened the official's page after this was posted
   seen_by: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
 }, { timestamps: true });

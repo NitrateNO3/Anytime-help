@@ -216,6 +216,12 @@ All new fields have defaults, so **no migration is needed**. Old posts count as 
 | **Who gets notified** | Followers of the official, for every update and announcement | `POST /posts` |
 | **Escalation departments** | Only names from the Super Admin's list are accepted | `POST /complaints/:id/escalate` |
 
+| **Area cards** (Complaints tab) | Whole ward + one card per **block / phase** inside the official's areas (from `Area.phases[].blocks`; e.g. "Block C", or "SL-2 · Block C" when there are several phases). A complaint's place = its area + phase (complaint, else resident) + the resident's registered block. Blocks with 0 open show "All clear". All-areas officials only get places with open complaints. Tab counts follow the focused card. Key: `areaId\|phase\|block`. | `GET /complaints/summary`, `placeQuery()` |
+| **Message resident** | Saved as a complaint reply with `role: 'Official'`, no `user`, `author_name` = "Name · Designation". The resident gets a push; phone numbers are never shown. | `POST /complaints/:id/message` |
+| **Polls** ("Ask residents") | `OfficialPost.kind = 'poll'`, 2-4 answers in `poll.options`; residents vote in the main app (one vote each, can change it) via `POST /api/officials/posts/:id/vote`. Who voted is never sent to the rep app. | `rep.js`, `officials.js` |
+| **Pinned post** | One per official (`Official.pinned_post`); shown on top of the resident's page and the rep's channel. Deleting the post removes the pin. | `PUT /posts/:id/pin`, `DELETE /posts/pin` |
+| **Office team** | Up to 10 people (`Official.office_team`) added by the representative. They sign in with their own number; token carries `rep.staff`. `assistant` can post, message and escalate; `office` can only view. Removing someone signs them out at once. Photos, team and office hours are owner-only. | `repAuth.js` (`canAct`, `ownerOnly`) |
+
 The default departments are MCG Roads, MCG Water Supply, MCG Sanitation, MCG Horticulture, DHBVN (Electricity) and GMDA. The Super Admin can change them.
 
 ---
@@ -226,6 +232,7 @@ Page: **admin panel > Officials** (`admin-web/src/pages/Officials.tsx`), Super A
 
 - **Add / Edit Official**: the "Allow login to the Public Representative app" checkbox. The official's mobile number is the login number.
 - **Card**: a "Rep app on / off" pill (hover to see the last sign-in time) and an **App on / App off** button. Turning access off asks for confirmation and signs the representative out at once.
+- **Corporation / Body** and **RWAs linked** fields in Add / Edit Official: shown on the rep's Profile tab ("Ward 21 · MCG", "SLERWA + 3 more").
 - **Rep App Settings** button (page header): "Overdue after (days)" and "Escalation departments" (one per line).
 - Hiding an official (Visible in app off) also blocks the representative app.
 
@@ -302,7 +309,8 @@ Manual test checklist for the app:
 
 - **Push notifications to the representative** (for example a new overdue complaint). The bell icon currently opens the Overdue list.
 - **Videos and voice notes in posts** from this app (the backend `POST /api/officials/:id/posts` already supports them; this app posts text + photo only).
-- **Designs for the Complaints, My channel and Profile tabs**: these follow the Home design's style; replace them when designs are ready.
+- **Language setting** on the Profile tab (shown in the design, left out until Hindi support exists).
+- **"Preview as resident"** (the eye button in the My channel design) was left out; Share is there.
 - **"Me too" button** in the main app, so more residents can mark themselves affected without raising a duplicate complaint (it would add to `upvotes`).
 - **Announcements to every resident in the ward**, not only followers. That needs the main app to show announcements to non-followers.
 - **Hindi language** support (the main app uses i18next).

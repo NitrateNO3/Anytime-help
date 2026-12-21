@@ -17,7 +17,20 @@ export type RepProfile = {
   verified: boolean;
   areas: string[];
   followers_count: number;
+  organisation?: string;
+  rwas?: string[];
+  office_hours?: string;
+  residents?: number;
+  office_team?: TeamMember[];
+  // Who is signed in: the official, or someone on their office team
+  role?: 'owner' | 'assistant' | 'office';
+  signed_in_as?: string;
 };
+
+export type TeamMember = { _id: string; name: string; access: 'assistant' | 'office'; phone?: string };
+
+// Office staff with 'office' access can only view complaints
+export const canAct = (p?: RepProfile | null) => !p?.role || p.role === 'owner' || p.role === 'assistant';
 
 let cachedToken: string | null | undefined;
 
