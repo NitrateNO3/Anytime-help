@@ -141,19 +141,24 @@ function ReactionButton({ config, active, count, onPress }: {
 }
 
 // Post body: double-tap anywhere on it to heart it (with a pop), like Instagram / X
-function PostCard({ post, onDoubleTap, onOpenVideo, onVote, pinned }: {
+function PostCard({ post, onDoubleTap, onOpenVideo, onOpenImage, onVote, pinned }: {
   post: OfficialPost;
   onDoubleTap: () => void;
   onOpenVideo: (uri: string) => void;
+  onOpenImage: (uri: string) => void;
   onVote: (postId: string, option: number) => void;
   pinned?: boolean;
 }) {
   const lastTap = useRef(0);
   const pop = useRef(new Animated.Value(0)).current;
+  // A single tap on the photo opens it, once it is clear no second tap follows
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (openTimer.current) clearTimeout(openTimer.current); }, []);
 
-  const handlePress = () => {
+  const handlePress = (onPhoto = false) => {
     const now = Date.now();
     if (now - lastTap.current < 300) {
+      if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
       lastTap.current = 0;
       onDoubleTap();
       pop.setValue(0);
@@ -163,11 +168,14 @@ function PostCard({ post, onDoubleTap, onOpenVideo, onVote, pinned }: {
       ]).start();
     } else {
       lastTap.current = now;
+      if (onPhoto && post.image_url) {
+        openTimer.current = setTimeout(() => { openTimer.current = null; onOpenImage(post.image_url); }, 300);
+      }
     }
   };
 
   return (
-    <Pressable onPress={handlePress} style={[styles.card, pinned && styles.cardPinned]}>
+    <Pressable onPress={() => handlePress()} style={[styles.card, pinned && styles.cardPinned]}>
       {pinned ? (
         <View style={styles.pinnedTag}>
           <Ionicons name="pin" size={12} color="#B45309" />
@@ -175,7 +183,9 @@ function PostCard({ post, onDoubleTap, onOpenVideo, onVote, pinned }: {
         </View>
       ) : null}
       {!!post.image_url && (
-        <Image source={{ uri: post.image_url }} style={styles.cardImage} resizeMode="cover" />
+        <Pressable onPress={() => handlePress(true)} accessibilityLabel="Open photo">
+          <Image source={{ uri: post.image_url }} style={styles.cardImage} resizeMode="cover" />
+        </Pressable>
       )}
       {post.media?.type === 'video' && (
         <View style={styles.cardMedia}>
@@ -505,7 +515,7 @@ export default function OfficialProfile({
         {showDay && (
           <View style={styles.dayPill}><Text style={styles.dayText}>{label}</Text></View>
         )}
-        <PostCard post={item} onDoubleTap={() => toggleReaction(item._id, 'love', true)} onOpenVideo={setViewerVideo} onVote={vote} />
+        <PostCard post={item} onDoubleTap={() => toggleReaction(item._id, 'love', true)} onOpenVideo={setViewerVideo} onOpenImage={setViewerImage} onVote={vote} />
         <View style={styles.reactRow}>
           {REACTION_ICONS.map(r => (
             <ReactionButton
@@ -595,7 +605,7 @@ export default function OfficialProfile({
             <View>
               {official.bio ? <Text style={styles.bio}>{official.bio}</Text> : <View style={{ height: 8 }} />}
               {pinned ? (
-                <PostCard post={pinned} pinned onDoubleTap={() => {}} onOpenVideo={setViewerVideo} onVote={vote} />
+                <PostCard post={pinned} pinned onDoubleTap={() => toggleReaction(pinned._id, 'love', true)} onOpenVideo={setViewerVideo} onOpenImage={setViewerImage} onVote={vote} />
               ) : null}
             </View>
           }

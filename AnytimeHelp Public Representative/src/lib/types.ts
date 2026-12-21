@@ -73,7 +73,9 @@ export type Post = Announcement & {
   media: { url: string; type: 'video' | 'audio'; duration?: number } | null;
   likes: number;
   reactions?: { like: number; love: number };
-  poll?: { options: { text: string; votes: number }[]; total: number } | null;
+  poll?: { options: { text: string; votes: number }[]; total: number; my_vote?: number } | null;
+  // What the representative themself liked / hearted
+  my_reactions?: ('like' | 'love')[];
   pinned?: boolean;
 };
 

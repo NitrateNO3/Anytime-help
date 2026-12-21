@@ -3,6 +3,8 @@
 // residents), the post pinned for residents, tabs All / Updates / Photos /
 // Polls, then the posts with likes, hearts, "seen" and poll results.
 // Each post's menu pins it for residents or deletes it.
+// Tap like / heart to react, tap a poll answer to vote (tap another to change),
+// tap a photo to open it. While the tab is open, counts refresh on their own.
 import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Linking, Modal, Pressable, RefreshControl, Share, StyleSheet, Text, TextInput, View,
@@ -17,6 +19,7 @@ import { canAct, getSavedProfile, type RepProfile } from '../../lib/session';
 import type { Post, PostCounts } from '../../lib/types';
 import { C, radius, shadow, TAB_BAR_SPACE } from '../../lib/theme';
 import Avatar from '../../components/Avatar';
+import PhotoViewer from '../../components/PhotoViewer';
 import { useAppAlert } from '../../components/AppAlert';
 
 const TABS = [
@@ -28,6 +31,35 @@ const TABS = [
 type TabKey = typeof TABS[number]['key'];
 
 const KIND_LABEL: Record<string, string> = { update: 'Update', notice: 'Notice', event: 'Event', poll: 'Poll' };
+const REFRESH_MS = 15000;
+
+type Reaction = 'like' | 'love';
+
+// A tap shows at once; these work out the new counts locally
+const withReaction = (p: Post, type: Reaction, on: boolean): Post => {
+  const mine = p.my_reactions || [];
+  if (mine.includes(type) === on) return p;
+  const r = p.reactions || { like: p.likes, love: 0 };
+  const reactions = { ...r, [type]: Math.max(0, r[type] + (on ? 1 : -1)) };
+  return {
+    ...p,
+    reactions,
+    likes: reactions.like + reactions.love,
+    my_reactions: on ? [...mine, type] : mine.filter(x => x !== type),
+  };
+};
+
+const withVote = (p: Post, option: number): Post => {
+  if (!p.poll) return p;
+  const prev = p.poll.my_vote ?? -1;
+  if (prev === option) return p;
+  const options = p.poll.options.map((op, i) => ({
+    ...op,
+    votes: Math.max(0, op.votes + (i === option ? 1 : 0) - (i === prev ? 1 : 0)),
+  }));
+  return { ...p, poll: { options, total: p.poll.total + (prev >= 0 ? 0 : 1), my_vote: option } };
+};
+
 const typeOf = (p: Post) => (p.kind === 'poll' ? 'Poll' : p.image_url ? 'Photo' : KIND_LABEL[p.kind] || 'Update');
 
 export default function ChannelScreen() {
@@ -46,15 +78,21 @@ export default function ChannelScreen() {
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [menuFor, setMenuFor] = useState<Post | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const requestId = useRef(0);
+  // Taps not yet confirmed by the server: a quiet refresh must not undo them
+  const pending = useRef(0);
+  const pages = useRef(1);
 
-  const load = useCallback(async (mode: 'first' | 'pull' | 'more', before?: string) => {
+  const load = useCallback(async (mode: 'first' | 'pull' | 'more' | 'quiet', before?: string) => {
+    if (mode === 'quiet' && (pending.current > 0 || pages.current > 1)) return;
     const rid = ++requestId.current;
     if (mode === 'pull') setRefreshing(true);
     if (mode === 'more') setLoadingMore(true);
     try {
       const res = await api.get('/posts', { params: { type: tab, ...(before ? { before } : {}) } });
-      if (rid !== requestId.current) return;
+      if (rid !== requestId.current || (mode === 'quiet' && pending.current > 0)) return;
+      pages.current = mode === 'more' ? pages.current + 1 : 1;
       setPosts(prev => (mode === 'more' ? [...prev, ...res.data.posts] : res.data.posts));
       setHasMore(res.data.has_more);
       if (mode !== 'more') {
@@ -62,7 +100,7 @@ export default function ChannelScreen() {
         setPinned(res.data.pinned || null);
       }
     } catch (err: any) {
-      if (rid === requestId.current && err?.response?.status !== 401) toast(friendlyError(err, 'Could not load your posts.'), 'error');
+      if (rid === requestId.current && mode !== 'quiet' && err?.response?.status !== 401) toast(friendlyError(err, 'Could not load your posts.'), 'error');
     } finally {
       if (rid === requestId.current) {
         setLoading(false);
@@ -76,7 +114,49 @@ export default function ChannelScreen() {
   useFocusEffect(useCallback(() => {
     getSavedProfile().then(setMe);
     load('first');
+    // Residents' votes, likes and views come in while the tab is open
+    const timer = setInterval(() => load('quiet'), REFRESH_MS);
+    return () => clearInterval(timer);
   }, [load]));
+
+  const updatePost = (id: string, fn: (p: Post) => Post) => {
+    setPosts(prev => prev.map(p => (p._id === id ? fn(p) : p)));
+    setPinned(prev => (prev && prev._id === id ? fn(prev) : prev));
+  };
+
+  // Server answer for one post (keeps the pinned flag the list already knows)
+  const applyServer = (id: string, server: Post) => updatePost(id, p => ({ ...server, pinned: p.pinned }));
+
+  const react = async (p: Post, type: Reaction) => {
+    const on = !(p.my_reactions || []).includes(type);
+    updatePost(p._id, x => withReaction(x, type, on));
+    pending.current += 1;
+    try {
+      const res = await api.post<Post>(`/posts/${p._id}/react`, { type, on });
+      if (pending.current === 1) applyServer(p._id, res.data);
+    } catch (err) {
+      updatePost(p._id, x => withReaction(x, type, !on));
+      toast(friendlyError(err, 'Could not save. Please try again.'), 'error');
+    } finally {
+      pending.current -= 1;
+    }
+  };
+
+  const vote = async (p: Post, option: number) => {
+    if (!p.poll || p.poll.my_vote === option) return;
+    const before = p;
+    updatePost(p._id, x => withVote(x, option));
+    pending.current += 1;
+    try {
+      const res = await api.post<Post>(`/posts/${p._id}/vote`, { option });
+      if (pending.current === 1) applyServer(p._id, res.data);
+    } catch (err) {
+      updatePost(p._id, () => before);
+      toast(friendlyError(err, 'Could not save your vote. Please try again.'), 'error');
+    } finally {
+      pending.current -= 1;
+    }
+  };
 
   const allowed = canAct(me);
 
@@ -250,7 +330,9 @@ export default function ChannelScreen() {
       </View>
 
       {p.image_url ? (
-        <View style={styles.photo}><Image source={{ uri: p.image_url }} style={{ width: '100%', height: '100%' }} contentFit="cover" /></View>
+        <Pressable style={styles.photo} onPress={() => setViewing(p.image_url)} accessibilityLabel="Open photo">
+          <Image source={{ uri: p.image_url }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={150} />
+        </Pressable>
       ) : null}
       {p.text ? <Text style={[styles.text, p.kind === 'poll' && { fontWeight: '600' }]}>{p.text}</Text> : null}
 
@@ -259,15 +341,26 @@ export default function ChannelScreen() {
           {p.poll.options.map((op, i) => {
             const pct = p.poll!.total ? Math.round((op.votes / p.poll!.total) * 100) : 0;
             const lead = p.poll!.total > 0 && op.votes === Math.max(...p.poll!.options.map(o => o.votes));
+            const mine = p.poll!.my_vote === i;
             return (
-              <View key={i} style={styles.pollBar}>
+              <Pressable
+                key={i}
+                style={({ pressed }) => [styles.pollBar, mine && styles.pollBarMine, pressed && { opacity: 0.8 }]}
+                onPress={() => (allowed ? vote(p, i) : undefined)}
+                disabled={!allowed}
+                accessibilityLabel={`Vote ${op.text}`}
+              >
                 <View style={[styles.pollFill, { width: `${pct}%` }, lead && { backgroundColor: '#C8EBDF' }]} />
+                {mine ? <Ionicons name="checkmark-circle" size={16} color={C.teal} style={{ marginRight: 6 }} /> : null}
                 <Text style={[styles.pollText, lead && { color: C.teal }]} numberOfLines={1}>{op.text}</Text>
                 <Text style={[styles.pollPct, lead && { color: C.teal }]}>{pct}%</Text>
-              </View>
+              </Pressable>
             );
           })}
-          <Text style={styles.pollVotes}>{p.poll.total} {p.poll.total === 1 ? 'vote' : 'votes'}</Text>
+          <Text style={styles.pollVotes}>
+            {p.poll.total} {p.poll.total === 1 ? 'vote' : 'votes'}
+            {allowed ? ((p.poll.my_vote ?? -1) >= 0 ? ' · Tap another answer to change your vote' : ' · Tap an answer to vote') : ''}
+          </Text>
         </View>
       ) : null}
 
@@ -279,14 +372,25 @@ export default function ChannelScreen() {
       ) : null}
 
       <View style={styles.footer}>
-        <View style={styles.react}>
-          <Ionicons name="thumbs-up" size={14} color="#2563EB" />
-          <Text style={styles.reactText}>{compact(p.reactions?.like ?? p.likes)}</Text>
-        </View>
-        <View style={styles.react}>
-          <Ionicons name="heart" size={14} color="#E11D48" />
-          <Text style={styles.reactText}>{compact(p.reactions?.love ?? 0)}</Text>
-        </View>
+        {([
+          { type: 'like' as const, on: 'thumbs-up' as const, off: 'thumbs-up-outline' as const, color: '#2563EB', tint: '#EFF6FF', n: p.reactions?.like ?? p.likes },
+          { type: 'love' as const, on: 'heart' as const, off: 'heart-outline' as const, color: '#E11D48', tint: '#FFF1F2', n: p.reactions?.love ?? 0 },
+        ]).map(r => {
+          const active = (p.my_reactions || []).includes(r.type);
+          return (
+            <Pressable
+              key={r.type}
+              onPress={() => (allowed ? react(p, r.type) : undefined)}
+              disabled={!allowed}
+              hitSlop={6}
+              style={({ pressed }) => [styles.react, active && { backgroundColor: r.tint, borderColor: r.color }, pressed && { transform: [{ scale: 0.94 }] }]}
+              accessibilityLabel={r.type === 'like' ? 'Like' : 'Heart'}
+            >
+              <Ionicons name={active ? r.on : r.off} size={15} color={active ? r.color : C.ink2} />
+              <Text style={[styles.reactText, active && { color: r.color }]}>{compact(r.n)}</Text>
+            </Pressable>
+          );
+        })}
         <Text style={styles.seen}>{compact(p.seen)} seen</Text>
       </View>
     </View>
@@ -316,6 +420,8 @@ export default function ChannelScreen() {
         contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }}
         keyboardShouldPersistTaps="handled"
       />
+
+      <PhotoViewer visible={!!viewing} uri={viewing} onClose={() => setViewing(null)} />
 
       {/* Post menu */}
       <Modal visible={!!menuFor} transparent animationType="fade" onRequestClose={() => setMenuFor(null)}>
@@ -398,8 +504,9 @@ const styles = StyleSheet.create({
   text: { fontSize: 14.5, color: C.ink2, lineHeight: 21, marginTop: 10 },
   pollBar: {
     height: 40, borderRadius: 10, backgroundColor: '#F1F5F5', overflow: 'hidden',
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12,
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: 'transparent',
   },
+  pollBarMine: { borderColor: C.tealLine },
   pollFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#E2E8EA' },
   pollText: { flex: 1, fontSize: 13.5, fontWeight: '700', color: C.ink2 },
   pollPct: { fontSize: 13, fontWeight: '800', color: C.ink2 },
@@ -411,8 +518,8 @@ const styles = StyleSheet.create({
   mediaText: { fontSize: 13, fontWeight: '700', color: C.teal },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   react: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5,
-    borderRadius: 14, backgroundColor: '#F4F7F7',
+    flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 6,
+    borderRadius: 16, backgroundColor: '#F4F7F7', borderWidth: 1, borderColor: 'transparent',
   },
   reactText: { fontSize: 12.5, fontWeight: '700', color: C.ink2 },
   seen: { marginLeft: 'auto', fontSize: 12, color: C.muted },

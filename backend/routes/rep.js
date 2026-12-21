@@ -727,12 +727,22 @@ for (const which of Object.keys(PICTURES)) {
   });
 }
 
-const pollOut = (p) => {
-  const options = ((p.poll && p.poll.options) || []).map(op => ({ text: op.text, votes: (op.votes || []).length }));
-  return p.kind === 'poll' ? { options, total: options.reduce((t, op) => t + op.votes, 0) } : null;
+// The representative reacts and votes from this app too. Their Official id
+// goes into the same arrays as residents' User ids, so every count (here and
+// in the main app) includes them.
+const hasId = (arr, id) => (arr || []).some(x => String(x) === String(id));
+
+const pollOut = (p, me) => {
+  if (p.kind !== 'poll') return null;
+  let myVote = -1;
+  const options = ((p.poll && p.poll.options) || []).map((op, i) => {
+    if (me && hasId(op.votes, me)) myVote = i;
+    return { text: op.text, votes: (op.votes || []).length };
+  });
+  return { options, total: options.reduce((t, op) => t + op.votes, 0), my_vote: myVote };
 };
 
-const postOut = (p, audience, pinnedId) => {
+const postOut = (p, audience, pinnedId, me) => {
   const like = ((p.reactions && p.reactions.like) || []).length;
   const love = ((p.reactions && p.reactions.love) || []).length;
   return {
@@ -741,7 +751,8 @@ const postOut = (p, audience, pinnedId) => {
     text: p.text,
     image_url: p.image_url || '',
     media: p.media && p.media.url ? { url: p.media.url, type: p.media.type, duration: p.media.duration } : null,
-    poll: pollOut(p),
+    poll: pollOut(p, me),
+    my_reactions: ['like', 'love'].filter(r => me && hasId(p.reactions && p.reactions[r], me)),
     createdAt: p.createdAt,
     likes: like + love,
     reactions: { like, love },
@@ -796,11 +807,11 @@ router.get('/posts', repAuth, async (req, res) => {
     ]);
     const audience = (o.followers || []).length;
     res.json({
-      posts: posts.map(p => postOut(p, audience, o.pinned_post)),
+      posts: posts.map(p => postOut(p, audience, o.pinned_post, o._id)),
       has_more: posts.length === limit,
       ...(first ? {
         counts: { all: counts[0], updates: counts[1], photos: counts[2], polls: counts[3] },
-        pinned: pinned[0] ? postOut(pinned[0], audience, o.pinned_post) : null,
+        pinned: pinned[0] ? postOut(pinned[0], audience, o.pinned_post, o._id) : null,
       } : {}),
     });
   } catch (err) {
@@ -861,6 +872,57 @@ router.post('/posts', repAuth, canAct, postUpload, async (req, res) => {
     }
   } catch (err) {
     fail(res, err, 'create-post');
+  }
+});
+
+// Like / heart a post as the representative: { type: 'like'|'love', on: true|false }
+router.post('/posts/:id/react', repAuth, canAct, async (req, res) => {
+  try {
+    const type = String(req.body.type || '');
+    if (!['like', 'love'].includes(type)) return res.status(400).json({ msg: 'Please try again.' });
+    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(404).json({ msg: 'Post not found' });
+    const on = req.body.on === true || req.body.on === 'true';
+    const me = req.official._id;
+    const field = `reactions.${type}`;
+    const post = await OfficialPost.findOneAndUpdate(
+      { _id: req.params.id, official: me },
+      on ? { $addToSet: { [field]: me } } : { $pull: { [field]: me } },
+      { returnDocument: 'after' },
+    ).select('-seen_by').lean();
+    if (!post) return res.status(404).json({ msg: 'Post not found' });
+    const out = postOut(post, (req.official.followers || []).length, req.official.pinned_post, me);
+    // Live counts on residents' screens (same event as the main app sends)
+    const io = req.app.get('io');
+    if (io && io.sockets) {
+      io.sockets.emit('official_post_reacted', { officialId: String(me), postId: String(post._id), counts: out.reactions });
+    }
+    res.json(out);
+  } catch (err) {
+    fail(res, err, 'react-post');
+  }
+});
+
+// Vote on your own poll: { option: index } (voting again moves the vote)
+router.post('/posts/:id/vote', repAuth, canAct, async (req, res) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(404).json({ msg: 'Poll not found' });
+    const post = await OfficialPost.findOne({ _id: req.params.id, official: req.official._id, kind: 'poll' });
+    if (!post) return res.status(404).json({ msg: 'Poll not found' });
+    const option = parseInt(req.body.option, 10);
+    const options = (post.poll && post.poll.options) || [];
+    if (!Number.isInteger(option) || option < 0 || option >= options.length) return res.status(400).json({ msg: 'Please choose an answer.' });
+    const me = String(req.official._id);
+    options.forEach((op, i) => {
+      op.votes = (op.votes || []).filter(v => String(v) !== me);
+      if (i === option) op.votes.push(req.official._id);
+    });
+    post.markModified('poll');
+    await runUnscoped(() => post.save());
+    const io = req.app.get('io');
+    if (io && io.sockets) io.sockets.emit('official_post_changed', { officialId: me });
+    res.json(postOut(post.toObject(), (req.official.followers || []).length, req.official.pinned_post, req.official._id));
+  } catch (err) {
+    fail(res, err, 'vote-post');
   }
 });
 
