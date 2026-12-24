@@ -23,6 +23,8 @@ const officialSchema = new mongoose.Schema({
   // Public Representative app: the Super Admin allows this official to sign in
   // (phone + OTP on `phone`). Off by default; turning it off ends access at once.
   app_access: { type: Boolean, default: false },
+  // Store review account (utils/repDemo.js): sample data only, hidden from residents
+  is_demo: { type: Boolean, default: false },
   app_last_login_at: { type: Date, default: null },
   // Shown on the representative's profile (set by the Super Admin)
   organisation: { type: String, default: '', trim: true, maxlength: 80 }, // e.g. 'Municipal Corporation of Gurugram'

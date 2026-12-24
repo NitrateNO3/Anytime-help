@@ -11,7 +11,16 @@
     "loggingInBtn": "Logging in...",
     "continueGoogle": "Google ke sath Continue karein",
     "noAccount": "Account nahi hai?",
-    "registerHere": "Yahan Register karein"
+    "registerHere": "Yahan Register karein",
+    "getOtp": "OTP Bhejein",
+    "sendingOtp": "OTP bhej rahe hain...",
+    "enterOtp": "6-digit OTP dalein",
+    "verifyLogin": "Verify aur Login Karein",
+    "verifying": "Verify ho raha hai...",
+    "resendOtp": "OTP Dobara Bhejein",
+    "resendOtpIn": "{{timer}}s mein OTP dobara bhejein",
+    "changePhone": "Phone Number Badlein",
+    "staff": "Staff"
   },
   "settings": {
     "preferences": "PREFERENCES",
@@ -69,7 +78,23 @@
     "stories": "Stories",
     "tasksTab": "Tasks",
     "yourAccess": "Aapki Access",
-    "raiseComplaint": "Complaint Raise Karein"
+    "raiseComplaint": "Complaint Raise Karein",
+    "searchTasks": "Tasks search karein...",
+    "allComplaints": "Sabhi Complaints",
+    "allLocations": "Sabhi Locations",
+    "myBroadcasts": "Mere Broadcasts",
+    "noAnnouncementsSub": "Management se koi naya announcement nahi hai.",
+    "noBroadcasts": "Abhi tak koi broadcast nahi bheja.",
+    "noBroadcastsSub": "Aapne residents ko abhi tak koi message nahi bheja. Pehla message bhejne ke liye neeche button par tap karein.",
+    "newAnnouncement": "Naya Announcement",
+    "chooseAudience": "Chunein ki yeh announcement kisko milna chahiye.",
+    "residentAll": "Resident (Sabhi)",
+    "rwaMembers": "RWA (Members)",
+    "broadcastTitle": "Broadcast Title (jaise: Bijli Band)",
+    "messageDetails": "Message ki details...",
+    "imageOptional": "Image (Optional)",
+    "tapToAttach": "Image lagane ke liye tap karein",
+    "sendAnnouncement": "Announcement Bhejein"
   },
   "resident": {
     "hello": "Hello,",
@@ -134,7 +159,9 @@
     "zoomIn": "Zoom In",
     "zoomOut": "Zoom Out",
     "camera": "CAMERA",
-    "gallery": "GALLERY"
+    "gallery": "GALLERY",
+    "descriptionRequired": "Kripya samasya ke baare mein thoda likhein.",
+    "optional": "Optional"
   },
   "search": {
     "title": "Society Directory",
@@ -181,7 +208,8 @@
     "staffChatEmptyCanPost": "Staff aur residents ko pehla message bhejein.",
     "staffChatNoAccess": "Aap yeh chat padh sakte hain. Message bhejne ke liye apne RWA admin se kahein.",
     "staffChatReadOnly": "Sirf RWA admin dwara chune gaye staff messages bhej sakte hain",
-    "tapForInfo": "Channel ki jaankari ke liye yahan tap karein"
+    "tapForInfo": "Channel ki jaankari ke liye yahan tap karein",
+    "channel": "Channel"
   },
   "register": {
     "title": "Account Banayein",

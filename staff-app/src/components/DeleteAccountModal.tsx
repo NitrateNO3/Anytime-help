@@ -108,10 +108,12 @@ export default function DeleteAccountModal({
           responseOk = true;
         } else {
           const data = await res.json().catch(() => ({}));
-          errorMessage = data.message || 'Failed to delete account';
+          console.log('Delete account failed:', res.status, data.message);
+          // 4xx messages are written for users; server errors are not
+          if (res.status < 500) errorMessage = data.message || '';
         }
       } catch (e: any) {
-        errorMessage = e?.message || 'Network error';
+        console.log('Delete account error:', e?.message);
       }
 
       // 2. Fallback endpoint if /api/users/me was not recognized: DELETE /api/users/:id
@@ -128,15 +130,21 @@ export default function DeleteAccountModal({
             responseOk = true;
           } else {
             const data2 = await res2.json().catch(() => ({}));
-            errorMessage = data2.message || errorMessage;
+            console.log('Delete account fallback failed:', res2.status, data2.message);
+            if (res2.status < 500) errorMessage = data2.message || errorMessage;
           }
         } catch (e: any) {
-          errorMessage = e?.message || errorMessage;
+          console.log('Delete account fallback error:', e?.message);
         }
       }
 
       if (!responseOk) {
-        throw new Error(errorMessage || 'Could not delete your account. Please try again.');
+        Toast.show({
+          type: 'error',
+          text1: t('settings.deleteFailed', { defaultValue: 'Deletion Failed' }),
+          text2: errorMessage || t('settings.deleteFailedDesc', { defaultValue: 'Could not delete account. Please try again.' }),
+        });
+        return;
       }
 
       // Optional: Inform auth logout
@@ -170,10 +178,11 @@ export default function DeleteAccountModal({
         router.replace('/' as any);
       }, 150);
     } catch (err: any) {
+      console.log('Delete account error:', err?.message);
       Toast.show({
         type: 'error',
         text1: t('settings.deleteFailed', { defaultValue: 'Deletion Failed' }),
-        text2: err.message || t('settings.deleteFailedDesc', { defaultValue: 'Could not delete account. Please try again.' }),
+        text2: t('settings.deleteFailedDesc', { defaultValue: 'Could not delete account. Please try again.' }),
       });
     } finally {
       setIsDeleting(false);

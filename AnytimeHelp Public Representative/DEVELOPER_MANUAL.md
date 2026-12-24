@@ -272,7 +272,12 @@ eas build --profile preview --platform android                         # test AP
 eas update --channel rep-production --message "what changed"           # OTA
 ```
 
-### 7.4 Deploy order
+### 7.4 Demo login for store review
+Play Store and App Store reviewers cannot receive our SMS, so one number signs in with a fixed OTP (both are in `backend/utils/repDemo.js`; no SMS is sent). It opens "Demo Representative" (`Official.is_demo`), whose only area, "Demo Ward (App Review)", holds sample residents and complaints. The data is created on the first demo login. The demo official is hidden from residents, and its number and area cannot be changed from the admin panel.
+
+To switch it off, turn off app access for "Demo Representative" in admin panel > Officials. Do not delete it: the next demo login would create it again.
+
+### 7.5 Deploy order
 1. Backend first (new routes and fields).
 2. admin-web (App access switch and Rep App Settings).
 3. Then this app.

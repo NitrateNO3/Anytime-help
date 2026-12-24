@@ -10,6 +10,7 @@ const User = require('../models/User');
 const Area = require('../models/Area');
 const { setCurrentArea, getDefaultArea, runUnscoped } = require('../utils/areaContext');
 const auth = require('../middleware/auth');
+const { DEMO_OTP, isStaffDemoPhone, isStaffDemoOn, getDemoStaff } = require('../utils/staffDemo');
 
 // ---------- staff working in several areas ----------
 // One phone number can hold a Staff account in each area. The app signs in to
@@ -23,7 +24,8 @@ const numberForms = (p) => {
 
 // Every Staff account of this number, across all areas
 const staffAccountsFor = (phone) => runUnscoped(async () => {
-  if (!phone) return [];
+  // The store review account never leaves its sample area
+  if (!phone || isStaffDemoPhone(phone)) return [];
   return await User.find({ role: 'Staff', phone_number: { $in: numberForms(phone) } })
     .select('_id name area last_selected_at')
     .populate('area', 'name')
@@ -454,6 +456,14 @@ router.post('/send-otp', async (req, res) => {
       return res.status(400).json({ msg: 'Invalid phone number format' });
     }
 
+    // Staff app login for Play Store / App Store review: fixed OTP, no SMS
+    if (isStaffDemoPhone(phone_number)) {
+      if (type === 'register' || (role && role !== 'Staff') || !isStaffDemoOn()) {
+        return res.status(400).json({ msg: 'This number cannot be used here.' });
+      }
+      return res.json({ cooldown: 0, msg: 'OTP sent successfully' });
+    }
+
     const dbPhoneNumber = `+91${phone_number}`;
 
     // Handle REGISTRATION flow OTP
@@ -672,6 +682,17 @@ router.post('/verify-otp', async (req, res) => {
     if (!phone_number || !otp) return res.status(400).json({ msg: 'Phone number and OTP are required' });
     
     phone_number = phone_number.replace(/^\+91/, '').trim();
+
+    // Staff app login for Play Store / App Store review (utils/staffDemo.js)
+    if (isStaffDemoPhone(phone_number)) {
+      if ((role && role !== 'Staff') || !isStaffDemoOn() || String(otp).trim() !== DEMO_OTP) {
+        return res.status(400).json({ msg: 'Invalid OTP' });
+      }
+      const demo = await getDemoStaff();
+      // Not demo.save(): logins at the same moment share this document
+      await runUnscoped(async () => await User.updateOne({ _id: demo._id }, { $set: { has_logged_in: true, last_login_at: new Date() } }));
+      return res.json(await buildSession(demo));
+    }
     
     const storedData = otpStore.get(phone_number);
     

@@ -180,7 +180,9 @@
     "zoomIn": "Zoom In",
     "zoomOut": "Zoom Out",
     "camera": "CAMERA",
-    "gallery": "GALLERY"
+    "gallery": "GALLERY",
+    "descriptionRequired": "Please provide a brief description of the grievance.",
+    "optional": "Optional"
   },
   "search": {
     "title": "Society Directory",
@@ -227,7 +229,8 @@
     "staffChatEmptyCanPost": "Send the first message to staff and residents.",
     "staffChatNoAccess": "You can read this chat. Ask your RWA admin to let you send messages.",
     "staffChatReadOnly": "Only staff picked by the RWA admin can send messages",
-    "tapForInfo": "Tap here for channel info"
+    "tapForInfo": "Tap here for channel info",
+    "channel": "Channel"
   },
   "register": {
     "title": "Create Account",

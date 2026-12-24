@@ -396,7 +396,7 @@ export default function TaskDetailsScreen() {
           await Share.share({ message: shareText, title: `${code} · ${title}` });
         } catch (e: any) {
           console.log('Share complaint error:', e);
-          Toast.show({ type: 'error', text1: 'Could not open share', text2: e?.message || 'Share is not available on this device' });
+          Toast.show({ type: 'error', text1: 'Could not open share', text2: 'Share is not available on this device' });
         }
       },
     },
@@ -562,7 +562,7 @@ export default function TaskDetailsScreen() {
               const bar = fromTeam ? '#0E9F6E' : C.primary;
               const replyUserId = String(reply.user?._id || reply.user || '');
               const isMine = !!me?.id && replyUserId === me.id;
-              const who = isMine ? 'You' : `${reply.user?.role === 'Member' ? 'Member' : reply.role}${cleanName(reply.user?.name) ? ` - ${cleanName(reply.user?.name)}` : ''}`;
+              const who = isMine ? 'You' : reply.role === 'Official' ? (reply.author_name || 'Public Representative') : `${reply.user?.role === 'Member' ? 'Member' : reply.role}${cleanName(reply.user?.name) ? ` - ${cleanName(reply.user?.name)}` : ''}`;
               // Hide the "Location noted · ..." line older resolution replies carry
               const bodyText = String(reply.text || '').split('\n').filter((l) => !l.startsWith(LOC_PREFIX)).join('\n').trim();
               return (

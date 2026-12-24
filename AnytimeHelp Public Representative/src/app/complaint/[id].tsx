@@ -182,7 +182,7 @@ export default function ComplaintDetailsScreen() {
         </View>
       ) : (
         <>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: Math.max(insets.bottom, 12) + 16 }} keyboardShouldPersistTaps="handled">
             <Pressable
               onPress={() => c.photo && setViewer(c.photo)}
               disabled={!c.photo}
@@ -268,23 +268,22 @@ export default function ComplaintDetailsScreen() {
                 </Text>
               </View>
             ) : null}
-          </ScrollView>
-
-          {!open ? (
-            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-              <View style={styles.resolvedBar}>
-                <Ionicons name="checkmark-circle-outline" size={19} color="#16A34A" />
-                <Text style={styles.resolvedText}>Resolved{c.resolved_at ? ` ·  ${dateTime(c.resolved_at)}` : ''}</Text>
+            {!open ? (
+              <View style={styles.footer}>
+                <View style={styles.resolvedBar}>
+                  <Ionicons name="checkmark-circle-outline" size={19} color="#16A34A" />
+                  <Text style={styles.resolvedText}>Resolved{c.resolved_at ? ` ·  ${dateTime(c.resolved_at)}` : ''}</Text>
+                </View>
               </View>
-            </View>
-          ) : allowed && !c.rep_escalation ? (
-            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-              <Pressable style={styles.escalateBtn} onPress={() => setEscalating(c)}>
-                <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
-                <Text style={styles.escalateText}>Escalate to a department</Text>
-              </Pressable>
-            </View>
-          ) : null}
+            ) : allowed && !c.rep_escalation ? (
+              <View style={styles.footer}>
+                <Pressable style={styles.escalateBtn} onPress={() => setEscalating(c)}>
+                  <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
+                  <Text style={styles.escalateText}>Escalate to a department</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </ScrollView>
         </>
       )}
 
@@ -340,7 +339,7 @@ const styles = StyleSheet.create({
   msgInputOn: { borderColor: TEAL, borderWidth: 1.5, backgroundColor: '#FFFFFF' },
   sendBtn: { width: 40, height: 40, borderRadius: 12, backgroundColor: TEAL, alignItems: 'center', justifyContent: 'center' },
   msgHint: { fontSize: 11, color: GREY, marginTop: 8, lineHeight: 15 },
-  footer: { paddingHorizontal: 16, paddingTop: 12, backgroundColor: '#FFFFFF' },
+  footer: { marginTop: 16 },
   resolvedBar: {
     height: 46, borderRadius: 14, backgroundColor: '#E6F8EE', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
   },

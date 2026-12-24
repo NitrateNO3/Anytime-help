@@ -17,7 +17,7 @@ const checkPhone = async (phone, exceptId) => {
   const clash = others.find(o => normalizePhone(o.phone) === digits);
   if (clash) return `This number is already used by ${clash.name}`;
   // Numbers on a representative's office team sign in for that official
-  const team = await Official.findOne({ 'office_team.phone': digits }).select('name').lean();
+  const team = await Official.findOne({ 'office_team.phone': digits, is_demo: { $ne: true } }).select('name').lean();
   return team ? `This number is on the office team of ${team.name}` : null;
 };
 
@@ -72,7 +72,7 @@ const emitChange = (req) => {
 // @route GET /api/officials  (Super Admin gets hidden ones too with ?all=true)
 router.get('/', auth, async (req, res) => {
   try {
-    const query = (req.query.all === 'true' && isSuperAdmin(req)) ? {} : { is_active: true } // listed in every area;
+    const query = (req.query.all === 'true' && isSuperAdmin(req)) ? {} : { is_active: true, is_demo: { $ne: true } }; // listed in every area
     let q = Official.find(query).sort({ order: 1, createdAt: 1 });
     if (isSuperAdmin(req)) q = q.populate({ path: 'areas', select: 'name' });
     const list = await q.lean();
@@ -136,6 +136,10 @@ router.put('/:id', auth, async (req, res) => {
       fields.phone = normalizePhone(fields.phone);
     }
     if (fields.all_areas === false && fields.areas !== undefined && !fields.areas.length) return res.status(400).json({ msg: 'Select at least one area, or choose All areas' });
+    // The store review account must stay on its sample area and number
+    if (await Official.exists({ _id: req.params.id, is_demo: true })) {
+      for (const k of ['phone', 'all_areas', 'areas']) delete fields[k];
+    }
     const updated = await Official.findOneAndUpdate({ _id: req.params.id }, { $set: fields }, { returnDocument: 'after' }).lean();
     if (!updated) return res.status(404).json({ msg: 'Official not found' });
     emitChange(req);

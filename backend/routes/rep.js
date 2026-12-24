@@ -49,6 +49,7 @@ require('../models/Area');
 const { signOptions } = require('../utils/verifyToken');
 const { sendOtpSms } = require('../utils/otpSms');
 const { smsCooldown } = require('../utils/otpRateLimit');
+const { DEMO_OTP, isDemoPhone, getDemoOfficial } = require('../utils/repDemo');
 const { normalizePhone, userPhotosFor, officialPhoto } = require('../utils/officialAccess');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const { sendPushNotifications } = require('../utils/push');
@@ -254,14 +255,15 @@ const fail = (res, err, where) => {
 const otpStore = new Map(); // phone10 -> { otp, expiresAt, tries }
 const MAX_TRIES = 5;
 
-const findRepByPhone = (phone10) => Official.findOne({ phone: { $in: [phone10, `+91${phone10}`] } });
+const findRepByPhone = (phone10) => Official.findOne({ phone: { $in: [phone10, `+91${phone10}`] }, is_demo: { $ne: true } });
 
 // The official this number signs in for: their own number, or a member of their
 // office team. Returns { official, member } (member null for the official).
 const findLogin = async (phone10) => {
+  if (isDemoPhone(phone10)) return { official: await getDemoOfficial(), member: null };
   const own = await findRepByPhone(phone10);
   if (own && own.is_active && own.app_access) return { official: own, member: null };
-  const viaTeam = await Official.findOne({ 'office_team.phone': phone10, is_active: true, app_access: true });
+  const viaTeam = await Official.findOne({ 'office_team.phone': phone10, is_active: true, app_access: true, is_demo: { $ne: true } });
   if (viaTeam) return { official: viaTeam, member: viaTeam.office_team.find(m => m.phone === phone10) };
   return { official: own, member: null };
 };
@@ -275,6 +277,9 @@ router.post('/auth/send-otp', async (req, res) => {
 
     const { official } = await findLogin(phone10);
     if (!official || !official.is_active || !official.app_access) return res.status(403).json({ msg: NOT_ALLOWED });
+
+    // Store review account: fixed OTP, no SMS
+    if (isDemoPhone(phone10)) return res.json({ cooldown: 0, msg: 'OTP sent to your mobile number' });
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     otpStore.set(phone10, { otp, expiresAt: Date.now() + 5 * 60 * 1000, tries: 0 });
@@ -291,17 +296,21 @@ router.post('/auth/verify-otp', async (req, res) => {
   try {
     const phone10 = normalizePhone(req.body.phone_number);
     const otp = String(req.body.otp || '').trim();
-    const stored = otpStore.get(phone10);
-    if (!stored || Date.now() > stored.expiresAt) {
+    if (isDemoPhone(phone10)) {
+      if (otp !== DEMO_OTP) return res.status(400).json({ msg: 'Incorrect OTP. Please try again.' });
+    } else {
+      const stored = otpStore.get(phone10);
+      if (!stored || Date.now() > stored.expiresAt) {
+        otpStore.delete(phone10);
+        return res.status(400).json({ msg: 'OTP has expired. Please request a new one.' });
+      }
+      if (stored.otp !== otp) {
+        stored.tries += 1;
+        if (stored.tries >= MAX_TRIES) otpStore.delete(phone10);
+        return res.status(400).json({ msg: 'Incorrect OTP. Please try again.' });
+      }
       otpStore.delete(phone10);
-      return res.status(400).json({ msg: 'OTP has expired. Please request a new one.' });
     }
-    if (stored.otp !== otp) {
-      stored.tries += 1;
-      if (stored.tries >= MAX_TRIES) otpStore.delete(phone10);
-      return res.status(400).json({ msg: 'Incorrect OTP. Please try again.' });
-    }
-    otpStore.delete(phone10);
 
     const { official, member } = await findLogin(phone10);
     if (!official || !official.is_active || !official.app_access) return res.status(403).json({ msg: NOT_ALLOWED });
@@ -1002,7 +1011,7 @@ router.post('/me/team', repAuth, ownerOnly, async (req, res) => {
     // One number signs in for one official only
     const [asOfficial, inTeam] = await Promise.all([
       findRepByPhone(phone),
-      Official.findOne({ 'office_team.phone': phone }).select('_id').lean(),
+      Official.findOne({ 'office_team.phone': phone, is_demo: { $ne: true } }).select('_id').lean(),
     ]);
     if (asOfficial || inTeam) return res.status(400).json({ msg: 'This number is already used in the Representative app.' });
 
