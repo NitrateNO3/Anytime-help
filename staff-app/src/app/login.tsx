@@ -262,13 +262,13 @@ export default function StaffLoginScreen() {
                   </View>
                   <View style={styles.iconCircle}>
                     <Image
-                      source={require('../../assets/images/logo-home.png')}
+                      source={require('../../assets/images/logo.png')}
                       style={{ width: 110, height: 110 }}
                       resizeMode="contain"
                     />
                   </View>
                   <Text style={styles.title}>{t('login.welcomeBack') || 'Welcome Back'}</Text>
-                  <Text style={styles.subtitle}>{t('staff.portalLoginSub', { defaultValue: 'Login to Anytime Help Staff' })}</Text>
+                  <Text style={styles.subtitle}>{t('staff.portalLoginSub', { defaultValue: 'Login to AnytimeHelp Officials' })}</Text>
                 </View>
 
                 {/* Form Card */}

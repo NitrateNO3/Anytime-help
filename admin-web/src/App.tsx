@@ -22,6 +22,7 @@ import ChatGroups from './pages/ChatGroups';
 import Communities from './pages/Communities';
 import Areas from './pages/Areas';
 import Businesses from './pages/Businesses';
+import Reports from './pages/Reports';
 import { areaHeaders } from './lib/area';
 import { ConfirmHost } from './components/ConfirmDialog';
 
@@ -117,6 +118,7 @@ function App() {
             <Route path="chat-groups" element={<ChatGroups />} />
             <Route path="communities" element={<Communities />} />
             <Route path="community" element={<Navigate to="/communities" replace />} />
+            <Route path="reports" element={<Reports />} />
             <Route path="subadmins" element={<SubAdmins />} />
             <Route path="businesses" element={<Businesses />} />
             <Route path="areas" element={<Areas />} />

@@ -236,6 +236,16 @@ export default function SettingsScreen() {
         <View style={styles.settingsGroup}>
           <Text style={styles.groupTitle}>{t('settings.account') || 'ACCOUNT'}</Text>
           <View style={styles.cardGroup}>
+            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/staff-blocked' as any)}>
+              <View style={styles.settingRowLeft}>
+                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
+                  <Ionicons name="ban-outline" size={20} color="#4B5563" />
+                </View>
+                <Text style={styles.settingText}>{t('moderation.blockedUsers', { defaultValue: 'Blocked users' })}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+            </TouchableOpacity>
+
             <TouchableOpacity style={styles.settingRow} onPress={handleLogout}>
               <View style={styles.settingRowLeft}>
                 <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>

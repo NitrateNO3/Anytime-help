@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store, UserCog, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store, UserCog, ChevronDown, Flag, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import './AdminLayout.css';
 import '../styles/theme.css';
 import { API_URL, getSelectedArea, setSelectedArea } from '../lib/area';
@@ -112,6 +112,8 @@ export default function AdminLayout() {
       to: '/communities', label: 'Channels', icon: Building2,
       active: location.pathname.startsWith('/communities') || location.pathname.startsWith('/community'),
     },
+    // Reported channel messages and stories: same people who manage Channels
+    (isSuperAdmin || hasAccess('Community') || hasAccess('Communities')) && { to: '/reports', label: 'Reports', icon: Flag },
     hasAccess('Sub-Admins') && { to: '/subadmins', label: 'Sub-Admins', icon: UserCog },
     hasAccess('Announcements') && { to: '/announcements', label: 'Announcements', icon: Megaphone },
     // Area official page story (area Admin / Super Admin inside an area / Sub-Admin with 'Area Story')

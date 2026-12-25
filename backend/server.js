@@ -140,6 +140,7 @@ app.use('/api/partner-promos', require('./routes/partnerPromos'));
 app.use('/api/home-perks', require('./routes/homePerks'));
 app.use('/api/sponsored-ads', require('./routes/sponsoredAds'));
 app.use('/api/stories', require('./routes/stories'));
+app.use('/api/moderation', require('./routes/moderation')); // report content, block users
 app.use('/api/officials', require('./routes/officials'));
 app.use('/api/rep', require('./routes/rep')); // Public Representative app
 app.use('/api/businesses', require('./routes/businesses'));

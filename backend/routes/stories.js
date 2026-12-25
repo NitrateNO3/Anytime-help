@@ -85,6 +85,7 @@ const canPostIn = (perm, category) =>
 
 const Official = require('../models/Official');
 const { runUnscoped } = require('../utils/areaContext');
+const { getBlockedIds } = require('../utils/blockedUsers');
 const { isSuperAdmin, isOwnOfficial, isInStatusArea, userPhotosFor, officialPhoto } = require('../utils/officialAccess');
 
 // NOTE: run area-unscoped queries with .exec() INSIDE runUnscoped. Returning the bare
@@ -171,8 +172,9 @@ router.get('/', auth, async (req, res) => {
   try {
     const me = String(req.user._id);
     const now = new Date();
+    const blocked = await getBlockedIds(req.user._id);
     const [stories, categories, perm, ownOfficials] = await Promise.all([
-      Story.find({ expiresAt: { $gt: now }, official: null, section: null, area_page: { $ne: true } }).sort({ createdAt: 1 }).lean(),
+      Story.find({ expiresAt: { $gt: now }, official: null, section: null, area_page: { $ne: true }, author: { $nin: blocked } }).sort({ createdAt: 1 }).lean(),
       Category.find().sort({ order: 1 }).select('title title_hi title_hinglish image order').lean(),
       getPostableCategories(req.user),
       getOwnOfficials(req),
@@ -233,6 +235,7 @@ router.get('/', auth, async (req, res) => {
         expiresAt: { $gt: now },
         area: req.areaId,
         section: { $in: [...sectionMap.keys()] },
+        author: { $nin: blocked },
       }).sort({ createdAt: 1 }).lean();
       for (const st of chStories) {
         const sec = sectionMap.get(String(st.section));

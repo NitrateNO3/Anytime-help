@@ -107,7 +107,7 @@
     "noStaffChat": "Staff chat is not set up yet",
     "noStaffChatSub": "Your RWA admin can create it from the admin panel.",
     "pendingShort": "Pending",
-    "portalLoginSub": "Login to Anytime Help Staff",
+    "portalLoginSub": "Login to AnytimeHelp Officials",
     "readOnly": "Read only",
     "resolvedShort": "Resolved",
     "setByAdmin": "Set by your RWA admin",
@@ -379,5 +379,27 @@
     "inProgress": "In progress",
     "pending": "Pending",
     "phone": "Phone number"
+  },
+  "moderation": {
+    "options": "Message options",
+    "storyOptions": "Story options",
+    "reportMessage": "Report message",
+    "reportStory": "Report story",
+    "whyReport": "Why are you reporting this?",
+    "reason_spam": "Spam",
+    "reason_abusive": "Abusive or offensive",
+    "reason_false_info": "False information",
+    "reason_other": "Something else",
+    "sentTitle": "Done",
+    "sentMsg": "Your report was sent. The admin will review it.",
+    "blockUser": "Block user",
+    "block": "Block",
+    "blockMsg": "You will no longer see messages and stories from this person. You can unblock them in Settings.",
+    "unblock": "Unblock",
+    "blockedUsers": "Blocked users",
+    "noBlocked": "You have not blocked anyone.",
+    "loadFailed": "Could not load the list. Tap to try again.",
+    "failedTitle": "Could not complete",
+    "tryAgain": "Please check your internet and try again."
   }
 }

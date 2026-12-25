@@ -27,6 +27,8 @@ let storiesCache: { token: string; groups: StoryGroup[]; postable: PostTarget[] 
 // an official, whose status is shown to followers only)
 const refreshListeners = new Set<() => void>();
 export const refreshStoriesBar = () => refreshListeners.forEach(fn => fn());
+import { REPORT_REASONS, ReportReason, reportContent, blockAuthor } from '../services/moderation';
+
 const TEXT_BG_COLORS = ['#2563EB', '#16A34A', '#DC2626', '#9333EA', '#EA580C', '#0F172A', '#DB2777', '#0891B2'];
 const CAT_PALETTE = [
   { bg: '#ECFDF5', fg: '#059669' }, { bg: '#EFF6FF', fg: '#2563EB' }, { bg: '#FEF3C7', fg: '#D97706' },
@@ -348,6 +350,7 @@ function StoryViewer({ groups, startGroup, catLabel, onSeen, onLiked, onCounts, 
   onDeleted: () => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   // Snapshot groups so live refreshes don't reshuffle the viewer mid-play
   const [snap] = useState(groups);
   const [gi, setGi] = useState(startGroup);
@@ -505,6 +508,39 @@ function StoryViewer({ groups, startGroup, catLabel, onSeen, onLiked, onCounts, 
     }
   };
 
+  // Report / block, drawn inside the viewer for the same reason as the delete card
+  const [reportStep, setReportStep] = useState<'' | 'menu' | 'reason' | 'block' | 'sent'>('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState('');
+
+  const openReport = () => { pause(); setReportError(''); setReportStep('menu'); };
+  const closeReport = () => {
+    if (reportBusy) return;
+    setReportStep('');
+    resume();
+  };
+  const runModeration = async (action: () => Promise<void>) => {
+    if (reportBusy) return;
+    setReportBusy(true);
+    setReportError('');
+    try {
+      await action();
+    } catch (err: any) {
+      setReportError(err.response?.data?.msg || t('moderation.tryAgain', { defaultValue: 'Please check your internet and try again.' }));
+    } finally {
+      setReportBusy(false);
+    }
+  };
+  const doReport = (reason: ReportReason) => runModeration(async () => {
+    await reportContent('story', story._id, reason);
+    setReportStep('sent');
+  });
+  const doBlock = () => runModeration(async () => {
+    await blockAuthor('story', story._id);
+    onDeleted(); // reloads the stories without this person
+    onClose();
+  });
+
   if (!group || !story) return null;
   const { width } = Dimensions.get('window');
 
@@ -515,6 +551,7 @@ function StoryViewer({ groups, startGroup, catLabel, onSeen, onLiked, onCounts, 
       // Back closes the "Viewed by" sheet first, then the story
       onRequestClose={() => {
         if (deleteAsk) cancelDelete();
+        else if (reportStep) closeReport();
         else if (viewersFor) { setViewersFor(null); resume(); }
         else onClose();
       }}
@@ -576,6 +613,11 @@ function StoryViewer({ groups, startGroup, catLabel, onSeen, onLiked, onCounts, 
                 <Ionicons name="trash-outline" size={22} color="#FFFFFF" />
               </TouchableOpacity>
             )}
+            {!story.is_mine && (
+              <TouchableOpacity onPress={openReport} style={styles.viewerBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Report or block">
+                <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity onPress={onClose} style={styles.viewerBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Ionicons name="close" size={26} color="#FFFFFF" />
             </TouchableOpacity>
@@ -628,6 +670,56 @@ function StoryViewer({ groups, startGroup, catLabel, onSeen, onLiked, onCounts, 
           onCount={(n, likes) => applyCounts(viewersFor, n, likes)}
           onClose={() => { setViewersFor(null); resume(); }}
         />
+      )}
+
+      {!!reportStep && (
+        <View style={styles.delLayer}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeReport} />
+          <View style={styles.delCard}>
+            <Text style={styles.delTitle}>
+              {reportStep === 'menu' ? t('moderation.storyOptions', { defaultValue: 'Story options' })
+                : reportStep === 'reason' ? t('moderation.reportStory', { defaultValue: 'Report story' })
+                : reportStep === 'block' ? t('moderation.blockUser', { defaultValue: 'Block user' })
+                : t('moderation.sentTitle', { defaultValue: 'Done' })}
+            </Text>
+            {reportStep !== 'menu' && (
+              <Text style={styles.delMsg}>
+                {reportStep === 'reason' ? t('moderation.whyReport', { defaultValue: 'Why are you reporting this?' })
+                  : reportStep === 'block' ? t('moderation.blockMsg', { defaultValue: 'You will no longer see messages and stories from this person. You can unblock them in Settings.' })
+                  : t('moderation.sentMsg', { defaultValue: 'Your report was sent. The admin will review it.' })}
+              </Text>
+            )}
+            {!!reportError && <Text style={styles.delError}>{reportError}</Text>}
+            {reportStep === 'menu' && (
+              <>
+                <TouchableOpacity style={styles.reportRow} onPress={() => setReportStep('reason')}>
+                  <Text style={styles.reportRowText}>{t('moderation.reportStory', { defaultValue: 'Report story' })}</Text>
+                </TouchableOpacity>
+                {group.kind !== 'area' && group.kind !== 'official' && (
+                  <TouchableOpacity style={styles.reportRow} onPress={() => setReportStep('block')}>
+                    <Text style={styles.reportRowText}>{t('moderation.blockUser', { defaultValue: 'Block user' })}</Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+            {reportStep === 'reason' && REPORT_REASONS.map(r => (
+              <TouchableOpacity key={r.key} style={styles.reportRow} disabled={reportBusy} onPress={() => doReport(r.key)}>
+                <Text style={styles.reportRowText}>{t(`moderation.reason_${r.key}`, { defaultValue: r.label })}</Text>
+              </TouchableOpacity>
+            ))}
+            <View style={styles.delBtns}>
+              {reportBusy && <ActivityIndicator color="#2563EB" />}
+              <TouchableOpacity onPress={closeReport} disabled={reportBusy} style={styles.delBtn}>
+                <Text style={styles.delCancel}>{reportStep === 'sent' ? 'OK' : t('common.cancel', { defaultValue: 'Cancel' })}</Text>
+              </TouchableOpacity>
+              {reportStep === 'block' && (
+                <TouchableOpacity onPress={doBlock} disabled={reportBusy} style={styles.delBtn}>
+                  <Text style={styles.delConfirm}>{t('moderation.block', { defaultValue: 'Block' })}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
       )}
 
       {deleteAsk && (
@@ -1148,6 +1240,8 @@ const styles = StyleSheet.create({
   delTitle: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
   delMsg: { fontSize: 14, color: '#475569', marginTop: 8, lineHeight: 20 },
   delError: { fontSize: 13, color: '#DC2626', marginTop: 10 },
+  reportRow: { paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  reportRowText: { fontSize: 15.5, fontWeight: '600', color: '#0F172A' },
   delBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 14 },
   delBtn: { minWidth: 76, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' },
   delCancel: { fontSize: 15, fontWeight: '700', color: '#2563EB' },

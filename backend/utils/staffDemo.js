@@ -132,8 +132,11 @@ const prepare = async () => {
   await findOrCreate(CommunityMessage, { section_id: section._id, sender: office._id, ...inArea }, {
     community_id: community._id, sender_name: office.name, sender_role: office.role, text,
   });
+  // Each reviewer starts with nobody blocked, so the channel is never empty
+  await User.updateOne({ _id: staff._id }, { $unset: { blocked_users: 1 } });
+  // staff_only_posting makes this the staff chat, the only channel the app's Community tab opens.
   // A new account (first login, or after the reviewer deleted it) can post here too
-  await CommunitySection.updateOne({ _id: section._id }, { $set: { assigned_members: [staff._id] } });
+  await CommunitySection.updateOne({ _id: section._id }, { $set: { assigned_members: [staff._id], staff_only_posting: true, section_type: 'announcement' } });
 
   return staff;
 };

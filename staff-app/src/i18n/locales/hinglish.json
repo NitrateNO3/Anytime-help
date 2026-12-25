@@ -70,7 +70,7 @@
     "noStaffChat": "Staff chat abhi set nahi hai",
     "noStaffChatSub": "Aapke RWA admin ise admin panel se bana sakte hain.",
     "pendingShort": "Pending",
-    "portalLoginSub": "Anytime Help Staff mein Login karein",
+    "portalLoginSub": "AnytimeHelp Officials mein Login karein",
     "readOnly": "Sirf padh sakte hain",
     "resolvedShort": "Resolved",
     "setByAdmin": "Aapke RWA admin dwara set",
@@ -261,5 +261,27 @@
     "inProgress": "Kaam Chal Raha Hai",
     "pending": "Pending",
     "phone": "Phone Number"
+  },
+  "moderation": {
+    "options": "Message Options",
+    "storyOptions": "Story Options",
+    "reportMessage": "Message Report Karein",
+    "reportStory": "Story Report Karein",
+    "whyReport": "Aap ise report kyun kar rahe hain?",
+    "reason_spam": "Spam",
+    "reason_abusive": "Gaali ya Aapattijanak",
+    "reason_false_info": "Galat Jaankari",
+    "reason_other": "Kuch Aur",
+    "sentTitle": "Ho Gaya",
+    "sentMsg": "Aapki report bhej di gayi hai. Admin ise check karenge.",
+    "blockUser": "User Block Karein",
+    "block": "Block Karein",
+    "blockMsg": "Aapko is vyakti ke messages aur stories nahi dikhenge. Settings mein jaakar unblock kar sakte hain.",
+    "unblock": "Unblock Karein",
+    "blockedUsers": "Blocked Users",
+    "noBlocked": "Aapne kisi ko block nahi kiya hai.",
+    "loadFailed": "List load nahi hui. Dobara koshish ke liye tap karein.",
+    "failedTitle": "Poora nahi ho saka",
+    "tryAgain": "Internet check karke dobara koshish karein."
   }
 }

@@ -55,6 +55,7 @@ const AMBER: Tone = { icon: 'lock-closed', color: '#D97706', bg: '#FEF3C7' };
 
 const toneFor = (req: AlertRequest): Tone => {
   const t = req.title.toLowerCase();
+  if (/^(block|report)/.test(t)) return { ...RED, icon: t.startsWith('block') ? 'ban' : 'flag' };
   if (req.buttons.some(b => b.style === 'destructive')) return { ...RED, icon: 'trash' };
   if (/success|done|posted|saved/.test(t)) return GREEN;
   if (/permission/.test(t)) return AMBER;
