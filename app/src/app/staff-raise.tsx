@@ -290,7 +290,7 @@ export default function StaffRaiseComplaint() {
           >
             <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle} numberOfLines={1}>
+          <Text style={styles.headerTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {step === 1 ? t('raise.grievanceCategory', { defaultValue: 'Select Category' }) : t('raise.lodgeGrievance', { defaultValue: 'Report / Raise Issue' })}
           </Text>
           <View style={{ width: 36 }} />

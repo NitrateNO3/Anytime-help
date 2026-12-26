@@ -356,7 +356,7 @@ export default function MemberRaiseComplaint() {
           >
             <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle} numberOfLines={1}>
+          <Text style={styles.headerTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {step === 1 ? t('raise.grievanceCategory') : t('raise.lodgeGrievance')}
           </Text>
           <View style={{ width: 36 }} />

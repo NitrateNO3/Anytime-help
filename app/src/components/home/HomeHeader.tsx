@@ -3,7 +3,7 @@
 // - CompactHomeHeader: white bar that fades in once the hero scrolls away
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, Image, TouchableOpacity, FlatList, Dimensions, Platform, StatusBar as RNStatusBar, Animated, Linking,
+  View, Text, StyleSheet, Image, TouchableOpacity, FlatList, useWindowDimensions, Platform, StatusBar as RNStatusBar, Animated, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image as ExpoImage } from 'expo-image';
@@ -70,7 +70,7 @@ interface HeaderProps {
 }
 
 export default function HomeHeader({ user, portalLabel, unreadCount, banners, onBell, onAvatar, onBannerPress, onSearch, offerFor = 'residents', wrapAvatar, bannersReady = true }: HeaderProps) {
-  const width = Dimensions.get('window').width;
+  const { width } = useWindowDimensions();
   const [index, setIndex] = useState(0);
   const listRef = useRef<FlatList<Banner>>(null);
   const hasBanners = banners.length > 0;

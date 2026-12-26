@@ -24,6 +24,21 @@ const businessSchema = new mongoose.Schema({
   isUniversal: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   sortOrder: { type: Number, default: 0 },
+  // AnytimeHelp partner: verifies resident codes and gives discounts (utils/partner.js)
+  partner: {
+    enabled: { type: Boolean, default: false },
+    type: { type: String, enum: ['hospital', 'shop'] },
+    partner_id: { type: String }, // AHP-1001, given when first enabled
+    branch: { type: String, trim: true, default: '' }, // e.g. "Sector 51, Gurugram"
+    hours: { type: String, trim: true, default: '' },
+    departments: { type: [String], default: [] }, // hospitals: what residents can book
+    services: [{
+      name: { type: String, required: true },
+      amount: { type: Number, default: 0 }, // usual price, pre-filled as the bill
+      pct: { type: Number, required: true }, // discount %
+      min_bill: { type: Number, default: 0 },
+    }],
+  },
 }, { timestamps: true });
 
 businessSchema.index({ area: 1, isUniversal: 1, isActive: 1 });

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, StatusBar as RNStatusBar, BackHandler, Platform, RefreshControl, Image, FlatList, Dimensions, Linking, Modal, Animated } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, StatusBar as RNStatusBar, BackHandler, Platform, RefreshControl, Image, FlatList, Dimensions, useWindowDimensions, Linking, Modal, Animated } from 'react-native';
 import ZoomableImage from '../../components/ZoomableImage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -36,6 +36,8 @@ const API_URL = 'https://api.anytimehelp.co.in/api';
 const WalkthroughableView = walkthroughable(View);
 
 export default function MemberHome() {
+  // Four labels share a row: smaller text on narrow phones, so long words don't touch
+  const labelSize = { fontSize: Math.min(12.5, useWindowDimensions().width / 34) };
   // Room under the content for the floating tab bar (follows the phone's navigation bar)
   const tabBarSpace = useTabBarSpace();
   const { start } = useCopilot();
@@ -574,7 +576,7 @@ export default function MemberHome() {
                     <View style={[styles.circleIcon, { backgroundColor: '#DBEAFE', borderColor: '#BFDBFE' }]}>
                       <Ionicons name="add-circle-outline" size={28} color="#2563EB" />
                     </View>
-                    <Text style={styles.actionLabel} numberOfLines={2}>
+                    <Text style={[styles.actionLabel, labelSize]} numberOfLines={2}>
                       {t('member.raiseComplaint', { defaultValue: 'Raise Issue' })}
                     </Text>
                   </TouchableOpacity>
@@ -594,7 +596,7 @@ export default function MemberHome() {
                     <View style={[styles.circleIcon, { backgroundColor: '#D1FAE5', borderColor: '#A7F3D0' }]}>
                       <Ionicons name="document-text-outline" size={26} color="#059669" />
                     </View>
-                    <Text style={styles.actionLabel} numberOfLines={2}>
+                    <Text style={[styles.actionLabel, labelSize]} numberOfLines={2}>
                       {user?.permissions?.includes('All Complaints') 
                         ? t('member.allComplaints', { defaultValue: 'Complaints' }) 
                         : t('resident.myComplaints', 'My Complaints')}
@@ -621,7 +623,7 @@ export default function MemberHome() {
                         </View>
                       )}
                     </View>
-                    <Text style={styles.actionLabel} numberOfLines={2}>
+                    <Text style={[styles.actionLabel, labelSize]} numberOfLines={2}>
                       {t('resident.announcements', 'Notices')}
                     </Text>
                   </TouchableOpacity>
@@ -642,7 +644,7 @@ export default function MemberHome() {
                     <View style={[styles.circleIcon, { backgroundColor: '#FCE7F3', borderColor: '#FBCFE8' }]}>
                       <Ionicons name="people-outline" size={26} color="#DB2777" />
                     </View>
-                    <Text style={styles.actionLabel} numberOfLines={2}>
+                    <Text style={[styles.actionLabel, labelSize]} numberOfLines={2}>
                       {t('member.residents', { defaultValue: 'Residents' })}
                     </Text>
                   </TouchableOpacity>
@@ -663,7 +665,7 @@ export default function MemberHome() {
                     <View style={[styles.circleIcon, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
                       <Ionicons name="call-outline" size={26} color="#D97706" />
                     </View>
-                    <Text style={styles.actionLabel} numberOfLines={2}>
+                    <Text style={[styles.actionLabel, labelSize]} numberOfLines={2}>
                       {t('resident.directory', 'Directory')}
                     </Text>
                   </TouchableOpacity>
@@ -869,7 +871,7 @@ export default function MemberHome() {
         <PartnerPromoCard promos={partnerPromos} />
         <WhyResidentsLove data={homePerks} />
         <SponsoredAds ads={sponsoredAds} configured={sponsoredConfigured} />
-        <LocalBusinesses areaId={user?.area?._id || user?.area} />
+        <LocalBusinesses areaId={user?.area_id || user?.area?._id || user?.area} />
         <HomeFooter />
 
         {/* Room for the floating tab bar */}

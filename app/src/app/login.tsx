@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, StatusBar, ImageBackground, TouchableWithoutFeedback, Keyboard, Image, FlatList, Dimensions, Animated, BackHandler } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, StatusBar, ImageBackground, TouchableWithoutFeedback, Keyboard, Image, FlatList, useWindowDimensions, Animated, BackHandler } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import axios from 'axios';
@@ -14,9 +14,11 @@ const API_URL = 'https://api.anytimehelp.co.in/api';
 const bgImage = require('../../assets/images/electrician-review-response-templates-featured.webp');
 import { getNextLanguage, getLanguageBadge } from '../utils/localization';
 
-const { width } = Dimensions.get('window');
-
 export default function LoginScreen() {
+  const { width, height } = useWindowDimensions();
+  // The full header needs a tall phone: shrink it so nothing is pushed off the top
+  const compact = height < 800;
+  const small = height < 660;
   const router = useRouter();
   const params = useLocalSearchParams<{ prefillPhone?: string; registered?: string }>();
   const { t, i18n } = useTranslation();
@@ -101,6 +103,8 @@ export default function LoginScreen() {
               router.replace('/staff');
             } else if (user.role === 'Member') {
               router.replace('/member' as any);
+            } else if (user.role === 'Partner') {
+              router.replace('/partner' as any);
             }
           }
         } catch (e) {
@@ -146,7 +150,8 @@ export default function LoginScreen() {
     try {
       const res = await axios.post(`${API_URL}/auth/send-otp`, {
         phone_number: phoneNumber,
-        role: role
+        role: role,
+        partner_login: role === 'Staff' // partner hospital / shop staff use the Staff tab
       });
 
       setStep('OTP');
@@ -171,10 +176,12 @@ export default function LoginScreen() {
       const res = await axios.post(`${API_URL}/auth/verify-otp`, {
         phone_number: phoneNumber.trim(),
         otp: verificationCode.trim(),
-        role: role
+        role: role,
+        partner_login: role === 'Staff'
       });
       
-      const { token, user } = res.data;
+      const { token, user, partner_workspaces } = res.data;
+      const partnerCount = Array.isArray(partner_workspaces) ? partner_workspaces.length : 0;
 
       await SecureStore.setItemAsync('userToken', token);
       await SecureStore.setItemAsync('userData', JSON.stringify(user));
@@ -195,12 +202,18 @@ export default function LoginScreen() {
         router.replace('/resident');
       } else if (user.role === 'Staff') {
         Toast.show({ type: 'success', text1: 'Welcome', text2: 'Logged in successfully' });
-        // Staff working in several areas first picks which area to open
-        if (Array.isArray(user.staff_areas) && user.staff_areas.length > 1) {
+        if (partnerCount > 0) {
+          // Also works for a partner hospital / shop: choose where to go
+          router.replace('/partner/workspaces' as any);
+        } else if (Array.isArray(user.staff_areas) && user.staff_areas.length > 1) {
+          // Staff working in several areas first picks which area to open
           router.replace({ pathname: '/staff-select-area' as any, params: { from: 'login' } });
         } else {
           router.replace('/staff');
         }
+      } else if (user.role === 'Partner') {
+        Toast.show({ type: 'success', text1: 'Welcome', text2: 'Logged in successfully' });
+        router.replace((partnerCount > 1 ? '/partner/workspaces' : '/partner') as any);
       } else if (user.role === 'Member') {
         Toast.show({ type: 'success', text1: 'Welcome', text2: 'Logged in successfully' });
         router.replace('/member' as any);
@@ -268,17 +281,19 @@ export default function LoginScreen() {
             </TouchableOpacity>
           </View>
 
-          <View style={styles.mainContent}>
+          <View style={[styles.mainContent, compact && { paddingTop: 16 }, small && { paddingBottom: 8 }]}>
             {/* Header / Hero */}
-            <View style={styles.heroSection}>
-              <View style={styles.badgeContainer}>
-                <Ionicons name="shield-checkmark" size={14} color="#F59E0B" />
-                <Text style={styles.badgeText}>RWA APPROVED</Text>
-              </View>
-              <View style={styles.iconCircle}>
+            <View style={[styles.heroSection, compact && { marginTop: 0, marginBottom: small ? 12 : 18 }]}>
+              {!small && (
+                <View style={styles.badgeContainer}>
+                  <Ionicons name="shield-checkmark" size={14} color="#F59E0B" />
+                  <Text style={styles.badgeText}>RWA APPROVED</Text>
+                </View>
+              )}
+              <View style={[styles.iconCircle, compact && { width: 72, height: 72, marginTop: 0, marginBottom: 8 }]}>
                 <Image 
                   source={require('../../assets/images/logo-home.png')}
-                  style={{ width: 110, height: 110 }} 
+                  style={compact ? { width: 68, height: 68 } : { width: 110, height: 110 }} 
                   resizeMode="contain" 
                 />
               </View>
@@ -287,7 +302,7 @@ export default function LoginScreen() {
             </View>
 
             {/* Form Card */}
-            <View style={styles.formCard}>
+            <View style={[styles.formCard, compact && { minHeight: 350 }, small && { minHeight: 320, padding: 18, paddingTop: 20, marginBottom: 8 }]}>
               <View style={styles.roleContainer}>
                 <TouchableOpacity 
                   style={[styles.roleBtn, role === 'Resident' && styles.roleBtnActive]}
@@ -421,6 +436,9 @@ const styles = StyleSheet.create({
   },
   mainContent: {
     flex: 1,
+    width: '100%',
+    maxWidth: 560, // tablets: keep the form readable
+    alignSelf: 'center',
     justifyContent: 'flex-end',
     paddingTop: 140, // Minimum space from top
     paddingHorizontal: 16,

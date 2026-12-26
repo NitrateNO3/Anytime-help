@@ -13,6 +13,7 @@ import { getNextLanguage, getLanguageDisplayName } from '../utils/localization';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import { fetchStaffAreas, StaffArea } from '../utils/staffArea';
+import { fetchWorkspaces } from '../components/partner/api';
 
 const API_URL = 'https://api.anytimehelp.co.in';
 
@@ -23,11 +24,13 @@ export default function SettingsScreen() {
   const [token, setToken] = useState<string>('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [staffAreas, setStaffAreas] = useState<StaffArea[]>([]);
+  const [partnerNames, setPartnerNames] = useState('');
 
   // Areas this staff works in (asked fresh, so it also works for older logins)
   useFocusEffect(
     useCallback(() => {
       fetchStaffAreas().then(r => setStaffAreas(r.areas)).catch(() => {});
+      fetchWorkspaces().then(list => setPartnerNames(list.map(w => w.name).join(', '))).catch(() => {});
     }, [])
   );
 
@@ -157,6 +160,27 @@ export default function SettingsScreen() {
                     <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 2 }} numberOfLines={1}>
                       {(staffAreas.find(a => a.account_id === String(user?.id || user?._id)) || {} as any).area_name || 'Current area'} · {staffAreas.length} areas
                     </Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Only for staff who also work for a partner hospital / shop */}
+        {!!partnerNames && (
+          <View style={styles.settingsGroup}>
+            <Text style={styles.groupTitle}>WORKSPACE</Text>
+            <View style={styles.cardGroup}>
+              <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/partner/workspaces' as any)}>
+                <View style={styles.settingRowLeft}>
+                  <View style={[styles.iconContainer, { backgroundColor: '#DCFCE7' }]}>
+                    <Ionicons name="storefront-outline" size={20} color="#15803D" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingText}>Switch workspace</Text>
+                    <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 2 }} numberOfLines={1}>{partnerNames}</Text>
                   </View>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />

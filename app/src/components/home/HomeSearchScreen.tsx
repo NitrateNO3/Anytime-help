@@ -7,7 +7,7 @@
 // - local businesses shown on home
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Linking, BackHandler, Keyboard,
+  View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Linking, useWindowDimensions, BackHandler, Keyboard,
   Animated, Easing,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,8 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
-import Toast from 'react-native-toast-message';
-import { BUSINESSES } from './ResidentHomeExtras';
+import { CATEGORY_MAP, fetchLocalBusinesses } from './ResidentHomeExtras';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -57,9 +56,6 @@ const BUSINESS_KEYS: Record<string, string> = {
   Services: 'services repair home',
 };
 
-const comingSoon = () =>
-  Toast.show({ type: 'info', text1: 'Coming soon', text2: 'Booking from the app will be live shortly.', position: 'bottom', visibilityTime: 2000 });
-
 const norm = (v: any) => String(v ?? '').toLowerCase();
 // Every typed word must appear somewhere in the text
 const matches = (text: string, q: string) => {
@@ -79,6 +75,8 @@ const openCall = (phone?: string) => {
 };
 
 export default function HomeSearchScreen({ portal }: { portal: Portal }) {
+  // Four labels share a row: smaller text on narrow phones, so long words don't touch
+  const labelSize = { fontSize: Math.min(12, useWindowDimensions().width / 37) };
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
@@ -88,6 +86,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
   const [announcements, setAnnouncements] = useState<any[]>([]);
   const [complaints, setComplaints] = useState<any[]>([]);
   const [residents, setResidents] = useState<any[]>([]);
+  const [businesses, setBusinesses] = useState<any[]>([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
 
   const shortcuts = useMemo(() => shortcutsFor(portal), [portal]);
@@ -129,7 +128,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
     }, [])
   );
 
-  // Directory and announcements are small lists: load once, filter on the phone
+  // Directory, announcements and shops are small lists: load once, filter on the phone
   useEffect(() => {
     (async () => {
       const token = await SecureStore.getItemAsync('userToken');
@@ -140,6 +139,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
       axios.get(`${API_URL}/announcements`, { headers })
         .then(r => setAnnouncements(Array.isArray(r.data) ? r.data : []))
         .catch(() => {});
+      fetchLocalBusinesses().then(setBusinesses).catch(() => {});
     })();
   }, []);
 
@@ -186,9 +186,9 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
       shortcuts: shortcuts.filter(s => matches(`${s.label} ${s.keys}`, q)),
       contacts: contacts.filter(c => matches(`${c.name} ${c.role || ''} ${c.designation || ''} ${c.phone || ''}`, q)).slice(0, 6),
       announcements: announcements.filter(a => matches(`${a.title} ${a.message}`, q)).slice(0, 5),
-      businesses: BUSINESSES.filter(b => matches(`${b.name} ${b.cat} ${b.meta} ${BUSINESS_KEYS[b.cat] || ''}`, q)),
+      businesses: businesses.filter(b => matches(`${b.name} ${b.category} ${b.meta || ''} ${b.offer || ''} ${BUSINESS_KEYS[b.category] || ''}`, q)).slice(0, 8),
     };
-  }, [q, shortcuts, contacts, announcements]);
+  }, [q, shortcuts, contacts, announcements, businesses]);
 
   const total = res
     ? res.shortcuts.length + res.contacts.length + res.announcements.length + res.businesses.length + complaints.length + residents.length
@@ -238,7 +238,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
                   <View style={[st.gridIcon, { backgroundColor: s.bg }]}>
                     <Ionicons name={s.icon as any} size={22} color={s.color} />
                   </View>
-                  <Text style={st.gridLabel} numberOfLines={2}>{s.label}</Text>
+                  <Text style={[st.gridLabel, labelSize]} numberOfLines={2}>{s.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -323,9 +323,23 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
 
             {res.businesses.length > 0 && (
               <Group title="Local businesses">
-                {res.businesses.map(b => (
-                  <Row key={b.name} icon={b.icon} iconColor={b.fg} iconBg={b.bg} title={b.name} sub={`${b.meta} · ${b.km}`} onPress={comingSoon} />
-                ))}
+                {res.businesses.map(b => {
+                  const look = CATEGORY_MAP[b.category] || CATEGORY_MAP.Other;
+                  return (
+                    <Row
+                      key={b._id}
+                      icon={look.icon} iconColor={look.fg} iconBg={look.bg}
+                      title={b.name}
+                      sub={[b.meta || b.category, b.km].filter(Boolean).join(' · ')}
+                      onPress={() => openCall(b.phone || b.whatsapp)}
+                      right={b.whatsapp || b.phone ? (
+                        <TouchableOpacity style={st.wa} onPress={() => openWhatsApp(b.whatsapp || b.phone)} activeOpacity={0.8}>
+                          <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      ) : null}
+                    />
+                  );
+                })}
               </Group>
             )}
 
@@ -399,7 +413,7 @@ const st = StyleSheet.create({
   body: { padding: 16, paddingBottom: 60 },
   section: { fontSize: 13, fontWeight: '700', color: '#64748B', letterSpacing: 0.3, marginBottom: 10, textTransform: 'uppercase' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 16 },
-  gridItem: { width: '25%', alignItems: 'center', paddingHorizontal: 4 },
+  gridItem: { width: '25%', alignItems: 'center', paddingHorizontal: 1 },
   gridIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   gridLabel: { fontSize: 12, fontWeight: '600', color: '#334155', textAlign: 'center' },
   card: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#F1F5F9', overflow: 'hidden' },

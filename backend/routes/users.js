@@ -6,6 +6,7 @@ const Area = require('../models/Area');
 const auth = require('../middleware/auth');
 const { runUnscoped } = require('../utils/areaContext');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+const { closeResidentAccount } = require('../utils/partner');
 
 const checkAccess = (user, section) => {
   if (user.role === 'Admin') return true;
@@ -197,6 +198,7 @@ router.delete('/me', auth, async (req, res) => {
     }
 
     await User.findByIdAndDelete(req.user.id);
+    await closeResidentAccount(req.user.id);
 
     // Emit live event for remote logout and realtime update
     const io = req.app.get('io');
@@ -861,6 +863,7 @@ router.delete('/:id', auth, async (req, res) => {
     }
 
     await User.findByIdAndDelete(req.params.id);
+    await closeResidentAccount(req.params.id);
     
     // Emit live event for remote logout and realtime update
     const io = req.app.get('io');

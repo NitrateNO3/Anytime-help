@@ -42,6 +42,8 @@ const userSchema = new mongoose.Schema({
   updates_seen_at: { type: Date, required: false },
   terms_accepted_at: { type: Date, required: false }, // When the user accepted the registration terms
   terms_version: { type: String, required: false },
+  // Permanent ID partner hospitals / shops see (AH-R-1001), given on first use
+  resident_code: { type: String, required: false },
   // Extra numbers that can sign in to the admin panel for this account (OTP)
   login_phones: { type: [String], default: undefined }
 }, { timestamps: true });

@@ -1,10 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Image, StyleSheet, TouchableOpacity, Text, Dimensions, SafeAreaView, Platform } from 'react-native';
+import { View, Image, StyleSheet, TouchableOpacity, Text, SafeAreaView, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-
-const { width } = Dimensions.get('window');
 
 export default function Index() {
   const router = useRouter();
@@ -29,6 +27,8 @@ export default function Index() {
           target = '/staff';
         } else if (user.role === 'Member') {
           target = '/member';
+        } else if (user.role === 'Partner') {
+          target = '/partner';
         } else {
           target = '/login';
         }
@@ -102,7 +102,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   getStartedBtn: {
-    width: Math.min(width - 32, 360),
+    width: '92%',
+    maxWidth: 360,
     height: 52,
     backgroundColor: '#1B40B6',
     borderRadius: 26,

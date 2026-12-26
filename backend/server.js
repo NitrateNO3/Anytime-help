@@ -143,6 +143,8 @@ app.use('/api/stories', require('./routes/stories'));
 app.use('/api/officials', require('./routes/officials'));
 app.use('/api/rep', require('./routes/rep')); // Public Representative app
 app.use('/api/businesses', require('./routes/businesses'));
+app.use('/api/partner', require('./routes/partner')); // Partner hospital / shop staff
+app.use('/api/bookings', require('./routes/bookings')); // Residents: appointments and discount codes
 app.use('/api/member-fees', require('./routes/memberFees'));
 app.use('/api/updates', require('./routes/updates'));
 

@@ -228,6 +228,8 @@ export default function RootLayout() {
             } else if (userRole === 'Resident') {
               router.push({ pathname: '/resident/community' as any, params: { officialId: String(data.officialId) } });
             }
+          } else if ((type === 'partner_new_booking' || type === 'partner_booking_cancelled') && data.bookingId) {
+            router.push({ pathname: '/partner/booking' as any, params: { id: String(data.bookingId), businessId: String(data.businessId || '') } });
           } else if (type === 'fee_reminder') {
             if (userRole === 'Member') router.push('/updates' as any);
           } else if (type === 'announcement') {

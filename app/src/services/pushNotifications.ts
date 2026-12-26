@@ -95,13 +95,39 @@ export async function registerForPushNotificationsAsync(): Promise<string | unde
   return token;
 }
 
+// Partner-only logins (hospital / shop staff) have no user account: the /users
+// routes answer them with 401, which would sign the person out.
+async function isPartnerOnly() {
+  try {
+    return JSON.parse((await SecureStore.getItemAsync('userData')) || '{}').role === 'Partner';
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Partner staff: send new booking notifications to this phone. Called when the
+ * partner screens open, also for society staff who work for a partner too.
+ */
+export async function registerPartnerPush() {
+  try {
+    const token = await registerForPushNotificationsAsync();
+    const authToken = await SecureStore.getItemAsync('userToken');
+    if (!token || !authToken) return;
+    await axios.put(`${API_URL}/partner/push-token`, { token }, { headers: { 'x-auth-token': authToken } });
+    await SecureStore.setItemAsync('partnerPush', '1');
+  } catch (error) {
+    console.log('Could not set up partner notifications:', error);
+  }
+}
+
 /**
  * Send the token to your backend
  */
 export async function sendPushTokenToBackend(token: string) {
   try {
     const authToken = await SecureStore.getItemAsync('userToken');
-    if (!authToken) return;
+    if (!authToken || await isPartnerOnly()) return;
 
     await axios.put(`${API_URL}/users/push-token`, { expoPushToken: token }, {
       headers: { 'x-auth-token': authToken }
@@ -120,6 +146,11 @@ export async function clearPushTokenOnBackend() {
   try {
     const authToken = await SecureStore.getItemAsync('userToken');
     if (!authToken) return;
+    if (await SecureStore.getItemAsync('partnerPush')) {
+      await axios.put(`${API_URL}/partner/push-token`, { token: '' }, { headers: { 'x-auth-token': authToken }, timeout: 5000 }).catch(() => {});
+      await SecureStore.deleteItemAsync('partnerPush');
+    }
+    if (await isPartnerOnly()) return;
     await axios.delete(`${API_URL}/users/push-token`, {
       headers: { 'x-auth-token': authToken },
       timeout: 5000,
@@ -138,7 +169,7 @@ export async function clearAppBadge() {
       await Notifications.setBadgeCountAsync(0);
     }
     const authToken = await SecureStore.getItemAsync('userToken');
-    if (authToken) {
+    if (authToken && !(await isPartnerOnly())) {
       await axios.put(`${API_URL}/users/clear-badge`, {}, {
         headers: { 'x-auth-token': authToken }
       });

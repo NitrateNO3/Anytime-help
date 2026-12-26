@@ -10,6 +10,7 @@ const User = require('../models/User');
 const Area = require('../models/Area');
 const { setCurrentArea, getDefaultArea, runUnscoped } = require('../utils/areaContext');
 const auth = require('../middleware/auth');
+const { workspacesFor } = require('../utils/partner');
 
 // ---------- staff working in several areas ----------
 // One phone number can hold a Staff account in each area. The app signs in to
@@ -37,12 +38,14 @@ const toStaffAreas = (accounts) => accounts
   .sort((x, y) => x.area_name.localeCompare(y.area_name));
 
 // Signed token + the user details the app keeps
-const buildSession = (user, { familyMember = null, displayPhone, staffAreas = [], areaName = '' } = {}) => new Promise((resolve, reject) => {
+const buildSession = (user, { familyMember = null, displayPhone, staffAreas = [], areaName = '', loginPhone, workspaces = [] } = {}) => new Promise((resolve, reject) => {
   const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, member_id: user.member_id, permissions: user.permissions || [] } };
+  if (loginPhone) payload.phone = loginPhone; // proven by OTP: opens partner workspaces
   jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role), (err, token) => {
     if (err) return reject(err);
     resolve({
       token,
+      partner_workspaces: workspaces.length ? workspaces : undefined,
       user: {
         id: user.id,
         name: familyMember ? familyMember.name : user.name,
@@ -69,6 +72,24 @@ const buildSession = (user, { familyMember = null, displayPhone, staffAreas = []
     });
   });
 });
+
+// ---------- partner hospitals / shops ----------
+// Partner staff log in on the same screen. Someone who already has a Staff
+// account gets the normal session (plus their partner workspaces). Anyone else
+// gets a partner-only session. The app asks for this with `partner_login: true`,
+// so app versions without partner screens behave as before.
+const isPartnerOnly = (req, workspaces, users, dbPhone) =>
+  req.body.partner_login === true && workspaces.length > 0
+  && !users.some((u) => u.role === 'Staff' && u.phone_number === dbPhone);
+
+// No `user` in the token, so it only works on the partner routes
+const partnerSession = (phone, workspaces) => ({
+  token: jwt.sign({ partner: true, phone }, process.env.JWT_SECRET),
+  partner_workspaces: workspaces,
+  user: { name: workspaces[0].me.name, role: 'Partner', phone_number: `+91${phone}` },
+});
+
+const MAX_OTP_FAILS = 5;
 
 // In-memory store for OTPs (Key: phone_number, Value: { otp, expiresAt })
 // Note: In production, consider using Redis or a Database for scalability.
@@ -577,7 +598,10 @@ router.post('/send-otp', async (req, res) => {
       || candidates[0]
       || null;
     
-    if (!userExists) {
+    const workspaces = await workspacesFor(phone_number);
+    const partnerOnly = isPartnerOnly(req, workspaces, candidates, dbPhoneNumber);
+
+    if (!userExists && !partnerOnly) {
       // Auto-register Reviewer test accounts
       if (phone_number === '9999999999') {
         userExists = new User({ name: 'Resident Reviewer', phone_number: dbPhoneNumber, role: 'Resident' });
@@ -590,7 +614,7 @@ router.post('/send-otp', async (req, res) => {
       }
     }
 
-    if (role && userExists.role !== role) {
+    if (!partnerOnly && role && userExists.role !== role) {
       // Check if this phone number is a family member
       const isFamily = (userExists.family_members || []).some(f => {
         const cleanF = (f.phone_number || '').replace(/^\+91/, '').trim();
@@ -621,6 +645,8 @@ router.post('/send-otp', async (req, res) => {
     if (limitMsg) return res.status(429).json({ msg: limitMsg, cooldown: smsCooldown(phone_number) });
 
     // Call Fast2SMS API
+    // Partner staff see other residents' details: never show their OTP when SMS fails
+    const smsFailed = 'Could not send the OTP right now. Please try again.';
     const fast2smsKey = process.env.FAST2SMS_API_KEY;
     if (!fast2smsKey) {
       console.warn("Fast2SMS API Key is not set in environment variables! OTP logged for testing: ", otp);
@@ -646,6 +672,7 @@ router.post('/send-otp', async (req, res) => {
       );
 
       if (response.data.return === false) {
+         if (workspaces.length) return res.status(502).json({ msg: smsFailed });
          console.warn("Fast2SMS DLT API returned false. Fallback to Dev Mode. OTP:", otp, response.data);
          return res.json({ cooldown: smsCooldown(phone_number), msg: `Test Mode OTP: ${otp} (Fast2SMS failed)`, dev_otp: otp });
       }
@@ -653,6 +680,7 @@ router.post('/send-otp', async (req, res) => {
       console.log("Fast2SMS DLT sent successfully:", response.data);
       res.json({ cooldown: smsCooldown(phone_number), msg: 'OTP sent successfully to your mobile number' });
     } catch (apiError) {
+      if (workspaces.length) return res.status(502).json({ msg: smsFailed });
       console.warn("Fast2SMS API threw an error. Fallback to Dev Mode. OTP:", otp);
       return res.json({ cooldown: smsCooldown(phone_number), msg: `Test Mode OTP: ${otp}`, dev_otp: otp });
     }
@@ -685,6 +713,12 @@ router.post('/verify-otp', async (req, res) => {
     }
     
     if (storedData.otp !== otp) {
+      // Stop guessing: after a few wrong tries this OTP no longer works
+      storedData.fails = (storedData.fails || 0) + 1;
+      if (storedData.fails >= MAX_OTP_FAILS) {
+        otpStore.delete(phone_number);
+        return res.status(400).json({ msg: 'Too many wrong attempts. Please request a new OTP.' });
+      }
       return res.status(400).json({ msg: 'Invalid OTP' });
     }
     
@@ -702,6 +736,11 @@ router.post('/verify-otp', async (req, res) => {
       ]
     });
     
+    const workspaces = await workspacesFor(phone_number);
+    if (isPartnerOnly(req, workspaces, users, dbPhoneNumber)) {
+      return res.json(partnerSession(phone_number, workspaces));
+    }
+
     if (users.length === 0) {
       return res.status(400).json({ msg: 'Number not registered. Please sign up first.' });
     }
@@ -754,7 +793,7 @@ router.post('/verify-otp', async (req, res) => {
       areaName = (staffAreas.find(a => a.account_id === String(user._id)) || {}).area_name || '';
     }
 
-    const session = await buildSession(user, { familyMember: matchingFamilyMember, displayPhone, staffAreas, areaName });
+    const session = await buildSession(user, { familyMember: matchingFamilyMember, displayPhone, staffAreas, areaName, loginPhone: phone_number, workspaces });
     res.json(session);
   } catch (err) {
     console.error(err.message);
@@ -803,7 +842,9 @@ router.post('/switch-area', auth, async (req, res) => {
 
     const staffAreas = toStaffAreas(accounts);
     const areaName = (staffAreas.find(a => a.account_id === String(target._id)) || {}).area_name || '';
-    const session = await buildSession(target, { staffAreas, areaName });
+    const session = await buildSession(target, {
+      staffAreas, areaName, loginPhone: req.loginPhone, workspaces: await workspacesFor(req.loginPhone),
+    });
     res.json(session);
   } catch (err) {
     console.error('switch-area error:', err.message);

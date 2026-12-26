@@ -28,6 +28,7 @@ module.exports = async function (req, res, next) {
     }
 
     req.user = user;
+    req.loginPhone = decoded.phone; // number proven by OTP (missing on older logins)
     next();
   } catch (err) {
     res.status(401).json({ msg: 'Token is not valid' });

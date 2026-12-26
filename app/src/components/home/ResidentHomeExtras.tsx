@@ -269,25 +269,7 @@ export function SponsoredAds({ ads, configured }: { ads: SponsoredAd[] | null; c
 
 /* ------------------------------ Local businesses ------------------------------ */
 
-const FILTERS = [
-  { key: 'All', icon: 'grid-outline' },
-  { key: 'Grocery', icon: 'basket-outline' },
-  { key: 'Pharmacy', icon: 'medical-outline' },
-  { key: 'Salon', icon: 'cut-outline' },
-  { key: 'Food', icon: 'restaurant-outline' },
-  { key: 'Services', icon: 'construct-outline' },
-] as const;
-
-export const BUSINESSES = [
-  { name: 'Fresh Basket Supermart', cat: 'Grocery', meta: 'Grocery · Open till 10 PM', offer: '10% off on orders above ₹500', km: '0.6 km', rating: '4.4', icon: 'basket-outline', bg: '#FEF3C7', fg: '#92400E' },
-  { name: 'Wellness Plus Pharmacy', cat: 'Pharmacy', meta: 'Pharmacy · Open 24×7', offer: '12% off on medicines', km: '0.4 km', rating: '4.6', icon: 'medical-outline', bg: '#DCFCE7', fg: '#166534' },
-  { name: 'Ghar Ka Khana Tiffins', cat: 'Food', meta: 'Home-style tiffin · Lunch & dinner', offer: 'First week at ₹99 per meal', km: '0.8 km', rating: '4.7', icon: 'restaurant-outline', bg: '#FFE4E6', fg: '#9F1239' },
-  { name: 'Studio Glow Salon', cat: 'Salon', meta: 'Salon & spa · Open till 9 PM', offer: 'Flat ₹200 off your first visit', km: '1.1 km', rating: '4.5', icon: 'cut-outline', bg: '#FCE7F3', fg: '#9D174D' },
-  { name: 'PressPro Laundry', cat: 'Services', meta: 'Laundry & dry clean · Pickup 8 AM – 8 PM', offer: '20% off dry cleaning', km: '0.5 km', rating: '4.3', icon: 'shirt-outline', bg: '#DBEAFE', fg: '#1E3A8A' },
-  { name: 'FixIt Home Services', cat: 'Services', meta: 'Electrician · Plumber · AC · Same-day visits', offer: 'Visit charge waived', km: '1.4 km', rating: '4.5', icon: 'build-outline', bg: '#E2E8F0', fg: '#1E293B' },
-] as const;
-
-const CATEGORY_MAP: Record<string, { icon: string; bg: string; fg: string }> = {
+export const CATEGORY_MAP: Record<string, { icon: string; bg: string; fg: string }> = {
   Grocery: { icon: 'basket-outline', bg: '#FEF3C7', fg: '#92400E' },
   Pharmacy: { icon: 'medical-outline', bg: '#DCFCE7', fg: '#166534' },
   Food: { icon: 'restaurant-outline', bg: '#FFE4E6', fg: '#9F1239' },
@@ -295,6 +277,17 @@ const CATEGORY_MAP: Record<string, { icon: string; bg: string; fg: string }> = {
   Services: { icon: 'construct-outline', bg: '#DBEAFE', fg: '#1E3A8A' },
   Other: { icon: 'storefront-outline', bg: '#F1F5F9', fg: '#334155' },
 };
+
+// Active shops of the person's area plus the ones shown everywhere
+export async function fetchLocalBusinesses(areaId?: string): Promise<any[]> {
+  let area = areaId;
+  if (!area) {
+    const u = JSON.parse((await SecureStore.getItemAsync('userData')) || '{}');
+    area = u.area_id || u.area?._id || u.area;
+  }
+  const res = await axios.get(`${API_URL}/businesses`, { params: area ? { areaId: area } : {}, timeout: 7000 });
+  return Array.isArray(res.data) ? res.data : [];
+}
 
 export function LocalBusinesses({ areaId }: { areaId?: string }) {
   const [filter, setFilter] = useState<string>('All');
@@ -304,34 +297,10 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
 
   useEffect(() => {
     let isMounted = true;
-    const fetchBusinesses = async () => {
-      try {
-        let targetArea = areaId;
-        if (!targetArea) {
-          const userStr = await SecureStore.getItemAsync('userData');
-          if (userStr) {
-            const u = JSON.parse(userStr);
-            targetArea = u.area?._id || u.area;
-          }
-        }
-
-        const url = targetArea ? `${API_URL}/businesses?areaId=${targetArea}` : `${API_URL}/businesses`;
-        const res = await axios.get(url, { timeout: 7000 });
-        if (isMounted && Array.isArray(res.data) && res.data.length > 0) {
-          setBusinesses(res.data);
-        } else if (isMounted) {
-          setBusinesses(BUSINESSES as any);
-        }
-      } catch {
-        if (isMounted) {
-          setBusinesses(BUSINESSES as any);
-        }
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    fetchBusinesses();
+    fetchLocalBusinesses(areaId)
+      .then(list => { if (isMounted) setBusinesses(list); })
+      .catch(e => console.log('Error fetching businesses:', e))
+      .finally(() => { if (isMounted) setLoading(false); });
     return () => { isMounted = false; };
   }, [areaId]);
 
@@ -362,6 +331,9 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
   const handleCardPress = (b: any) => {
     setSelectedBiz(b);
   };
+
+  // Nothing to show (none added yet, or no connection)
+  if (!loading && businesses.length === 0) return null;
 
   return (
     <View style={s.section}>

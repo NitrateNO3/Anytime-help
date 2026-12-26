@@ -6,6 +6,15 @@ const Business = require('../models/Business');
 const auth = require('../middleware/auth');
 const { runUnscoped } = require('../utils/areaContext');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+const PartnerMember = require('../models/PartnerMember');
+const { applyPartnerConfig, addMember, findMember, updateMember, memberView } = require('../utils/partner');
+
+// Errors about what was typed are shown as they are; the rest stay generic
+const sendFailure = (res, err, label) => {
+  if (err.expose) return res.status(err.status).json({ message: err.message });
+  console.error(`${label}:`, err);
+  res.status(500).json({ message: `Server error ${label.replace('Error ', '')}` });
+};
 
 // Helper to upload a list of images to S3 (no limit)
 async function processImages(imagesList) {
@@ -32,7 +41,9 @@ async function processImages(imagesList) {
 // @access  Public
 router.get('/', async (req, res) => {
   try {
-    const { areaId, category, all } = req.query;
+    const { category, all } = req.query;
+    // Signed-in people get their own area's shops even when the app sends no area
+    const areaId = [req.query.areaId, req.areaId && String(req.areaId)].find((id) => mongoose.Types.ObjectId.isValid(id));
 
     return await runUnscoped(async () => {
       let query = {};
@@ -112,14 +123,14 @@ router.post('/', auth, async (req, res) => {
       isActive: true,
       sortOrder: Number(sortOrder) || 0,
     });
+    if (req.body.partner) await applyPartnerConfig(business, req.body.partner);
 
     const saved = await business.save();
     const populated = await Business.findById(saved._id).populate('area', 'name city').lean();
 
     res.status(201).json(populated);
   } catch (err) {
-    console.error('Error creating business:', err);
-    res.status(500).json({ message: 'Server error creating business' });
+    sendFailure(res, err, 'Error creating business');
   }
 });
 
@@ -173,13 +184,14 @@ router.put('/:id', auth, async (req, res) => {
       business.area = universal ? null : area;
     }
 
+    if (req.body.partner) await applyPartnerConfig(business, req.body.partner);
+
     await business.save();
     const populated = await Business.findById(business._id).populate('area', 'name city').lean();
 
     res.json(populated);
   } catch (err) {
-    console.error('Error updating business:', err);
-    res.status(500).json({ message: 'Server error updating business' });
+    sendFailure(res, err, 'Error updating business');
   }
 });
 
@@ -213,6 +225,7 @@ router.delete('/:id', auth, async (req, res) => {
     }
 
     await Business.findByIdAndDelete(req.params.id);
+    await PartnerMember.deleteMany({ business: req.params.id }); // discount records are kept
 
     res.json({ message: 'Business deleted successfully', id: req.params.id });
   } catch (err) {
@@ -220,5 +233,44 @@ router.delete('/:id', auth, async (req, res) => {
     res.status(500).json({ message: 'Server error deleting business' });
   }
 });
+
+// ---------- partner team (Super Admin) ----------
+// The Super Admin adds the first admin of a partner; that person can then manage
+// the rest of the team in the app (routes/partner.js).
+const partnerTeam = (label, handler) => [auth, async (req, res) => {
+  try {
+    if (!req.isSuperAdmin) {
+      return res.status(403).json({ message: 'Access denied: Only the Main Super Admin can manage partner teams' });
+    }
+    if (!mongoose.Types.ObjectId.isValid(req.params.id) || !(await Business.exists({ _id: req.params.id }))) {
+      return res.status(404).json({ message: 'Business not found' });
+    }
+    await handler(req, res);
+  } catch (err) {
+    sendFailure(res, err, label);
+  }
+}];
+const teamView = (m) => memberView(m, { fullPhone: true });
+
+// @route   GET api/businesses/:id/members
+router.get('/:id/members', partnerTeam('Error loading team', async (req, res) => {
+  res.json((await PartnerMember.find({ business: req.params.id }).sort({ createdAt: 1 }).lean()).map(teamView));
+}));
+
+// @route   POST api/businesses/:id/members   { name, phone, title, access: verify | bookings | admin }
+router.post('/:id/members', partnerTeam('Error adding team member', async (req, res) => {
+  res.status(201).json(teamView(await addMember(req.params.id, req.body || {})));
+}));
+
+// @route   PUT api/businesses/:id/members/:memberId   { name, title, access, is_active }
+router.put('/:id/members/:memberId', partnerTeam('Error updating team member', async (req, res) => {
+  res.json(teamView(await updateMember(await findMember(req.params.id, req.params.memberId), req.body || {})));
+}));
+
+// @route   DELETE api/businesses/:id/members/:memberId
+router.delete('/:id/members/:memberId', partnerTeam('Error removing team member', async (req, res) => {
+  await (await findMember(req.params.id, req.params.memberId)).deleteOne();
+  res.json({ message: 'Removed from the team' });
+}));
 
 module.exports = router;
