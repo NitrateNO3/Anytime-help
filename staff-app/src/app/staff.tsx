@@ -1705,6 +1705,16 @@ export default function StaffScreen() {
               {/* Your access (set by the RWA admin) */}
               <AccessSection realAccess={realAccess} t={t} />
 
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => { setSettingsVisible(false); router.push('/staff-blocked' as any); }}
+                style={styles.profileRow}
+              >
+                <Ionicons name="ban-outline" size={20} color={C.ink3} />
+                <Text style={[styles.profileName, { flex: 1 }]}>{t('moderation.blockedUsers', { defaultValue: 'Blocked users' })}</Text>
+                <Ionicons name="chevron-forward" size={18} color={C.muted} />
+              </TouchableOpacity>
+
               <TouchableOpacity activeOpacity={0.85} onPress={handleLogout} style={styles.logoutBtn}>
                 <Text style={styles.logoutText}>{t('settings.logout', { defaultValue: 'Log out' })}</Text>
               </TouchableOpacity>

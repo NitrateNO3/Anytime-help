@@ -584,7 +584,9 @@ export default function ComplaintDetails() {
                 const isMember = reply.role === 'Member' || reply.user?.role === 'Member';
                 const isAdmin = reply.role === 'Admin' || reply.user?.role === 'Admin' || reply.user?.role === 'SubAdmin';
                 const isStaff = reply.role === 'Staff' || reply.user?.role === 'Staff';
-                const designation = reply.user?.designation ? ` • ${reply.user.designation}` : '';
+                // Message from a Public Representative (author_name is e.g. "Kavya Mehra · Parshad")
+                const isOfficial = reply.role === 'Official';
+                const designation = !isOfficial && reply.user?.designation ? ` • ${reply.user.designation}` : '';
 
                 let cardBg = '#F8FAFC';
                 let borderLeftColor = '#94A3B8';
@@ -604,6 +606,12 @@ export default function ComplaintDetails() {
                   badgeBg = '#DCFCE7';
                   badgeColor = '#15803D';
                   badgeLabel = 'Admin';
+                } else if (isOfficial) {
+                  cardBg = '#ECFDF5';
+                  borderLeftColor = '#0F5B52';
+                  badgeBg = '#D1FAE5';
+                  badgeColor = '#0F5B52';
+                  badgeLabel = 'Public Representative';
                 } else if (isStaff) {
                   cardBg = '#FEF3C7';
                   borderLeftColor = '#D97706';
@@ -637,7 +645,7 @@ export default function ComplaintDetails() {
                           </Text>
                         </View>
                         <Text style={{ fontWeight: '700', color: isMember ? '#1E40AF' : (isAdmin || isStaff ? '#15803D' : '#1E293B'), fontSize: 13 }}>
-                          {reply.user?.name || (isMember ? 'Member' : 'Resident')}{designation}
+                          {isOfficial ? (reply.author_name || 'Public Representative') : (reply.user?.name || (isMember ? 'Member' : 'Resident'))}{designation}
                         </Text>
                       </View>
                       <Text style={{ color: '#94A3B8', fontSize: 11 }}>

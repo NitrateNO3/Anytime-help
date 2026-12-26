@@ -66,6 +66,7 @@ const isSelf = (reply, me) => {
 // Who the reply is from, as the person should see it
 const senderLabel = (reply, category, viewerRole) => {
   const u = reply.user && typeof reply.user === 'object' ? reply.user : null;
+  if (reply.role === 'Official') return reply.author_name || 'Public Representative';
   if (viewerRole !== 'Staff' && (reply.role === 'Staff' || reply.role === 'Admin')) {
     return category ? `${category} department` : 'Support team';
   }

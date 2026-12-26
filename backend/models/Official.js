@@ -23,11 +23,28 @@ const officialSchema = new mongoose.Schema({
   // Public Representative app: the Super Admin allows this official to sign in
   // (phone + OTP on `phone`). Off by default; turning it off ends access at once.
   app_access: { type: Boolean, default: false },
+  // Store review account (utils/repDemo.js): sample data only, hidden from residents
+  is_demo: { type: Boolean, default: false },
   app_last_login_at: { type: Date, default: null },
+  // Shown on the representative's profile (set by the Super Admin)
+  organisation: { type: String, default: '', trim: true, maxlength: 80 }, // e.g. 'Municipal Corporation of Gurugram'
+  rwas: [{ type: String, trim: true, maxlength: 60 }],                     // RWAs linked to this ward
+  // Set by the representative in their app
+  office_hours: { type: String, default: '', trim: true, maxlength: 60 },  // e.g. 'Mon-Sat, 10-1'
+  pinned_post: { type: mongoose.Schema.Types.ObjectId, ref: 'OfficialPost', default: null },
+  // Office team: people who can sign in to the Representative app for this official.
+  //   assistant = can post and reply for the official; office = can view complaints only
+  office_team: [{
+    name: { type: String, required: true, trim: true, maxlength: 60 },
+    phone: { type: String, required: true, trim: true },
+    access: { type: String, enum: ['assistant', 'office'], default: 'office' },
+    added_at: { type: Date, default: Date.now },
+  }],
 }, { timestamps: true });
 
 officialSchema.index({ order: 1, createdAt: 1 });
 officialSchema.index({ followers: 1 });
 officialSchema.index({ areas: 1 });
+officialSchema.index({ 'office_team.phone': 1 });
 
 module.exports = mongoose.model('Official', officialSchema);

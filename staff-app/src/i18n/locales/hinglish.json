@@ -11,7 +11,16 @@
     "loggingInBtn": "Logging in...",
     "continueGoogle": "Google ke sath Continue karein",
     "noAccount": "Account nahi hai?",
-    "registerHere": "Yahan Register karein"
+    "registerHere": "Yahan Register karein",
+    "getOtp": "OTP Bhejein",
+    "sendingOtp": "OTP bhej rahe hain...",
+    "enterOtp": "6-digit OTP dalein",
+    "verifyLogin": "Verify aur Login Karein",
+    "verifying": "Verify ho raha hai...",
+    "resendOtp": "OTP Dobara Bhejein",
+    "resendOtpIn": "{{timer}}s mein OTP dobara bhejein",
+    "changePhone": "Phone Number Badlein",
+    "staff": "Staff"
   },
   "settings": {
     "preferences": "PREFERENCES",
@@ -61,7 +70,7 @@
     "noStaffChat": "Staff chat abhi set nahi hai",
     "noStaffChatSub": "Aapke RWA admin ise admin panel se bana sakte hain.",
     "pendingShort": "Pending",
-    "portalLoginSub": "Anytime Help Staff mein Login karein",
+    "portalLoginSub": "AnytimeHelp Officials mein Login karein",
     "readOnly": "Sirf padh sakte hain",
     "resolvedShort": "Resolved",
     "setByAdmin": "Aapke RWA admin dwara set",
@@ -69,7 +78,23 @@
     "stories": "Stories",
     "tasksTab": "Tasks",
     "yourAccess": "Aapki Access",
-    "raiseComplaint": "Complaint Raise Karein"
+    "raiseComplaint": "Complaint Raise Karein",
+    "searchTasks": "Tasks search karein...",
+    "allComplaints": "Sabhi Complaints",
+    "allLocations": "Sabhi Locations",
+    "myBroadcasts": "Mere Broadcasts",
+    "noAnnouncementsSub": "Management se koi naya announcement nahi hai.",
+    "noBroadcasts": "Abhi tak koi broadcast nahi bheja.",
+    "noBroadcastsSub": "Aapne residents ko abhi tak koi message nahi bheja. Pehla message bhejne ke liye neeche button par tap karein.",
+    "newAnnouncement": "Naya Announcement",
+    "chooseAudience": "Chunein ki yeh announcement kisko milna chahiye.",
+    "residentAll": "Resident (Sabhi)",
+    "rwaMembers": "RWA (Members)",
+    "broadcastTitle": "Broadcast Title (jaise: Bijli Band)",
+    "messageDetails": "Message ki details...",
+    "imageOptional": "Image (Optional)",
+    "tapToAttach": "Image lagane ke liye tap karein",
+    "sendAnnouncement": "Announcement Bhejein"
   },
   "resident": {
     "hello": "Hello,",
@@ -134,7 +159,9 @@
     "zoomIn": "Zoom In",
     "zoomOut": "Zoom Out",
     "camera": "CAMERA",
-    "gallery": "GALLERY"
+    "gallery": "GALLERY",
+    "descriptionRequired": "Kripya samasya ke baare mein thoda likhein.",
+    "optional": "Optional"
   },
   "search": {
     "title": "Society Directory",
@@ -181,7 +208,8 @@
     "staffChatEmptyCanPost": "Staff aur residents ko pehla message bhejein.",
     "staffChatNoAccess": "Aap yeh chat padh sakte hain. Message bhejne ke liye apne RWA admin se kahein.",
     "staffChatReadOnly": "Sirf RWA admin dwara chune gaye staff messages bhej sakte hain",
-    "tapForInfo": "Channel ki jaankari ke liye yahan tap karein"
+    "tapForInfo": "Channel ki jaankari ke liye yahan tap karein",
+    "channel": "Channel"
   },
   "register": {
     "title": "Account Banayein",
@@ -233,5 +261,27 @@
     "inProgress": "Kaam Chal Raha Hai",
     "pending": "Pending",
     "phone": "Phone Number"
+  },
+  "moderation": {
+    "options": "Message Options",
+    "storyOptions": "Story Options",
+    "reportMessage": "Message Report Karein",
+    "reportStory": "Story Report Karein",
+    "whyReport": "Aap ise report kyun kar rahe hain?",
+    "reason_spam": "Spam",
+    "reason_abusive": "Gaali ya Aapattijanak",
+    "reason_false_info": "Galat Jaankari",
+    "reason_other": "Kuch Aur",
+    "sentTitle": "Ho Gaya",
+    "sentMsg": "Aapki report bhej di gayi hai. Admin ise check karenge.",
+    "blockUser": "User Block Karein",
+    "block": "Block Karein",
+    "blockMsg": "Aapko is vyakti ke messages aur stories nahi dikhenge. Settings mein jaakar unblock kar sakte hain.",
+    "unblock": "Unblock Karein",
+    "blockedUsers": "Blocked Users",
+    "noBlocked": "Aapne kisi ko block nahi kiya hai.",
+    "loadFailed": "List load nahi hui. Dobara koshish ke liye tap karein.",
+    "failedTitle": "Poora nahi ho saka",
+    "tryAgain": "Internet check karke dobara koshish karein."
   }
 }

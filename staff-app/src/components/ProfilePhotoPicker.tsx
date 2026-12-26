@@ -104,12 +104,19 @@ export default function ProfilePhotoPicker({
         body: JSON.stringify({ image: `data:image/jpeg;base64,${base64}` }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.profile_pic) throw new Error(data.message || 'Upload failed');
+      if (!res.ok || !data.profile_pic) {
+        console.log('Photo upload failed:', res.status, data.message);
+        // 4xx messages are written for users; server errors are not
+        const friendly = res.status >= 400 && res.status < 500 && data.message;
+        Toast.show({ type: 'error', text1: 'Error', text2: friendly || 'Could not upload photo. Please try again.' });
+        return;
+      }
       await saveToStoredUser(data.profile_pic);
       onChange?.(data.profile_pic);
       Toast.show({ type: 'success', text1: 'Profile photo updated' });
     } catch (e: any) {
-      Toast.show({ type: 'error', text1: 'Error', text2: e?.message || 'Could not upload photo' });
+      console.log('Photo upload error:', e?.message);
+      Toast.show({ type: 'error', text1: 'Error', text2: 'Could not upload photo. Please try again.' });
     } finally {
       setUploading(false);
     }

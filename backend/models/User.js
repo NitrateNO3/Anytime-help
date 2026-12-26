@@ -44,6 +44,9 @@ const userSchema = new mongoose.Schema({
   terms_version: { type: String, required: false },
   // Permanent ID partner hospitals / shops see (AH-R-1001), given on first use
   resident_code: { type: String, required: false },
+  // People this user blocked: their channel messages and stories are hidden.
+  // select: false keeps the list out of every other user response
+  blocked_users: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined, select: false },
   // Extra numbers that can sign in to the admin panel for this account (OTP)
   login_phones: { type: [String], default: undefined }
 }, { timestamps: true });

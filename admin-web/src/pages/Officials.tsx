@@ -19,6 +19,9 @@ interface Official {
   ward: string;
   bio?: string;
   phone: string;
+  // Shown on the representative's profile in their app
+  organisation?: string;
+  rwas?: string[];
   verified: boolean;
   photo?: string;
   is_active: boolean;
@@ -42,7 +45,7 @@ interface OfficialPost {
 }
 
 const EMPTY = {
-  name: '', designation: 'Parshad', ward: '', bio: '', phone: '', order: 100, verified: true, is_active: true,
+  name: '', designation: 'Parshad', ward: '', bio: '', organisation: '', rwas: '', phone: '', order: 100, verified: true, is_active: true,
   all_areas: true, areas: [] as string[], app_access: false,
 };
 
@@ -264,6 +267,7 @@ export default function Officials() {
     setEditingId(o._id);
     setForm({
       name: o.name, designation: o.designation, ward: o.ward, bio: o.bio || '', phone: o.phone || '', order: o.order,
+      organisation: o.organisation || '', rwas: (o.rwas || []).join(', '),
       verified: o.verified, is_active: o.is_active,
       all_areas: o.all_areas !== false, areas: (o.areas || []).map(a => a._id),
       app_access: !!o.app_access,
@@ -541,6 +545,14 @@ export default function Officials() {
               <div className="form-group">
                 <label className="form-label">Ward (Optional)</label>
                 <input className="form-control" value={form.ward} onChange={e => set('ward', e.target.value)} placeholder="e.g., 21" />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Corporation / Body (Optional)</label>
+                <input className="form-control" maxLength={80} value={form.organisation} onChange={e => set('organisation', e.target.value)} placeholder="e.g., Municipal Corporation of Gurugram" />
+              </div>
+              <div className="form-group">
+                <label className="form-label">RWAs linked (Optional, comma separated)</label>
+                <input className="form-control" value={form.rwas} onChange={e => set('rwas', e.target.value)} placeholder="e.g., SLERWA, Sushant Lok 2 RWA" />
               </div>
               <div className="form-group">
                 <label className="form-label">About (shown on top of their page)</label>

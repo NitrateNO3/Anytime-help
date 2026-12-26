@@ -19,6 +19,7 @@ import ProfileAvatar from './ProfileAvatar';
 import { Image as ExpoImage } from 'expo-image';
 import { setTabBarHidden, useTabBarSpace } from './GlassTabBar';
 import ChannelComposer, { uploadChannelMedia, ChannelAttachment, ChannelLocalMedia } from './ChannelComposer';
+import { REPORT_REASONS, ReportReason, reportContent, blockAuthor, fetchBlockedUsers } from '../services/moderation';
 import { VoiceNotePlayer, VideoTile, VideoViewer, ImageTile, ImageViewer, pauseVoiceNotes } from './chat/ChatMedia';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -371,6 +372,9 @@ function CommunityScreenContent({
   const socketRef = useRef<Socket | null>(null);
   const flatListRef = useRef<FlatList>(null);
   const activeSectionRef = useRef<CommunitySectionItem | null>(null);
+  // People this user blocked: the server leaves out their old messages, this
+  // drops the new ones that arrive live
+  const blockedIdsRef = useRef<Set<string>>(new Set());
 
   // List view: area name, search toggle, officials, per-channel last-seen (for unread dots)
   const [areaName, setAreaName] = useState('');
@@ -545,6 +549,13 @@ function CommunityScreenContent({
     useCallback(() => {
       fetchCommunities();
       fetchOfficials();
+      fetchBlockedUsers().then(list => {
+        const before = blockedIdsRef.current;
+        const now = new Set(list.map(u => u._id));
+        blockedIdsRef.current = now;
+        // Unblocked in settings while a channel stayed open: bring their messages back
+        if (activeSectionRef.current && [...before].some(id => !now.has(id))) loadSectionMessages(activeSectionRef.current._id);
+      }).catch(() => {});
 
       const onBackPress = () => {
         if (!activeRef.current) return false;
@@ -601,6 +612,7 @@ function CommunityScreenContent({
     });
 
     socket.on('new_community_message', (newMsg: CommunityMessageItem) => {
+      if (blockedIdsRef.current.has(String(newMsg.sender?._id || newMsg.sender || ''))) return;
       const currentActiveId = activeSectionRef.current?._id;
       if (currentActiveId && newMsg.section_id === currentActiveId) {
         setMessages(prev => {
@@ -1005,6 +1017,80 @@ function CommunityScreenContent({
     ]);
   };
 
+  // Report / block: on every message that someone else sent
+  const isOthersMessage = (item: CommunityMessageItem) => {
+    if (!item?._id || item._id.startsWith('temp_')) return false;
+    const myId = String(currentUser?._id || currentUser?.id || '');
+    const senderId = String(item.sender?._id || item.sender || '');
+    return !!myId && !!senderId && senderId !== myId;
+  };
+
+  const moderationFailed = (err: any) => AppAlert.alert(
+    t('moderation.failedTitle', { defaultValue: 'Could not complete' }),
+    err?.response?.data?.msg || t('moderation.tryAgain', { defaultValue: 'Please check your internet and try again.' }),
+  );
+
+  const sendReport = async (item: CommunityMessageItem, reason: ReportReason) => {
+    try {
+      await reportContent('message', item._id, reason);
+      AppAlert.alert(
+        t('moderation.sentTitle', { defaultValue: 'Done' }),
+        t('moderation.sentMsg', { defaultValue: 'Your report was sent. The admin will review it.' }),
+      );
+    } catch (err) {
+      moderationFailed(err);
+    }
+  };
+
+  const askReportReason = (item: CommunityMessageItem) => AppAlert.alert(
+    t('moderation.reportMessage', { defaultValue: 'Report message' }),
+    t('moderation.whyReport', { defaultValue: 'Why are you reporting this?' }),
+    [
+      ...REPORT_REASONS.map(r => ({
+        text: t(`moderation.reason_${r.key}`, { defaultValue: r.label }),
+        onPress: () => { sendReport(item, r.key); },
+      })),
+      { text: t('common.cancel', { defaultValue: 'Cancel' }), style: 'cancel' as const },
+    ],
+  );
+
+  const confirmBlock = (item: CommunityMessageItem) => AppAlert.alert(
+    t('moderation.blockUser', { defaultValue: 'Block user' }),
+    t('moderation.blockMsg', { defaultValue: 'You will no longer see messages and stories from this person. You can unblock them in Settings.' }),
+    [
+      { text: t('common.cancel', { defaultValue: 'Cancel' }), style: 'cancel' },
+      {
+        text: t('moderation.block', { defaultValue: 'Block' }),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const id = await blockAuthor('message', item._id);
+            blockedIdsRef.current.add(id);
+            setMessages(prev => prev.filter(m => String(m.sender?._id || m.sender || '') !== id));
+            refreshStoriesBar();
+          } catch (err) {
+            moderationFailed(err);
+          }
+        },
+      },
+    ],
+  );
+
+  const openMessageMenu = (item: CommunityMessageItem) => {
+    // Admin accounts can be reported but not blocked
+    const fromAdmin = ['Admin', 'SubAdmin', 'SuperAdmin'].includes(item.sender?.role || item.sender_role);
+    AppAlert.alert(
+      t('moderation.options', { defaultValue: 'Message options' }),
+      undefined,
+      [
+        { text: t('moderation.reportMessage', { defaultValue: 'Report message' }), onPress: () => askReportReason(item) },
+        ...(fromAdmin ? [] : [{ text: t('moderation.blockUser', { defaultValue: 'Block user' }), onPress: () => confirmBlock(item) }]),
+        ...(canDeleteMessage(item) ? [{ text: 'Delete message', onPress: () => confirmDeleteMessage(item) }] : []),
+        { text: t('common.cancel', { defaultValue: 'Cancel' }), style: 'cancel' as const },
+      ],
+    );
+  };
+
   const getSectionIconName = (icon: string) => {
     switch (icon) {
       case 'flash':
@@ -1367,13 +1453,15 @@ function CommunityScreenContent({
                 const senderPhoto: string | null = typeof item.sender === 'object' ? item.sender?.profile_pic || null : null;
 
                 const deletable = canDeleteMessage(item);
+                const others = isOthersMessage(item);
+                const onLongMessage = others ? () => openMessageMenu(item) : deletable ? () => confirmDeleteMessage(item) : undefined;
 
                 return (
                   <TouchableOpacity
                     style={styles.messageCard}
-                    activeOpacity={deletable ? 0.8 : 1}
-                    disabled={!deletable}
-                    onLongPress={() => confirmDeleteMessage(item)}
+                    activeOpacity={onLongMessage ? 0.8 : 1}
+                    disabled={!onLongMessage}
+                    onLongPress={onLongMessage}
                     delayLongPress={350}
                   >
                     <View style={styles.messageHeaderRow}>
@@ -1405,7 +1493,17 @@ function CommunityScreenContent({
                         </View>
                       </View>
                       <Text style={styles.messageTimeText}>{formatMessageTime(item.createdAt)}</Text>
-                      {deletable && (
+                      {others && (
+                        <TouchableOpacity
+                          onPress={() => openMessageMenu(item)}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                          style={{ marginLeft: 8 }}
+                          accessibilityLabel="Report or block"
+                        >
+                          <Ionicons name="ellipsis-vertical" size={16} color="#64748B" />
+                        </TouchableOpacity>
+                      )}
+                      {deletable && !others && (
                         <TouchableOpacity
                           onPress={() => confirmDeleteMessage(item)}
                           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -1423,7 +1521,7 @@ function CommunityScreenContent({
                       const mediaUri = media?.url || item.local_media?.uri;
                       const mediaDuration = media?.duration || item.local_media?.duration;
                       const uploading = !!item.local_media && !media;
-                      const onLong = deletable ? () => confirmDeleteMessage(item) : undefined;
+                      const onLong = onLongMessage;
                       if (!mediaType || !mediaUri) return null;
                       return (
                         <View style={styles.messageMedia}>

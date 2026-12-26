@@ -9,6 +9,7 @@ const Area = require('../models/Area');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const multer = require('multer');
 const { als } = require('../utils/areaContext');
+const { getBlockedIds } = require('../utils/blockedUsers');
 
 // Channel media: photos, short videos (the app caps them at 15 seconds) and voice notes.
 // Same limits as group chat.
@@ -204,6 +205,8 @@ router.get('/', auth, async (req, res) => {
       .populate('assigned_members', 'name phone_number designation member_id role profile_pic')
       .sort({ createdAt: 1 });
 
+    const blocked = new Set((await getBlockedIds(user._id)).map(String));
+
     // Format output with sections count & user status
     const formatted = communities.map(comm => {
       const commObj = comm.toObject();
@@ -214,6 +217,8 @@ router.get('/', auth, async (req, res) => {
       const formattedSections = commSections.map(s => {
         const sObj = s.toObject();
         const access = getSectionUserAccess(s, user);
+        // No preview of a message from someone this user blocked
+        if (blocked.has(String(sObj.last_message?.sender_id || ''))) sObj.last_message = { ...sObj.last_message, text: '', sender_name: '' };
         return {
           ...sObj,
           followers_count: (s.followers || []).length,
@@ -722,6 +727,8 @@ router.get('/sections/:sectionId/messages', auth, async (req, res) => {
       section_id: section._id,
       is_deleted: false
     };
+    const blocked = await getBlockedIds(req.user._id);
+    if (blocked.length) msgQuery.sender = { $nin: blocked };
 
     if (before) {
       msgQuery.createdAt = { $lt: new Date(before) };

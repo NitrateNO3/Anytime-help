@@ -139,8 +139,9 @@ export default function StaffLoginScreen() {
       setTimer(Number(res.data?.cooldown) || 0);
       Toast.show({ type: 'success', text1: 'OTP Sent', text2: res.data.msg || 'Please check your messages' });
     } catch (err: any) {
+      console.log('Send OTP error:', err?.message);
       if (err.response?.data?.cooldown) setTimer(Number(err.response.data.cooldown));
-      Toast.show({ type: 'error', text1: 'Failed to send OTP', text2: err.response?.data?.msg || err.message });
+      Toast.show({ type: 'error', text1: 'Failed to send OTP', text2: err.response?.data?.msg || 'Please check your internet and try again.' });
     } finally {
       setLoading(false);
     }
@@ -189,7 +190,8 @@ export default function StaffLoginScreen() {
         router.replace('/staff');
       }
     } catch (err: any) {
-      Toast.show({ type: 'error', text1: 'Login Failed', text2: err.response?.data?.msg || err.message || 'Invalid OTP' });
+      console.log('Login error:', err?.message);
+      Toast.show({ type: 'error', text1: 'Login Failed', text2: err.response?.data?.msg || 'Please check your internet and try again.' });
     } finally {
       setLoading(false);
     }
@@ -260,13 +262,13 @@ export default function StaffLoginScreen() {
                   </View>
                   <View style={styles.iconCircle}>
                     <Image
-                      source={require('../../assets/images/logo-home.png')}
+                      source={require('../../assets/images/logo.png')}
                       style={{ width: 110, height: 110 }}
                       resizeMode="contain"
                     />
                   </View>
                   <Text style={styles.title}>{t('login.welcomeBack') || 'Welcome Back'}</Text>
-                  <Text style={styles.subtitle}>{t('staff.portalLoginSub', { defaultValue: 'Login to Anytime Help Staff' })}</Text>
+                  <Text style={styles.subtitle}>{t('staff.portalLoginSub', { defaultValue: 'Login to AnytimeHelp Officials' })}</Text>
                 </View>
 
                 {/* Form Card */}

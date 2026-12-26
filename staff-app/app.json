@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Anytime Help Staff",
+    "name": "AnytimeHelp Officials",
     "slug": "anytime-staff-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,17 +8,18 @@
     "scheme": "anytime-staff",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/logo.png",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.quenchmark.anytimestaff",
+      "buildNumber": "3",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
           "remote-notification"
         ],
-        "NSCameraUsageDescription": "Anytime Help Staff requires camera access so you can take after-work photos and task updates.",
-        "NSPhotoLibraryUsageDescription": "Anytime Help Staff requires photo library access so you can attach photos to tasks, announcements, and community channels.",
-        "NSMicrophoneUsageDescription": "Anytime Help Staff requires microphone access so you can record voice messages and videos in staff channels.",
-        "NSPhotoLibraryAddUsageDescription": "Anytime Help Staff requires photo library access to save task evidence photos."
+        "NSCameraUsageDescription": "AnytimeHelp Officials requires camera access so you can take after-work photos and task updates.",
+        "NSPhotoLibraryUsageDescription": "AnytimeHelp Officials requires photo library access so you can attach photos to tasks, announcements, and community channels.",
+        "NSMicrophoneUsageDescription": "AnytimeHelp Officials requires microphone access so you can record voice messages and videos in staff channels.",
+        "NSPhotoLibraryAddUsageDescription": "AnytimeHelp Officials requires photo library access to save task evidence photos."
       }
     },
     "android": {
@@ -31,11 +32,10 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.quenchmark.anytimestaff",
       "versionCode": 1,
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ]
     },
     "web": {
@@ -57,7 +57,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/logo.png",
+          "icon": "./assets/images/notification-icon.png",
           "color": "#2563EB",
           "mode": "production",
           "enableRemoteNotifications": true,
@@ -72,16 +72,17 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Anytime Help Staff requires photo library access to select and upload task or announcement photos.",
-          "cameraPermission": "Anytime Help Staff requires camera access so you can capture after-work proof and task photos.",
-          "microphonePermission": "Anytime Help Staff requires microphone access so you can record voice messages and videos in channels."
+          "photosPermission": "AnytimeHelp Officials requires photo library access to select and upload task or announcement photos.",
+          "cameraPermission": "AnytimeHelp Officials requires camera access so you can capture after-work proof and task photos.",
+          "microphonePermission": "AnytimeHelp Officials requires microphone access so you can record voice messages and videos in channels."
         }
       ],
       "expo-build-properties",
       [
         "expo-audio",
         {
-          "microphonePermission": "Anytime Help Staff requires microphone access so you can record voice messages and videos in channels."
+          "enableBackgroundPlayback": false,
+          "microphonePermission": "AnytimeHelp Officials requires microphone access so you can record voice messages and videos in channels."
         }
       ],
       "expo-video",

@@ -15,7 +15,10 @@ const checkPhone = async (phone, exceptId) => {
   }
   const others = await Official.find(exceptId ? { _id: { $ne: exceptId } } : {}).select('phone name').lean();
   const clash = others.find(o => normalizePhone(o.phone) === digits);
-  return clash ? `This number is already used by ${clash.name}` : null;
+  if (clash) return `This number is already used by ${clash.name}`;
+  // Numbers on a representative's office team sign in for that official
+  const team = await Official.findOne({ 'office_team.phone': digits, is_demo: { $ne: true } }).select('name').lean();
+  return team ? `This number is on the office team of ${team.name}` : null;
 };
 
 // An official's updates are visible only to their followers, themself, and the Super Admin
@@ -42,6 +45,8 @@ const toPublic = (o, req) => {
     ...(isSuperAdmin(req) ? { phone: o.phone } : {}),
     photo: o.photo,
     verified: o.verified,
+    organisation: o.organisation || '',
+    office_hours: o.office_hours || '',
     order: o.order,
     is_active: o.is_active,
     followers_count: followers.length,
@@ -49,6 +54,7 @@ const toPublic = (o, req) => {
     is_mine: isOwnOfficial(req, o),
     // Area targeting is admin-only detail
     ...(isSuperAdmin(req) ? {
+      rwas: o.rwas || [],
       all_areas: o.all_areas !== false,
       app_access: !!o.app_access,
       app_last_login_at: o.app_last_login_at || null,
@@ -66,7 +72,7 @@ const emitChange = (req) => {
 // @route GET /api/officials  (Super Admin gets hidden ones too with ?all=true)
 router.get('/', auth, async (req, res) => {
   try {
-    const query = (req.query.all === 'true' && isSuperAdmin(req)) ? {} : { is_active: true } // listed in every area;
+    const query = (req.query.all === 'true' && isSuperAdmin(req)) ? {} : { is_active: true, is_demo: { $ne: true } }; // listed in every area
     let q = Official.find(query).sort({ order: 1, createdAt: 1 });
     if (isSuperAdmin(req)) q = q.populate({ path: 'areas', select: 'name' });
     const list = await q.lean();
@@ -92,6 +98,11 @@ const pickFields = (body) => {
   if (body.app_access !== undefined) out.app_access = body.app_access === true || body.app_access === 'true';
   if (body.all_areas !== undefined) out.all_areas = body.all_areas === true || body.all_areas === 'true';
   if (body.areas !== undefined) out.areas = toIdList(body.areas);
+  if (body.organisation !== undefined) out.organisation = String(body.organisation).trim().slice(0, 80);
+  if (body.rwas !== undefined) {
+    const list = Array.isArray(body.rwas) ? body.rwas : String(body.rwas).split(',');
+    out.rwas = [...new Set(list.map(r => String(r || '').trim().slice(0, 60)).filter(Boolean))].slice(0, 30);
+  }
   return out;
 };
 
@@ -125,6 +136,10 @@ router.put('/:id', auth, async (req, res) => {
       fields.phone = normalizePhone(fields.phone);
     }
     if (fields.all_areas === false && fields.areas !== undefined && !fields.areas.length) return res.status(400).json({ msg: 'Select at least one area, or choose All areas' });
+    // The store review account must stay on its sample area and number
+    if (await Official.exists({ _id: req.params.id, is_demo: true })) {
+      for (const k of ['phone', 'all_areas', 'areas']) delete fields[k];
+    }
     const updated = await Official.findOneAndUpdate({ _id: req.params.id }, { $set: fields }, { returnDocument: 'after' }).lean();
     if (!updated) return res.status(404).json({ msg: 'Official not found' });
     emitChange(req);
@@ -227,7 +242,18 @@ const postToPublic = (p, me) => {
   const media = p.media && p.media.url
     ? { url: p.media.url, type: p.media.type, mime: p.media.mime, duration: p.media.duration }
     : undefined;
-  return { _id: p._id, official: p.official, text: p.text, image_url: p.image_url, media, kind: p.kind || 'update', createdAt: p.createdAt, counts, my_reactions: mine };
+  // Poll ("Ask residents"): vote counts per option and the reader's own choice
+  let poll;
+  if (p.kind === 'poll') {
+    let myVote = -1;
+    const options = ((p.poll && p.poll.options) || []).map((op, i) => {
+      const ids = (op.votes || []).map(String);
+      if (me && ids.includes(String(me))) myVote = i;
+      return { text: op.text, votes: ids.length };
+    });
+    poll = { options, total: options.reduce((t, op) => t + op.votes, 0), my_vote: myVote };
+  }
+  return { _id: p._id, official: p.official, text: p.text, image_url: p.image_url, media, kind: p.kind || 'update', poll, createdAt: p.createdAt, counts, my_reactions: mine };
 };
 
 const emitPostChange = (req, officialId) => {
@@ -250,6 +276,10 @@ router.get('/:id/posts', auth, async (req, res) => {
     const query = { official: official._id };
     if (req.query.before) query.createdAt = { $lt: new Date(req.query.before) };
     const posts = await OfficialPost.find(query).sort({ createdAt: -1 }).limit(limit).select('-seen_by').lean();
+    // Pinned post (set from the Representative app), shown above the others on the first page
+    const pinned = !req.query.before && official.pinned_post
+      ? await OfficialPost.findOne({ _id: official.pinned_post, official: official._id }).select('-seen_by').lean()
+      : null;
     // "Seen by" for the Public Representative app: a reader (not the official
     // and not the Super Admin) opening the page has seen these posts
     if (posts.length && !canPostAs(req, official)) {
@@ -260,6 +290,7 @@ router.get('/:id/posts', auth, async (req, res) => {
       official: toPublic(official, req),
       can_post: canPostAs(req, official),
       posts: posts.map(p => postToPublic(p, req.user._id)),
+      pinned: pinned ? postToPublic(pinned, req.user._id) : null,
       has_more: posts.length === limit,
     });
   } catch (err) {
@@ -393,6 +424,34 @@ router.post('/posts/:postId/react', auth, async (req, res) => {
     res.json(out);
   } catch (err) {
     res.status(500).json({ msg: 'Server Error' });
+  }
+});
+
+// @route POST /api/officials/posts/:postId/vote  { option: index }  (one vote per person; voting again changes it)
+router.post('/posts/:postId/vote', auth, async (req, res) => {
+  try {
+    const option = parseInt(req.body.option, 10);
+    const post = await OfficialPost.findById(req.params.postId);
+    if (!post || post.kind !== 'poll') return res.status(404).json({ msg: 'Poll not found' });
+    const owner = await Official.findById(post.official).lean();
+    if (!isVisibleTo(req, owner) || !canReadPosts(req, owner)) {
+      return res.status(403).json({ msg: 'Follow this official to answer' });
+    }
+    const options = (post.poll && post.poll.options) || [];
+    if (!Number.isInteger(option) || option < 0 || option >= options.length) return res.status(400).json({ msg: 'Please choose an answer' });
+    const me = String(req.user._id);
+    options.forEach((op, i) => {
+      op.votes = (op.votes || []).filter(v => String(v) !== me);
+      if (i === option) op.votes.push(req.user._id);
+    });
+    post.markModified('poll');
+    await post.save();
+    const out = postToPublic(post.toObject(), req.user._id);
+    emitPostChange(req, post.official);
+    res.json(out);
+  } catch (err) {
+    console.error('Error voting on poll:', err);
+    res.status(500).json({ msg: 'Could not save your answer' });
   }
 });
 

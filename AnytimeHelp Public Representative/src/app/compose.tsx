@@ -1,5 +1,7 @@
-// Write a post: an Update (My channel) or an Announcement (Notice / Event).
-// Params: kind = update | notice | event, photo = '1' to open the photo picker at once.
+// Write a post: an Update (My channel), an Announcement (Notice / Event) or a
+// Poll ("Ask residents": a question with 2-4 answers residents vote on).
+// Params: kind = update | notice | event | poll, photo = '1' to open the photo
+// picker at once, text = text to start with.
 // Posts appear on the official's page in the main app; followers get a notification.
 import React, { useEffect, useState } from 'react';
 import {
@@ -14,12 +16,14 @@ import { api, friendlyError } from '../lib/api';
 import { useAppAlert } from '../components/AppAlert';
 import { C } from '../lib/theme';
 
-type Kind = 'update' | 'notice' | 'event';
+type Kind = 'update' | 'notice' | 'event' | 'poll';
 const KINDS: { key: Kind; label: string; hint: string }[] = [
   { key: 'update', label: 'Update', hint: 'A post on your channel.' },
   { key: 'notice', label: 'Notice', hint: 'An announcement, shown with a NOTICE tag.' },
   { key: 'event', label: 'Event', hint: 'An event, shown with an EVENT tag.' },
+  { key: 'poll', label: 'Poll', hint: 'Ask residents a question. They pick one answer.' },
 ];
+const MAX_OPTIONS = 4;
 
 type Picked = { uri: string; mimeType?: string | null; fileName?: string | null };
 
@@ -27,9 +31,12 @@ export default function ComposeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { toast } = useAppAlert();
-  const params = useLocalSearchParams<{ kind?: string; photo?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; photo?: string; text?: string }>();
   const [kind, setKind] = useState<Kind>(KINDS.some(k => k.key === params.kind) ? (params.kind as Kind) : 'update');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(typeof params.text === 'string' ? params.text : '');
+  const [options, setOptions] = useState<string[]>(['', '']);
+  const isPoll = kind === 'poll';
+  const filledOptions = options.map(o => o.trim()).filter(Boolean);
   const [photo, setPhoto] = useState<Picked | null>(null);
   const [posting, setPosting] = useState(false);
 
@@ -57,7 +64,10 @@ export default function ComposeScreen() {
   }, []);
 
   const submit = async () => {
-    if (!text.trim() && !photo) {
+    if (isPoll) {
+      if (!text.trim()) { toast('Please write the question.', 'error'); return; }
+      if (new Set(filledOptions.map(o => o.toLowerCase())).size < 2) { toast('Please add at least two different answers.', 'error'); return; }
+    } else if (!text.trim() && !photo) {
       toast('Please write something or add a photo.', 'error');
       return;
     }
@@ -66,13 +76,14 @@ export default function ComposeScreen() {
       const form = new FormData();
       form.append('text', text.trim());
       form.append('kind', kind);
-      if (photo) {
+      if (isPoll) form.append('options', JSON.stringify(filledOptions));
+      if (photo && !isPoll) {
         const type = photo.mimeType || 'image/jpeg';
         const ext = type.split('/')[1] || 'jpg';
         form.append('image', { uri: photo.uri, type, name: photo.fileName || `photo.${ext}` } as any);
       }
       await api.post('/posts', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 });
-      toast(kind === 'update' ? 'Update posted' : 'Announcement posted');
+      toast(kind === 'update' ? 'Update posted' : isPoll ? 'Poll posted' : 'Announcement posted');
       router.back();
     } catch (err) {
       toast(friendlyError(err, 'Could not post. Please try again.'), 'error');
@@ -81,13 +92,13 @@ export default function ComposeScreen() {
     }
   };
 
-  const canPost = !!(text.trim() || photo) && !posting;
+  const canPost = (isPoll ? !!text.trim() && filledOptions.length >= 2 : !!(text.trim() || photo)) && !posting;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: '#FFFFFF' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[styles.bar, { paddingTop: Platform.OS === 'ios' ? 14 : insets.top + 8 }]}>
         <Pressable onPress={() => router.back()} hitSlop={8}><Text style={styles.cancel}>Cancel</Text></Pressable>
-        <Text style={styles.barTitle}>{kind === 'update' ? 'Post update' : 'Announce'}</Text>
+        <Text style={styles.barTitle}>{kind === 'update' ? 'Post update' : isPoll ? 'Ask residents' : 'Announce'}</Text>
         <Pressable onPress={submit} disabled={!canPost} style={[styles.postBtn, !canPost && { opacity: 0.45 }]}>
           {posting ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.postText}>Post</Text>}
         </Pressable>
@@ -107,15 +118,41 @@ export default function ComposeScreen() {
           style={styles.input}
           value={text}
           onChangeText={setText}
-          placeholder={kind === 'event' ? 'For example: Free health camp this Saturday, 10 AM at the community centre' : kind === 'notice' ? 'For example: Road resurfacing on the main road from Monday' : 'What would you like to share with your ward?'}
+          placeholder={isPoll ? 'Your question, for example: Should we hold an open ward meeting this Sunday, 11 AM?' : kind === 'event' ? 'For example: Free health camp this Saturday, 10 AM at the community centre' : kind === 'notice' ? 'For example: Road resurfacing on the main road from Monday' : 'What would you like to share with your ward?'}
           placeholderTextColor={C.faint}
           multiline
-          maxLength={3000}
+          maxLength={isPoll ? 300 : 3000}
           autoFocus={params.photo !== '1'}
         />
-        <Text style={styles.counter}>{text.length}/3000</Text>
+        <Text style={styles.counter}>{text.length}/{isPoll ? 300 : 3000}</Text>
 
-        {photo ? (
+        {isPoll ? (
+          <View style={{ gap: 10, marginTop: 6 }}>
+            {options.map((op, i) => (
+              <View key={i} style={styles.optionRow}>
+                <TextInput
+                  style={styles.option}
+                  value={op}
+                  onChangeText={v => setOptions(prev => prev.map((x, j) => (j === i ? v : x)))}
+                  placeholder={`Answer ${i + 1}${i === 0 ? ', for example: Yes, Sunday works' : ''}`}
+                  placeholderTextColor={C.faint}
+                  maxLength={80}
+                />
+                {options.length > 2 ? (
+                  <Pressable onPress={() => setOptions(prev => prev.filter((_, j) => j !== i))} hitSlop={8} accessibilityLabel="Remove answer">
+                    <Ionicons name="close-circle" size={22} color={C.faint} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            {options.length < MAX_OPTIONS ? (
+              <Pressable style={styles.addOption} onPress={() => setOptions(prev => [...prev, ''])}>
+                <Ionicons name="add" size={18} color={C.teal} />
+                <Text style={styles.photoBtnText}>Add answer</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : photo ? (
           <View style={styles.photoWrap}>
             <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
             <Pressable style={styles.removePhoto} onPress={() => setPhoto(null)} hitSlop={6} accessibilityLabel="Remove photo">
@@ -156,6 +193,12 @@ const styles = StyleSheet.create({
   input: { minHeight: 160, fontSize: 16.5, color: C.ink, lineHeight: 24, marginTop: 14, textAlignVertical: 'top' },
   counter: { alignSelf: 'flex-end', fontSize: 11.5, color: C.faint },
   photoRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  option: {
+    flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#F8FAFA',
+    paddingHorizontal: 12, fontSize: 15, color: C.ink,
+  },
+  addOption: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 6 },
   photoBtn: {
     flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: C.tealLine, backgroundColor: C.tealSoft,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,

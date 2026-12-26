@@ -38,6 +38,21 @@ const DRAG_SLOP = 6;
 const CANCEL_ABOVE = 70;    // lifting the finger this far above the bar opens nothing
 const PILL_TINT = 'rgba(15,91,82,0.14)';
 
+// Vibration on tab change. Loaded defensively: an installed binary built before
+// expo-haptics was added simply has no vibration instead of crashing.
+type HapticsModule = typeof import('expo-haptics');
+let Haptics: HapticsModule | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  Haptics = require('expo-haptics');
+} catch {
+  Haptics = null;
+}
+// Light tap when a tab opens
+const tapFeel = () => { Haptics?.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); };
+// Small tick each time the sliding pill crosses onto another tab
+const tickFeel = () => { Haptics?.selectionAsync().catch(() => {}); };
+
 // Android draws real blur only from Android 12 (API 31)
 const ANDROID_BLUR = Platform.OS === 'android' && Number(Platform.Version) >= 31;
 
@@ -144,12 +159,16 @@ export default function GlassTabBar({ blurTarget }: { blurTarget?: RefObject<Com
     };
     const hover = (i: number) => {
       if (i === lastHover) return;
+      if (lastHover >= 0 && i >= 0) tickFeel();
       lastHover = i;
       setHoverIndex(i);
     };
     const open = (i: number) => {
       const tab = TABS[i];
-      if (tab && i !== latest.current.focusedIndex) latest.current.router.navigate(tab.href as any);
+      if (tab && i !== latest.current.focusedIndex) {
+        tapFeel();
+        latest.current.router.navigate(tab.href as any);
+      }
     };
     const settle = (i: number) => {
       const w = latest.current.tabWidth;

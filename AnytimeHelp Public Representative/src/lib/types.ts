@@ -20,6 +20,22 @@ export type ComplaintItem = {
   affected: number;
   is_escalated: boolean;
   rep_escalation: RepEscalation | null;
+  filed_by?: string;
+  thumb?: string | null;
+  // Block / phase it belongs to (same keys as the Complaints tab area cards)
+  locality?: { key: string; name: string } | null;
+};
+
+export type ComplaintReply = {
+  _id: string;
+  role: string;
+  name: string;
+  text: string;
+  image: string | null;
+  video: string | null;
+  voice: string | null;
+  created_at: string;
+  mine?: boolean;
 };
 
 export type ComplaintDetails = ComplaintItem & {
@@ -28,21 +44,24 @@ export type ComplaintDetails = ComplaintItem & {
   voice_note: string | null;
   voice_duration: number | null;
   photo: string | null;
-  replies: {
-    _id: string;
-    role: string;
-    name: string;
-    text: string;
-    image: string | null;
-    video: string | null;
-    voice: string | null;
-    created_at: string;
-  }[];
+  resolved_by_name?: string;
+  has_after_photo?: boolean;
+  replies: ComplaintReply[];
+};
+
+export type AreaCount = { _id: string; name: string; open: number; overdue: number };
+
+export type ComplaintSummary = {
+  ward: string;
+  whole: { open: number; overdue: number };
+  tabs: { open: number; overdue: number; escalated: number; resolved: number };
+  areas: AreaCount[];
+  overdue_days: number;
 };
 
 export type Announcement = {
   _id: string;
-  kind: 'update' | 'notice' | 'event';
+  kind: 'update' | 'notice' | 'event' | 'poll';
   text: string;
   image_url: string;
   createdAt: string;
@@ -53,7 +72,14 @@ export type Announcement = {
 export type Post = Announcement & {
   media: { url: string; type: 'video' | 'audio'; duration?: number } | null;
   likes: number;
+  reactions?: { like: number; love: number };
+  poll?: { options: { text: string; votes: number }[]; total: number; my_vote?: number } | null;
+  // What the representative themself liked / hearted
+  my_reactions?: ('like' | 'love')[];
+  pinned?: boolean;
 };
+
+export type PostCounts = { all: number; updates: number; photos: number; polls: number };
 
 export type Dashboard = {
   profile: RepProfile;

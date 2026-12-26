@@ -1,7 +1,10 @@
 const mongoose = require('mongoose');
 
 const replySchema = new mongoose.Schema({
-  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  // A Public Representative's message has no User: it carries the official and author_name instead
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: function () { return this.role !== 'Official'; } },
+  official: { type: mongoose.Schema.Types.ObjectId, ref: 'Official', default: null },
+  author_name: { type: String, default: null }, // e.g. 'Kavya Mehra · Parshad'
   text: { type: String, required: false, default: '' },
   image: { type: String, default: null },
   // Voice reply (S3 URL of an .m4a) and its length in seconds
@@ -10,7 +13,7 @@ const replySchema = new mongoose.Schema({
   // Short video (S3 URL) and its length in seconds
   video: { type: String, default: null },
   video_duration: { type: Number, default: null },
-  role: { type: String, required: true }, // 'Resident', 'Member', 'Staff', or 'Admin'
+  role: { type: String, required: true }, // 'Resident', 'Member', 'Staff', 'Admin' or 'Official'
   created_at: { type: Date, default: Date.now }
 });
 

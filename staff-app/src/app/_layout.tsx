@@ -310,6 +310,7 @@ export default function RootLayout() {
             <Stack.Screen name="task-details" />
             <Stack.Screen name="updates" />
             <Stack.Screen name="staff-settings" />
+            <Stack.Screen name="staff-blocked" />
             <Stack.Screen name="staff-edit-profile" />
             <Stack.Screen name="staff-community" />
             <Stack.Screen name="staff-about" />
@@ -326,7 +327,7 @@ export default function RootLayout() {
             <View style={styles.modalContent}>
               <Text style={styles.modalTitle}>Update Required</Text>
               <Text style={styles.modalText}>
-                A new version of Anytime Help Staff is available. Please update your app to the latest version to continue.
+                A new version of AnytimeHelp Officials is available. Please update your app to the latest version to continue.
               </Text>
               <TouchableOpacity
                 style={styles.updateButton}

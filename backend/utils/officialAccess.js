@@ -23,7 +23,7 @@ const canPostAs = (req, o) => isSuperAdmin(req) || isOwnOfficial(req, o);
 const isVisibleTo = (req, o) => {
   if (!o) return false;
   if (isSuperAdmin(req) || isOwnOfficial(req, o)) return true;
-  return !!o.is_active;
+  return !!o.is_active && !o.is_demo;
 };
 
 // An official's STATUS is shown only in the areas the official was created for
