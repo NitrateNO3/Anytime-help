@@ -8,7 +8,7 @@ import ZoomableImage from '../components/ZoomableImage';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import CommunityScreenContent from '../components/CommunityScreenContent';
 import StoriesBar from '../components/StoriesBar';
-import StaffAppMovedCard from '../components/StaffAppMovedCard';
+import StaffAppMovedCard, { StaffAppMovedPopup } from '../components/StaffAppMovedCard';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import axios from 'axios';
@@ -209,6 +209,7 @@ const TASK_MAX_LIMIT = 100; // server caps one request at 100
 
 export default function StaffScreen() {
   const { start } = useCopilot();
+  const [movedPopupOpen, setMovedPopupOpen] = useState(false);
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const [complaints, setComplaints] = useState<any[]>([]);
@@ -1765,7 +1766,8 @@ export default function StaffScreen() {
         </View>
       </Modal>
 
-      <ProfilePhotoPrompt user={user} editProfilePath="/staff-edit-profile" />
+      <StaffAppMovedPopup userId={user?.id || user?._id} onVisibleChange={setMovedPopupOpen} />
+      <ProfilePhotoPrompt user={user} editProfilePath="/staff-edit-profile" blocked={movedPopupOpen} />
     </SafeAreaView>
   );
 }
