@@ -8,6 +8,7 @@ import ZoomableImage from '../components/ZoomableImage';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import CommunityScreenContent from '../components/CommunityScreenContent';
 import StoriesBar from '../components/StoriesBar';
+import StaffAppMovedCard from '../components/StaffAppMovedCard';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import axios from 'axios';
@@ -1290,6 +1291,8 @@ export default function StaffScreen() {
               {renderHero()}
               {user && (
                 <View onLayout={(e) => { layoutRef.current.stats = e.nativeEvent.layout.y; }}>
+                  {/* Inside the stats block so the auto-scroll on open stops at this card, not past it */}
+                  <StaffAppMovedCard />
                   {renderStats()}
                 </View>
               )}

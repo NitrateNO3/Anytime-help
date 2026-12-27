@@ -33,7 +33,7 @@ router.get('/', async (req, res) => {
     staff_min_version: "1.0.0",
     staff_latest_version: "1.0.0",
     staff_play_store_url: "https://play.google.com/store/apps/details?id=com.quenchmark.anytimestaff",
-    staff_app_store_url: "",
+    staff_app_store_url: "https://apps.apple.com/in/app/anytimehelp-officials/id6851134059",
     maintenance: await getMaintenance()
   });
 });
