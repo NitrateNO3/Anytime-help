@@ -91,7 +91,7 @@ export default function LoginScreen() {
               </View>
               <Image source={require('../../assets/images/logo.png')} style={styles.logo} resizeMode="contain" />
               <Text style={styles.title}>Welcome Back</Text>
-              <Text style={styles.subtitle}>Login to AnytimeHelp Representative</Text>
+              <Text style={styles.subtitle}>Login to AnytimeHelp Public Representative</Text>
             </View>
 
             <View style={styles.card}>
