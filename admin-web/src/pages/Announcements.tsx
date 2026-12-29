@@ -54,9 +54,6 @@ export default function Announcements() {
   const availablePhases = ['Resident + Member', 'Members', 'Staff'];
 
   useEffect(() => {
-    if (activeTab === 'list') {
-      fetchAnnouncements(page, filterPhase);
-    }
     const socket = io(SOCKET_URL, { ...socketAuth(), transports: ['websocket', 'polling'] });
     socket.on('announcement_changed', () => {
       if (activeTab === 'list') fetchAnnouncements(page, filterPhase, debouncedSearch, dateFrom, dateTo, false);
