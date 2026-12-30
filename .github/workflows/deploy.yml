@@ -35,6 +35,9 @@ jobs:
             echo "📥 Pulling latest changes from main..."
             if [ -f backend/.env ]; then cp backend/.env ~/backend.env.backup; fi
             git checkout -- backend/.env 2>/dev/null || true
+            # npm install edits files in node_modules. Older commits tracked that folder,
+            # so undo those edits or the pull aborts.
+            git checkout -- backend/node_modules 2>/dev/null || true
             git pull origin main
             if [ -f ~/backend.env.backup ]; then cp ~/backend.env.backup backend/.env; fi
             if [ ! -f backend/.env ]; then echo "backend/.env is missing on the server"; exit 1; fi
@@ -42,7 +45,8 @@ jobs:
             # 3. Install backend dependencies
             echo "📦 Installing backend dependencies..."
             cd backend
-            npm install --omit=dev
+            # npm ci does a clean install, so no half-removed package is left behind
+            npm ci --omit=dev
             
             # 4. Restart PM2 processes with updated environment
             echo "🔄 Restarting PM2 backend..."
