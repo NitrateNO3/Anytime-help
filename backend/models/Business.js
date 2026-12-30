@@ -24,18 +24,28 @@ const businessSchema = new mongoose.Schema({
   isUniversal: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   sortOrder: { type: Number, default: 0 },
-  // AnytimeHelp partner: verifies resident codes and gives discounts (utils/partner.js)
+  // AnytimeHelp partner: bookings, storefront self-serve & resident check-in codes (utils/partner.js)
   partner: {
     enabled: { type: Boolean, default: false },
-    type: { type: String, enum: ['hospital', 'shop'] },
+    type: { type: String, trim: true, default: 'shop' },
     partner_id: { type: String }, // AHP-1001, given when first enabled
+    acceptingBookings: { type: Boolean, default: false },
+    supportsCodeVerify: { type: Boolean, default: true },
+    bookingMode: { type: String, enum: ['time_slot', 'time_window'], default: 'time_slot' },
+    slotDurationMin: { type: Number, enum: [15, 30, 45, 60], default: 30 },
+    workingHours: {
+      open: { type: String, default: '09:00' }, // HH:MM (24h, IST)
+      close: { type: String, default: '21:00' }, // HH:MM (24h, IST)
+      closedDays: { type: [String], default: [] }, // e.g. ['Sun']
+    },
     branch: { type: String, trim: true, default: '' }, // e.g. "Sector 51, Gurugram"
     hours: { type: String, trim: true, default: '' },
-    departments: { type: [String], default: [] }, // hospitals: what residents can book
+    departments: { type: [String], default: [] }, // legacy hospital support
     services: [{
       name: { type: String, required: true },
       amount: { type: Number, default: 0 }, // usual price, pre-filled as the bill
-      pct: { type: Number, required: true }, // discount %
+      duration_min: { type: Number, default: 30 }, // slot duration hint for residents
+      pct: { type: Number, default: 0 }, // discount % (0 allowed for booking-only services)
       min_bill: { type: Number, default: 0 },
     }],
   },

@@ -25,10 +25,13 @@ export default function Index() {
         const user = JSON.parse(userData);
         if (user.role === 'Staff') {
           target = '/staff';
+        } else if (user.role === 'Partner') {
+          target = '/partner';
         } else {
-          // Staff-only app: clear any non-staff session
+          // Staff & Business Partner app: clear any other session
           await SecureStore.deleteItemAsync('userToken');
           await SecureStore.deleteItemAsync('userData');
+          await SecureStore.deleteItemAsync('partnerWorkspaces');
           target = '/login';
         }
       }

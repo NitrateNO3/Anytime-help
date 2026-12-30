@@ -50,10 +50,17 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const business = await partnerFor(req, body.business_id);
-  if (business.partner.type !== 'hospital') throw fail(400, 'This partner does not take appointments');
-  const department = str(body.department, 80);
-  if (!business.partner.departments.includes(department)) throw fail(400, 'Choose a department');
+  const p = business.partner || {};
+  const accepts = Boolean(p.acceptingBookings) || p.type === 'hospital';
+  if (!accepts) throw fail(400, 'This business is not accepting bookings right now');
+  const department = str(body.service || body.department, 80);
+  const validServices = (p.services || []).map((s) => s.name);
+  const validDepts = p.departments || [];
+  if (!department || (!validServices.includes(department) && !validDepts.includes(department))) {
+    throw fail(400, 'Choose a valid service');
+  }
   const slot = P.parseSlot(body.slot);
+  P.validateSlotForBusiness(business, slot);
   const age = body.age === undefined || body.age === null || body.age === '' ? null : Number(body.age);
   if (age !== null && !(Number.isInteger(age) && age >= 0 && age <= 120)) throw fail(400, 'Enter a valid age');
   const gender = str(body.gender, 10);

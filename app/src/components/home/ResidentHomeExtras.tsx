@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as SecureStore from 'expo-secure-store';
 import axios from 'axios';
 import Toast from 'react-native-toast-message';
+import { useRouter } from 'expo-router';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -290,6 +291,7 @@ export async function fetchLocalBusinesses(areaId?: string): Promise<any[]> {
 }
 
 export function LocalBusinesses({ areaId }: { areaId?: string }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<string>('All');
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -384,6 +386,11 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
                   <Ionicons name="checkmark" size={12} color="#0F172A" />
                   <Text style={s.verifiedText}>{verifiedBadge}</Text>
                 </View>
+                {!!(b.partner?.acceptingBookings || b.partner?.type === 'hospital') && (
+                  <View style={{ position: 'absolute', top: 10, right: 10, backgroundColor: '#16A34A', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFFFFF' }}>Bookable</Text>
+                  </View>
+                )}
                 {!!b.km && (
                   <View style={s.kmTag}><Text style={s.kmText}>{b.km}</Text></View>
                 )}
@@ -465,6 +472,68 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
             {/* Meta details */}
             {!!selectedBiz?.meta && (
               <Text style={s.modalDesc}>{selectedBiz.meta}</Text>
+            )}
+
+            {/* Services Preview */}
+            {Array.isArray(selectedBiz?.partner?.services) && selectedBiz.partner.services.length > 0 && (
+              <View style={{ marginBottom: 14, gap: 6 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>Services & Offers</Text>
+                {selectedBiz.partner.services.slice(0, 4).map((sv: any, idx: number) => (
+                  <View key={sv._id || idx} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#1E293B', flex: 1 }}>
+                      {sv.name}{sv.duration_min ? ` · ${sv.duration_min} min` : ''}
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#16A34A' }}>
+                      {sv.amount ? `₹${sv.amount}` : ''}{sv.pct > 0 ? ` · ${sv.pct}% off` : ''}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Primary Book a Slot CTA when bookings are enabled */}
+            {!!(selectedBiz?.partner?.acceptingBookings || (selectedBiz?.partner?.type === 'hospital' && selectedBiz?.partner?.enabled)) && (
+              <TouchableOpacity
+                style={[s.modalBtn, { backgroundColor: '#1D4ED8', marginBottom: 10, flex: 0 }]}
+                activeOpacity={0.85}
+                onPress={() => {
+                  const bizPayload = JSON.stringify(selectedBiz);
+                  setSelectedBiz(null);
+                  router.push({ pathname: '/book-slot' as any, params: { business: bizPayload } });
+                }}
+              >
+                <Ionicons name="calendar" size={18} color="#FFFFFF" />
+                <Text style={s.modalBtnText}>Book a Slot</Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Walk-in Discount Code CTA if bookings are off but code verification is enabled */}
+            {!selectedBiz?.partner?.acceptingBookings && selectedBiz?.partner?.enabled && selectedBiz?.partner?.supportsCodeVerify !== false && (
+              <TouchableOpacity
+                style={[s.modalBtn, { backgroundColor: '#16A34A', marginBottom: 10, flex: 0 }]}
+                activeOpacity={0.85}
+                onPress={async () => {
+                  try {
+                    const token = await SecureStore.getItemAsync('userToken');
+                    const res = await axios.post(
+                      `${API_URL}/bookings/codes`,
+                      { business_id: selectedBiz._id },
+                      { headers: token ? { 'x-auth-token': token } : {} }
+                    );
+                    Toast.show({
+                      type: 'success',
+                      text1: `Check-in Code: ${res.data.code}`,
+                      text2: 'Show this 6-digit code at the counter (no SMS).',
+                      visibilityTime: 8000,
+                    });
+                  } catch (err: any) {
+                    Toast.show({ type: 'error', text1: 'Could not get code', text2: err.response?.data?.msg || 'Please log in first.' });
+                  }
+                }}
+              >
+                <Ionicons name="pricetag" size={18} color="#FFFFFF" />
+                <Text style={s.modalBtnText}>Get Discount Code</Text>
+              </TouchableOpacity>
             )}
 
             {/* Action buttons */}

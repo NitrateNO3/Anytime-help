@@ -40,8 +40,17 @@ interface Business {
   isUniversal: boolean;
   isActive: boolean;
   sortOrder: number;
+  partner?: {
+    enabled?: boolean;
+    acceptingBookings?: boolean;
+    partner_id?: string;
+  };
   createdAt: string;
 }
+
+const RESERVED_TEST_PHONES = ['9999999999', '8888888888'];
+const normalizePhone10 = (raw: string) =>
+  raw.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
 
 export default function Businesses() {
   const [businesses, setBusinesses] = useState<Business[]>([]);
@@ -216,6 +225,16 @@ export default function Businesses() {
       return;
     }
 
+    const cleanPhone = normalizePhone10(phone);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      toast.error('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    if (RESERVED_TEST_PHONES.includes(cleanPhone)) {
+      toast.error('Reserved test phone numbers cannot be used for a business');
+      return;
+    }
+
     try {
       setSubmitting(true);
       const payload = {
@@ -227,7 +246,7 @@ export default function Businesses() {
         offer: offer.trim(),
         km: km.trim(),
         rating: rating.trim(),
-        phone: phone.trim(),
+        phone: cleanPhone,
         whatsapp: whatsapp.trim(),
         images,
         image: images[0] || '',
@@ -397,6 +416,9 @@ export default function Businesses() {
                     {biz.isUniversal
                       ? <span className="ar-pill current"><Globe size={12} /> Universal</span>
                       : <span className="ar-pill type"><MapPin size={12} /> {biz.area?.name || 'Local area'}</span>}
+                    <span className={`ar-pill ${biz.partner?.acceptingBookings ? 'live' : 'type'}`}>
+                      {biz.partner?.acceptingBookings ? 'Bookings: On' : 'Setup Pending'}
+                    </span>
                   </div>
 
                   {biz.offer && <div className="ar-offer"><Tag size={13} /> {biz.offer}</div>}
@@ -659,15 +681,19 @@ export default function Businesses() {
               {/* Phone / WhatsApp */}
               <div style={{ marginBottom: 16 }}>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-main)', marginBottom: 6 }}>
-                  Contact Phone / WhatsApp
+                  Owner Login Phone Number <span style={{ color: '#DC2626' }}>*</span>
                 </label>
                 <input
-                  type="text"
-                  placeholder="e.g. +91 98765 43210"
+                  type="tel"
+                  required
+                  placeholder="e.g. 9876543210"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 14 }}
                 />
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Must be unique (10 digits). The business owner logs into the Staff App with this number via OTP to set up their services & bookings.
+                </div>
               </div>
 
               {/* Active Toggle */}
