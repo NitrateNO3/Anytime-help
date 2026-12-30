@@ -12,11 +12,17 @@ const partnerMemberSchema = new mongoose.Schema({
   // bookings: verify + confirm / decline / reschedule bookings
   // admin:    bookings + manage the team
   access: { type: String, enum: ['verify', 'bookings', 'admin'], default: 'verify' },
+  isOwner: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   expoPushToken: { type: String, default: '' },
   // Stops guessing of customer codes
   wrongCodes: { type: Number, default: 0 },
   codeLockedUntil: { type: Date, default: null },
+  // Pending login phone change (verified via SMS OTP sent to the new number)
+  pendingPhone: { type: String, default: '' },
+  pendingOtp: { type: String, default: '' },
+  pendingOtpExpires: { type: Date, default: null },
+  pendingOtpAttempts: { type: Number, default: 0 },
 }, { timestamps: true });
 
 partnerMemberSchema.index({ business: 1, phone: 1 }, { unique: true });

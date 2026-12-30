@@ -88,6 +88,8 @@ export default function StaffLoginScreen() {
             const user = JSON.parse(userDataStr);
             if (user.role === 'Staff') {
               router.replace('/staff');
+            } else if (user.role === 'Partner') {
+              router.replace('/partner' as any);
             }
           }
         } catch (e) {
@@ -133,6 +135,7 @@ export default function StaffLoginScreen() {
       const res = await axios.post(`${API_URL}/auth/send-otp`, {
         phone_number: phoneNumber,
         role: STAFF_ROLE,
+        partner_login: true,
       });
 
       setStep('OTP');
@@ -159,19 +162,38 @@ export default function StaffLoginScreen() {
         phone_number: phoneNumber.trim(),
         otp: verificationCode.trim(),
         role: STAFF_ROLE,
+        partner_login: true,
       });
 
-      const { token, user } = res.data;
+      const { token, user, partner_workspaces } = res.data;
 
-      if (user?.role !== 'Staff') {
-        Toast.show({ type: 'error', text1: 'Access Denied', text2: 'This app is exclusively for registered Staff members.' });
+      if (user?.role !== 'Staff' && user?.role !== 'Partner') {
+        Toast.show({ type: 'error', text1: 'Access Denied', text2: 'This app is for registered Staff and Business Partners.' });
         return;
       }
 
       await SecureStore.setItemAsync('userToken', token);
       await SecureStore.setItemAsync('userData', JSON.stringify(user));
 
-      // Trigger push notification permission prompt right after login
+      if (user.role === 'Partner') {
+        if (Array.isArray(partner_workspaces)) {
+          await SecureStore.setItemAsync('partnerWorkspaces', JSON.stringify(partner_workspaces));
+        }
+        try {
+          const { registerForPushNotificationsAsync } = await import('../services/pushNotifications');
+          const pushToken = await registerForPushNotificationsAsync();
+          if (pushToken) {
+            await axios.put(`${API_URL}/partner/push-token`, { token: pushToken }, { headers: { 'x-auth-token': token } });
+          }
+        } catch (pushErr) {
+          console.log('Partner push token setup skipped:', pushErr);
+        }
+        Toast.show({ type: 'success', text1: 'Welcome', text2: 'Logged in to your business dashboard' });
+        router.replace('/partner' as any);
+        return;
+      }
+
+      // Trigger push notification permission prompt right after login (Staff)
       try {
         const { registerForPushNotificationsAsync, sendPushTokenToBackend } = await import('../services/pushNotifications');
         const pushToken = await registerForPushNotificationsAsync();

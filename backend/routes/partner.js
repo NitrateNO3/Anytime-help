@@ -1,12 +1,16 @@
 // Partner app: staff of a partner hospital / shop. Mounted at /api/partner.
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const PartnerMember = require('../models/PartnerMember');
 const PartnerBooking = require('../models/PartnerBooking');
 const PartnerCode = require('../models/PartnerCode');
 const PartnerRecord = require('../models/PartnerRecord');
 const { runUnscoped } = require('../utils/areaContext');
 const { partnerLogin, partnerWorkspace, canManageBookings, isPartnerAdmin } = require('../middleware/partnerAuth');
+const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
+const { sendOtpSms } = require('../utils/otpSms');
 const P = require('../utils/partner');
 
 const { fail, str, validId } = P;
@@ -258,6 +262,141 @@ router.get('/:businessId/discounts/:id', async (req, res) => {
   const record = validId(req.params.id) && await PartnerRecord.findOne({ _id: req.params.id, business: req.business._id }).lean();
   if (!record) throw fail(404, 'Record not found');
   res.json(P.recordView(record));
+});
+
+/* ------------------------------ Self-Serve Settings & Profile ------------------------------ */
+
+// Explicit allowlist: business owners can NEVER modify rating, area, isUniversal,
+// isActive, sortOrder, or partner.partner_id (controlled strictly by Super Admin).
+router.put('/:businessId/settings', isPartnerAdmin, async (req, res) => {
+  const business = await P.Business.findById(req.business._id);
+  if (!business) throw fail(404, 'Business not found');
+  const body = req.body || {};
+
+  // Storefront fields editable by business owner
+  if (body.category !== undefined && str(body.category, 60)) business.category = str(body.category, 60);
+  if (body.offer !== undefined) business.offer = str(body.offer, 200);
+  if (body.meta !== undefined) business.meta = str(body.meta, 200);
+  if (body.km !== undefined) business.km = str(body.km, 80);
+  if (body.whatsapp !== undefined) business.whatsapp = str(body.whatsapp, 20);
+
+  // Banner & gallery photos (max 5 total: 1 cover + up to 4 gallery)
+  if (Array.isArray(body.images)) {
+    const oldImages = Array.isArray(business.images) ? business.images : [];
+    const nextImages = [];
+    for (const item of body.images.slice(0, 5)) {
+      if (typeof item === 'string' && item.startsWith('data:image')) {
+        const s3Res = await uploadToS3(item, 'businesses');
+        nextImages.push(s3Res.secure_url);
+      } else if (typeof item === 'string' && item.trim()) {
+        nextImages.push(item.trim());
+      }
+    }
+    business.images = nextImages;
+    business.image = nextImages[0] || '';
+    // Clean up removed S3 images in the background
+    oldImages
+      .filter((url) => url && !nextImages.includes(url))
+      .forEach((url) => deleteFromS3(url).catch(() => {}));
+  } else if (typeof body.image === 'string') {
+    const prevCover = business.image;
+    if (body.image.startsWith('data:image')) {
+      const s3Res = await uploadToS3(body.image, 'businesses');
+      business.image = s3Res.secure_url;
+      const rest = (business.images || []).filter((u) => u !== prevCover);
+      business.images = [s3Res.secure_url, ...rest].slice(0, 5);
+      if (prevCover && prevCover !== s3Res.secure_url) deleteFromS3(prevCover).catch(() => {});
+    } else if (body.image === '') {
+      business.image = '';
+      business.images = (business.images || []).filter((u) => u !== prevCover);
+      if (prevCover) deleteFromS3(prevCover).catch(() => {});
+    }
+  }
+
+  // Partner booking config & services (explicit allowlist — never partner_id or enabled)
+  const partnerPatch = {};
+  for (const key of ['acceptingBookings', 'supportsCodeVerify', 'bookingMode', 'slotDurationMin', 'workingHours', 'services', 'branch', 'hours']) {
+    if (body[key] !== undefined) partnerPatch[key] = body[key];
+  }
+  await P.applyPartnerConfig(business, partnerPatch);
+
+  await business.save();
+  res.json({ business: P.partnerView(business) });
+});
+
+/* ------------------------------ Login Phone Change (SMS OTP) ------------------------------ */
+
+const PHONE_OTP_TTL_MS = 5 * 60 * 1000;
+const MAX_PHONE_OTP_ATTEMPTS = 5;
+
+// @route   POST /api/partner/:businessId/phone/send-otp   { new_phone }
+router.post('/:businessId/phone/send-otp', isPartnerAdmin, async (req, res) => {
+  const newPhone = await P.assertUniqueBusinessPhone(req.body && req.body.new_phone, {
+    excludeBusinessId: req.business._id,
+    excludeMemberId: req.member._id,
+  });
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const result = await sendOtpSms(newPhone, otp, req);
+  if (!result.ok) return res.status(result.status).json(result.body);
+
+  await PartnerMember.updateOne(
+    { _id: req.member._id },
+    {
+      $set: {
+        pendingPhone: newPhone,
+        pendingOtp: otp,
+        pendingOtpExpires: new Date(Date.now() + PHONE_OTP_TTL_MS),
+        pendingOtpAttempts: 0,
+      },
+    }
+  );
+  res.json(result.body);
+});
+
+// @route   POST /api/partner/:businessId/phone/verify-otp   { new_phone, otp }
+router.post('/:businessId/phone/verify-otp', isPartnerAdmin, async (req, res) => {
+  const newPhone = P.phone10(req.body && req.body.new_phone);
+  const otp = str(req.body && req.body.otp, 10).replace(/\s/g, '');
+  if (!/^\d{6}$/.test(otp)) throw fail(400, 'Enter the 6-digit OTP');
+
+  const member = await PartnerMember.findById(req.member._id);
+  if (!member || !member.pendingPhone || member.pendingPhone !== newPhone) {
+    throw fail(400, 'Please request a new OTP for this phone number');
+  }
+  if (!member.pendingOtpExpires || member.pendingOtpExpires < new Date()) {
+    throw fail(400, 'OTP expired. Please request a new OTP.');
+  }
+  if (member.pendingOtpAttempts >= MAX_PHONE_OTP_ATTEMPTS) {
+    throw fail(429, 'Too many wrong attempts. Please request a new OTP.');
+  }
+  if (member.pendingOtp !== otp) {
+    await PartnerMember.updateOne({ _id: member._id }, { $inc: { pendingOtpAttempts: 1 } });
+    throw fail(400, 'Incorrect OTP. Please try again.');
+  }
+
+  // Re-verify uniqueness right before committing
+  await P.assertUniqueBusinessPhone(newPhone, {
+    excludeBusinessId: req.business._id,
+    excludeMemberId: member._id,
+  });
+
+  await P.Business.updateOne({ _id: req.business._id }, { $set: { phone: newPhone } });
+  member.phone = newPhone;
+  member.pendingPhone = '';
+  member.pendingOtp = '';
+  member.pendingOtpExpires = null;
+  member.pendingOtpAttempts = 0;
+  await member.save();
+
+  // Issue a fresh partner session token bound to the new phone number
+  const workspaces = await P.workspacesFor(newPhone);
+  const token = jwt.sign({ partner: true, phone: newPhone }, process.env.JWT_SECRET);
+  res.json({
+    msg: 'Phone number updated successfully',
+    token,
+    partner_workspaces: workspaces,
+    user: { name: member.name, role: 'Partner', phone_number: `+91${newPhone}` },
+  });
 });
 
 /* ------------------------------ Team ------------------------------ */
