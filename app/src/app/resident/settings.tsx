@@ -366,6 +366,22 @@ export default function SettingsScreen() {
           </View>
         </TouchableOpacity>
 
+        {/* Bookings at local businesses */}
+        <View style={styles.settingsGroup}>
+          <Text style={styles.groupTitle}>{t('settings.bookings', { defaultValue: 'BOOKINGS' })}</Text>
+          <View style={styles.cardGroup}>
+            <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/my-bookings' as any)}>
+              <View style={styles.settingRowLeft}>
+                <View style={[styles.iconContainer, { backgroundColor: ACCENT_SOFT }]}>
+                  <Ionicons name="calendar-outline" size={19} color={ACCENT} />
+                </View>
+                <Text style={styles.settingText}>{t('settings.myBookings', { defaultValue: 'My bookings' })}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Preferences */}
         <View style={styles.settingsGroup}>
           <Text style={styles.groupTitle}>{t('settings.preferences') || 'PREFERENCES'}</Text>

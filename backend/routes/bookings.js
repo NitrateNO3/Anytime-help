@@ -103,7 +103,7 @@ router.post('/:id/cancel', async (req, res) => {
 });
 
 // @route   POST /api/bookings/codes   { business_id, booking_id? }
-// @desc    New 6-digit code to show at the partner. The previous one stops working.
+// @desc    6-digit code to show at the partner, valid for 24 hours. Asking again returns the same code.
 router.post('/codes', async (req, res) => {
   const { business_id, booking_id } = req.body || {};
   const business = await partnerFor(req, business_id);

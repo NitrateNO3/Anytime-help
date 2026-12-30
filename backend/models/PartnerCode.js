@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-// 6-digit code a resident shows at a partner. Valid for a few minutes, for one
+// 6-digit code a resident shows at a partner. Valid for 24 hours, for one
 // partner, and for one discount.
 const partnerCodeSchema = new mongoose.Schema({
   business: { type: mongoose.Schema.Types.ObjectId, ref: 'Business', required: true },

@@ -81,7 +81,7 @@ export default function PartnerVerify() {
           </View>
         ) : (
           <Text style={{ fontSize: 12, color: C.faint, textAlign: 'center' }}>
-            Each code works for 10 minutes
+            Each code works for 24 hours
           </Text>
         )}
 

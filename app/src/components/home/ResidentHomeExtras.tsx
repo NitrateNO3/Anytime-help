@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, ActivityIndicator, Image, Modal, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as SecureStore from 'expo-secure-store';
 import axios from 'axios';
 import Toast from 'react-native-toast-message';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import CheckInCode, { type LiveCode } from '../CheckInCode';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -292,19 +294,24 @@ export async function fetchLocalBusinesses(areaId?: string): Promise<any[]> {
 
 export function LocalBusinesses({ areaId }: { areaId?: string }) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<string>('All');
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedBiz, setSelectedBiz] = useState<any | null>(null);
+  // Discount code of the open business. Shown in the sheet: a toast opens behind it.
+  const [walkIn, setWalkIn] = useState<{ businessId: string; code?: LiveCode; error?: string } | null>(null);
+  const [walkInBusy, setWalkInBusy] = useState(false);
 
-  useEffect(() => {
+  // Again on every return to home, so a business that just opened bookings shows it
+  useFocusEffect(useCallback(() => {
     let isMounted = true;
     fetchLocalBusinesses(areaId)
       .then(list => { if (isMounted) setBusinesses(list); })
       .catch(e => console.log('Error fetching businesses:', e))
       .finally(() => { if (isMounted) setLoading(false); });
     return () => { isMounted = false; };
-  }, [areaId]);
+  }, [areaId]));
 
   const dynamicFilters = React.useMemo(() => {
     const categoriesSet = new Set<string>();
@@ -330,16 +337,44 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
     ? businesses 
     : businesses.filter(b => (b.category || b.cat) === filter);
 
+  const getWalkInCode = async (businessId: string) => {
+    setWalkInBusy(true);
+    try {
+      const token = await SecureStore.getItemAsync('userToken');
+      const res = await axios.post(
+        `${API_URL}/bookings/codes`,
+        { business_id: businessId },
+        { headers: token ? { 'x-auth-token': token } : {}, timeout: 15000 }
+      );
+      if (!res.data?.code) throw new Error('No code in response');
+      setWalkIn({ businessId, code: { code: String(res.data.code), expires_at: res.data.expires_at } });
+    } catch (err: any) {
+      setWalkIn({ businessId, error: err.response?.data?.msg || 'Could not get your code. Please check your internet and try again.' });
+    } finally {
+      setWalkInBusy(false);
+    }
+  };
+
   const handleCardPress = (b: any) => {
+    setWalkIn(null);
     setSelectedBiz(b);
   };
 
-  // Nothing to show (none added yet, or no connection)
+  // Nothing to show (none added yet, or no connection). Past bookings stay
+  // reachable from Profile > My bookings.
   if (!loading && businesses.length === 0) return null;
 
   return (
     <View style={s.section}>
       <SectionHead eyebrow="EXPLORE" title="Local businesses near you" />
+      <TouchableOpacity style={s.myBookings} activeOpacity={0.85} onPress={() => router.push('/my-bookings' as any)}>
+        <View style={s.myBookingsIcon}><Ionicons name="calendar" size={18} color="#1D4ED8" /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.myBookingsTitle}>My bookings</Text>
+          <Text style={s.myBookingsSub}>See where and when you have booked</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#64748B" />
+      </TouchableOpacity>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.hScroll, { gap: 8 }]} style={{ marginBottom: 14 }}>
         {dynamicFilters.map(f => {
           const on = filter === f.key;
@@ -437,7 +472,8 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
             activeOpacity={1}
             onPress={() => setSelectedBiz(null)}
           />
-          <View style={s.modalContent}>
+          <View style={[s.modalContent, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+            <View style={s.modalHandle} />
             <View style={s.modalHeader}>
               <View style={{ flex: 1, marginRight: 10 }}>
                 <Text style={s.modalTitle} numberOfLines={1}>{selectedBiz?.name}</Text>
@@ -450,6 +486,7 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
               </TouchableOpacity>
             </View>
 
+            <ScrollView style={{ flexShrink: 1 }} showsVerticalScrollIndicator={false}>
             {/* Gallery if images exist */}
             {Array.isArray(selectedBiz?.images) && selectedBiz.images.length > 0 ? (
               <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={s.modalGallery}>
@@ -491,10 +528,12 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
               </View>
             )}
 
+            </ScrollView>
+
             {/* Primary Book a Slot CTA when bookings are enabled */}
             {!!(selectedBiz?.partner?.acceptingBookings || (selectedBiz?.partner?.type === 'hospital' && selectedBiz?.partner?.enabled)) && (
               <TouchableOpacity
-                style={[s.modalBtn, { backgroundColor: '#1D4ED8', marginBottom: 10, flex: 0 }]}
+                style={[s.modalBtn, { backgroundColor: '#1D4ED8' }]}
                 activeOpacity={0.85}
                 onPress={() => {
                   const bizPayload = JSON.stringify(selectedBiz);
@@ -507,64 +546,74 @@ export function LocalBusinesses({ areaId }: { areaId?: string }) {
               </TouchableOpacity>
             )}
 
+            {!selectedBiz?.partner?.acceptingBookings && !(selectedBiz?.partner?.type === 'hospital' && selectedBiz?.partner?.enabled) && (
+              <View style={s.modalNote}>
+                <Ionicons name="information-circle-outline" size={18} color="#475569" />
+                <Text style={s.modalNoteText}>
+                  Online booking is not open here right now.{selectedBiz?.phone || selectedBiz?.whatsapp ? ' Please contact the business directly.' : ''}
+                </Text>
+              </View>
+            )}
+
             {/* Walk-in Discount Code CTA if bookings are off but code verification is enabled */}
-            {!selectedBiz?.partner?.acceptingBookings && selectedBiz?.partner?.enabled && selectedBiz?.partner?.supportsCodeVerify !== false && (
+            {!!walkIn && walkIn.businessId === selectedBiz?._id && (
+              walkIn.code ? <CheckInCode value={walkIn.code} /> : <Text style={s.modalError}>{walkIn.error}</Text>
+            )}
+            {!selectedBiz?.partner?.acceptingBookings && selectedBiz?.partner?.enabled && selectedBiz?.partner?.supportsCodeVerify !== false
+              && !(walkIn?.code && walkIn.businessId === selectedBiz?._id) && (
               <TouchableOpacity
-                style={[s.modalBtn, { backgroundColor: '#16A34A', marginBottom: 10, flex: 0 }]}
+                style={[s.modalBtn, { backgroundColor: '#16A34A' }]}
                 activeOpacity={0.85}
-                onPress={async () => {
-                  try {
-                    const token = await SecureStore.getItemAsync('userToken');
-                    const res = await axios.post(
-                      `${API_URL}/bookings/codes`,
-                      { business_id: selectedBiz._id },
-                      { headers: token ? { 'x-auth-token': token } : {} }
-                    );
-                    Toast.show({
-                      type: 'success',
-                      text1: `Check-in Code: ${res.data.code}`,
-                      text2: 'Show this 6-digit code at the counter (no SMS).',
-                      visibilityTime: 8000,
-                    });
-                  } catch (err: any) {
-                    Toast.show({ type: 'error', text1: 'Could not get code', text2: err.response?.data?.msg || 'Please log in first.' });
-                  }
-                }}
+                disabled={walkInBusy}
+                onPress={() => getWalkInCode(selectedBiz._id)}
               >
-                <Ionicons name="pricetag" size={18} color="#FFFFFF" />
+                {walkInBusy ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="pricetag" size={18} color="#FFFFFF" />}
                 <Text style={s.modalBtnText}>Get Discount Code</Text>
               </TouchableOpacity>
             )}
 
-            {/* Action buttons */}
+            {/* Secondary actions: equal width, one row */}
             <View style={s.modalActions}>
-              {selectedBiz?.phone ? (
+              {!!selectedBiz?.partner?.enabled && (
                 <TouchableOpacity
-                  style={[s.modalBtn, { backgroundColor: '#2563EB' }]}
-                  activeOpacity={0.8}
+                  style={s.modalAction}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    const params = { businessId: String(selectedBiz._id), businessName: selectedBiz.name || '' };
+                    setSelectedBiz(null);
+                    router.push({ pathname: '/my-bookings' as any, params });
+                  }}
+                >
+                  <Ionicons name="calendar-outline" size={17} color="#1D4ED8" />
+                  <Text style={s.modalActionText} numberOfLines={1}>My bookings</Text>
+                </TouchableOpacity>
+              )}
+              {!!selectedBiz?.phone && (
+                <TouchableOpacity
+                  style={s.modalAction}
+                  activeOpacity={0.7}
                   onPress={() => {
                     const clean = String(selectedBiz.phone).replace(/\s+/g, '');
                     Linking.openURL(`tel:${clean}`).catch(() => comingSoon());
                   }}
                 >
-                  <Ionicons name="call" size={18} color="#FFFFFF" />
-                  <Text style={s.modalBtnText}>Call Shop</Text>
+                  <Ionicons name="call-outline" size={17} color="#1D4ED8" />
+                  <Text style={s.modalActionText} numberOfLines={1}>Call</Text>
                 </TouchableOpacity>
-              ) : null}
-
-              {selectedBiz?.whatsapp || selectedBiz?.phone ? (
+              )}
+              {!!(selectedBiz?.whatsapp || selectedBiz?.phone) && (
                 <TouchableOpacity
-                  style={[s.modalBtn, { backgroundColor: '#16A34A' }]}
-                  activeOpacity={0.8}
+                  style={s.modalAction}
+                  activeOpacity={0.7}
                   onPress={() => {
                     const num = String(selectedBiz.whatsapp || selectedBiz.phone).replace(/\D+/g, '');
                     Linking.openURL(`https://wa.me/${num.length === 10 ? '91' + num : num}`).catch(() => comingSoon());
                   }}
                 >
-                  <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
-                  <Text style={s.modalBtnText}>WhatsApp</Text>
+                  <Ionicons name="logo-whatsapp" size={17} color="#16A34A" />
+                  <Text style={s.modalActionText} numberOfLines={1}>WhatsApp</Text>
                 </TouchableOpacity>
-              ) : null}
+              )}
             </View>
           </View>
         </View>
@@ -648,8 +697,10 @@ const s = StyleSheet.create({
   photoBadge: { position: 'absolute', bottom: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(15,23,42,0.75)', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
   photoBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
 
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '85%' },
+  // No dark backdrop: it slid up together with the sheet and looked like a black shadow
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: '#CBD5E1', paddingHorizontal: 20, paddingTop: 10, maxHeight: '85%' },
+  modalHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', marginBottom: 14 },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   modalTitle: { fontSize: 20, fontWeight: '900', color: '#0F172A' },
   modalSub: { fontSize: 13, color: '#64748B', marginTop: 2, fontWeight: '500' },
@@ -660,9 +711,18 @@ const s = StyleSheet.create({
   modalOffer: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEF3C7', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, marginBottom: 12 },
   modalOfferText: { color: '#92400E', fontWeight: '800', fontSize: 13.5 },
   modalDesc: { fontSize: 14, color: '#334155', lineHeight: 20, marginBottom: 16 },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  modalBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 14 },
+  modalActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  modalAction: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 46, paddingHorizontal: 6, borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#FFFFFF' },
+  modalActionText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: '#0F172A' },
+  modalNote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: '#F1F5F9' },
+  modalNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: '#334155', fontWeight: '600' },
+  modalError: { marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', color: '#B91C1C', fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  modalBtn: { marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: 14 },
   modalBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  myBookings: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: 12, marginBottom: 14 },
+  myBookingsIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
+  myBookingsTitle: { fontSize: 14.5, fontWeight: '800', color: '#0F172A' },
+  myBookingsSub: { fontSize: 12.5, color: '#64748B', marginTop: 1 },
   listCta: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#93C5FD', backgroundColor: '#F8FAFF', borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 2 },
   listCtaText: { color: '#1E40AF', fontWeight: '800', fontSize: 13.5 },
 

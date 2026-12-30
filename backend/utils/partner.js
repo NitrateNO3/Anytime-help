@@ -11,7 +11,7 @@ const PartnerCode = require('../models/PartnerCode');
 const { runUnscoped } = require('./areaContext');
 const { sendPushNotifications } = require('./push');
 
-const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours from when the code was made
 const ACCESS_LEVELS = ['verify', 'bookings', 'admin'];
 // Review logins with a public fixed OTP: must never open a real partner
 const TEST_PHONES = ['9999999999', '8888888888'];
@@ -300,9 +300,14 @@ async function customerDetails(user, loginPhone) {
   };
 }
 
-// New code for this resident at this partner; any earlier one stops working
+// The live code of this resident for this booking (or walk-in) at this partner.
+// Opening it again gives the same code with its original expiry; a new one is
+// made only when there is none, or when it was made for another family member.
 async function issueCode({ business, user, booking, customer }) {
-  await PartnerCode.deleteMany({ business: business._id, user: user._id, status: 'active' });
+  const own = { business: business._id, user: user._id, booking: booking ? booking._id : null, status: 'active' };
+  const live = await PartnerCode.findOne({ ...own, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).lean();
+  if (live && live.customer.name === customer.name && live.customer.phone === customer.phone) return live;
+  await PartnerCode.deleteMany(own);
   for (let i = 0; i < 5; i++) {
     try {
       return await PartnerCode.create({

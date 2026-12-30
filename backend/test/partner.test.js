@@ -150,7 +150,8 @@ test('shop: code, server-side discount, one use only', async () => {
   assert.equal((await api('POST', '/bookings/codes', { token: T.neha, body: { business_id: id.plain } })).status, 404, 'not a partner');
   const first = await ok('POST', '/bookings/codes', { token: T.neha, body: { business_id: id.shop } });
   const c = await ok('POST', '/bookings/codes', { token: T.neha, body: { business_id: id.shop } });
-  if (first.code !== c.code) assert.equal((await api('POST', `/partner/${id.shop}/verify`, { token: T.manoj, body: { code: first.code } })).status, 404, 'old code replaced');
+  assert.deepEqual(c, first, 'opening the code again shows the same one, with the same expiry');
+  assert.ok(Math.abs(new Date(c.expires_at) - Date.now() - 24 * 36e5) < 60000, 'valid for 24 hours');
   assert.equal((await api('POST', `/partner/${id.hosp}/verify`, { token: T.doc, body: { code: c.code } })).status, 404, 'code of another partner');
 
   const v = await ok('POST', `/partner/${id.shop}/verify`, { token: T.manoj, body: { code: `${c.code.slice(0, 3)} ${c.code.slice(3)}` } });
@@ -186,7 +187,9 @@ test('expired codes, mismatch and guessing', async () => {
   let c = await get();
   await mongoose.connection.db.collection('partnercodes').updateOne({ _id: new mongoose.Types.ObjectId(c.id) }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
   assert.equal((await verify(c.code)).status, 404);
+  const expiredId = c.id;
   c = await get();
+  assert.notEqual(c.id, expiredId, 'a new code after the old one expires');
   await ok('POST', `/partner/${id.shop}/verify/mismatch`, { token: T.manoj, body: { code: c.code } });
   assert.equal((await verify(c.code)).status, 404);
   assert.equal((await verify({ $gt: '' })).status, 400, 'query injection');
