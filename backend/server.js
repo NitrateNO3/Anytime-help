@@ -149,6 +149,12 @@ app.use('/api/bookings', require('./routes/bookings')); // Residents: appointmen
 app.use('/api/member-fees', require('./routes/memberFees'));
 app.use('/api/updates', require('./routes/updates'));
 
+// Health check: startedAt changes on every restart, so it shows when a deploy went live
+const startedAt = new Date().toISOString();
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', startedAt });
+});
+
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
