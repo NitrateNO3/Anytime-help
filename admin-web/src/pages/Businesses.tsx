@@ -2,10 +2,11 @@ import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { 
   Store, Plus, Trash2, Edit2, Search, RotateCcw, X, 
-  MapPin, Globe, Phone, Star, Tag, UploadCloud, ImageIcon, Eye
+  MapPin, Globe, Phone, Star, Tag, UploadCloud, ImageIcon, Eye, KeyRound
 } from 'lucide-react';
 import '../styles/glass.css';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../components/ConfirmDialog';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.anytimehelp.co.in/api';
 
@@ -294,6 +295,33 @@ export default function Businesses() {
     }
   };
 
+  // Older listings have no partner login: sending the phone creates it
+  const [enablingId, setEnablingId] = useState<string | null>(null);
+  const handleEnablePartner = async (biz: Business) => {
+    const cleanPhone = normalizePhone10(biz.phone || '');
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      toast.error('Add a valid 10-digit mobile number first');
+      handleOpenEdit(biz);
+      return;
+    }
+    const ok = await confirmDialog({
+      title: 'Enable partner login?',
+      message: `The owner of "${biz.name}" will be able to log in to the staff app with ${cleanPhone}, add services and turn on bookings. Check that this number belongs to the owner.`,
+      confirmText: 'Enable',
+    });
+    if (!ok) return;
+    try {
+      setEnablingId(biz._id);
+      await axios.put(`${API_URL}/businesses/${biz._id}`, { phone: cleanPhone });
+      toast.success('Partner login enabled');
+      fetchBusinesses();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Could not enable partner login');
+    } finally {
+      setEnablingId(null);
+    }
+  };
+
   // Filtered List
   const filtered = businesses.filter(biz => {
     if (search.trim()) {
@@ -417,7 +445,7 @@ export default function Businesses() {
                       ? <span className="ar-pill current"><Globe size={12} /> Universal</span>
                       : <span className="ar-pill type"><MapPin size={12} /> {biz.area?.name || 'Local area'}</span>}
                     <span className={`ar-pill ${biz.partner?.acceptingBookings ? 'live' : 'type'}`}>
-                      {biz.partner?.acceptingBookings ? 'Bookings: On' : 'Setup Pending'}
+                      {biz.partner?.acceptingBookings ? 'Bookings: On' : biz.partner?.enabled ? 'Setup Pending' : 'No partner login'}
                     </span>
                   </div>
 
@@ -428,6 +456,12 @@ export default function Businesses() {
                     {biz.rating && <span style={{ color: '#D97706', fontWeight: 700 }}><Star size={13} fill="#D97706" /> {biz.rating}</span>}
                     {biz.phone && <a href={`tel:${biz.phone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--primary)', textDecoration: 'none', fontWeight: 600 }}><Phone size={13} /> {biz.phone}</a>}
                   </div>
+
+                  {!biz.partner?.enabled && (
+                    <button className="ar-ghost" style={{ width: '100%', marginTop: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} disabled={enablingId === biz._id} onClick={() => handleEnablePartner(biz)}>
+                      <KeyRound size={14} /> {enablingId === biz._id ? 'Enabling...' : 'Enable partner login'}
+                    </button>
+                  )}
 
                   <div className="ar-footer">
                     <button className="ar-ghost" style={{ flex: 1 }} onClick={() => handleToggleStatus(biz)}>{biz.isActive ? 'Hide from app' : 'Show in app'}</button>

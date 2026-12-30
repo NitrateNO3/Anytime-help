@@ -16,6 +16,18 @@ const sendFailure = (res, err, label) => {
   res.status(500).json({ message: `Server error ${label.replace('Error ', '')}` });
 };
 
+// Businesses listed before partner logins existed have nobody who can sign in
+const hasLogin = (businessId) => PartnerMember.exists({
+  business: businessId, isActive: true, $or: [{ isOwner: true }, { access: 'admin' }],
+});
+
+// Lets this number log in as the owner (it may already be in the team)
+const makeOwner = (business, phone) => PartnerMember.findOneAndUpdate(
+  { business: business._id, phone },
+  { $set: { name: business.name, title: 'Owner', access: 'admin', isOwner: true, isActive: true } },
+  { upsert: true, setDefaultsOnInsert: true, runValidators: true }
+);
+
 // Helper to upload a list of images to S3 (no limit)
 async function processImages(imagesList) {
   if (!Array.isArray(imagesList)) return [];
@@ -188,6 +200,7 @@ router.put('/:id', auth, async (req, res) => {
     if (rating !== undefined) business.rating = rating.trim();
 
     let nextOwnerPhone = null;
+    let firstOwnerPhone = null; // older listing: same number, but no login yet
     if (phone !== undefined) {
       const trimmedPhone = String(phone).trim();
       if (!trimmedPhone) {
@@ -200,6 +213,9 @@ router.put('/:id', auth, async (req, res) => {
         business.phone = nextOwnerPhone;
       } else {
         business.phone = existingClean || trimmedPhone;
+        if (!(await hasLogin(business._id))) {
+          firstOwnerPhone = await assertUniqueBusinessPhone(trimmedPhone, { excludeBusinessId: business._id });
+        }
       }
     }
     if (whatsapp !== undefined) business.whatsapp = whatsapp.trim();
@@ -207,8 +223,12 @@ router.put('/:id', auth, async (req, res) => {
     if (sortOrder !== undefined) business.sortOrder = Number(sortOrder) || 0;
 
     if (!business.partner) business.partner = {};
-    if (!business.partner.enabled) business.partner.enabled = true;
-    if (!business.partner.partner_id) business.partner.partner_id = await nextNumber('AHP');
+    // Only together with the phone, which gives the owner a login. Just hiding or
+    // showing an older listing must not turn it into a partner nobody can open.
+    if (phone !== undefined) {
+      if (!business.partner.enabled) business.partner.enabled = true;
+      if (!business.partner.partner_id) business.partner.partner_id = await nextNumber('AHP');
+    }
 
     if (images !== undefined) {
       const uploadedImages = await processImages(images);
@@ -232,6 +252,7 @@ router.put('/:id', auth, async (req, res) => {
     if (req.body.partner) await applyPartnerConfig(business, req.body.partner);
 
     await business.save();
+    if (firstOwnerPhone) await makeOwner(business, firstOwnerPhone);
     if (nextOwnerPhone) {
       const ownerMember = await PartnerMember.findOne({ business: business._id, isOwner: true });
       if (ownerMember) {
@@ -244,15 +265,7 @@ router.put('/:id', auth, async (req, res) => {
         ownerMember.pendingOtpAttempts = 0;
         await ownerMember.save();
       } else {
-        await PartnerMember.create({
-          business: business._id,
-          phone: nextOwnerPhone,
-          name: business.name,
-          title: 'Owner',
-          access: 'admin',
-          isOwner: true,
-          isActive: true,
-        });
+        await makeOwner(business, nextOwnerPhone);
       }
     }
     const populated = await Business.findById(business._id).populate('area', 'name city').lean();
