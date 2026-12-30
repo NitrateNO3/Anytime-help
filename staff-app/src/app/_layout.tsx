@@ -139,11 +139,17 @@ export default function RootLayout() {
     const setupPushNotifications = async () => {
       try {
         const token = await SecureStore.getItemAsync('userToken');
+        const userDataStr = await SecureStore.getItemAsync('userData');
+        const storedRole = userDataStr ? JSON.parse(userDataStr)?.role : null;
         if (token) {
           const { registerForPushNotificationsAsync, sendPushTokenToBackend, clearAppBadge } = await import('../services/pushNotifications');
           const pushToken = await registerForPushNotificationsAsync();
           if (pushToken) {
-            await sendPushTokenToBackend(pushToken);
+            if (storedRole === 'Partner') {
+              await axios.put(`${API_URL}/api/partner/push-token`, { token: pushToken }, { headers: { 'x-auth-token': token } }).catch(() => {});
+            } else {
+              await sendPushTokenToBackend(pushToken);
+            }
           }
           await clearAppBadge();
         }
@@ -172,7 +178,14 @@ export default function RootLayout() {
           console.error('Error reading userData for notification tap:', e);
         }
 
-        if (!storedUser || storedUser.role !== 'Staff') return;
+        if (!storedUser) return;
+        if (storedUser.role === 'Partner') {
+          if (type === 'partner_new_booking' || type === 'partner_booking_cancelled') {
+            setTimeout(() => router.replace('/partner' as any), 400);
+          }
+          return;
+        }
+        if (storedUser.role !== 'Staff') return;
 
         // Staff working in several areas: switch to the target area first
         if (data.areaId && String(data.areaId) !== String(storedUser.area_id || '')) {
@@ -306,6 +319,7 @@ export default function RootLayout() {
             <Stack.Screen name="index" />
             <Stack.Screen name="login" options={{ animation: 'fade', animationDuration: 200 }} />
             <Stack.Screen name="staff" options={{ animation: 'fade', animationDuration: 200 }} />
+            <Stack.Screen name="partner" options={{ animation: 'fade', animationDuration: 200 }} />
             <Stack.Screen name="staff-select-area" />
             <Stack.Screen name="task-details" />
             <Stack.Screen name="updates" />

@@ -7,7 +7,7 @@ const auth = require('../middleware/auth');
 const { runUnscoped } = require('../utils/areaContext');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const PartnerMember = require('../models/PartnerMember');
-const { applyPartnerConfig, addMember, findMember, updateMember, memberView } = require('../utils/partner');
+const { applyPartnerConfig, assertUniqueBusinessPhone, phone10, nextNumber, addMember, findMember, updateMember, memberView } = require('../utils/partner');
 
 // Errors about what was typed are shown as they are; the rest stay generic
 const sendFailure = (res, err, label) => {
@@ -102,6 +102,11 @@ router.post('/', auth, async (req, res) => {
       return res.status(400).json({ message: 'Business name is required' });
     }
 
+    if (!phone || !String(phone).trim()) {
+      return res.status(400).json({ message: 'Business phone number is required' });
+    }
+    const cleanPhone = await assertUniqueBusinessPhone(phone);
+
     const isValidArea = area && area !== 'undefined' && area !== 'null' && mongoose.Types.ObjectId.isValid(area);
     const universal = isUniversal === true || isUniversal === 'true' || !isValidArea;
     const rawImages = Array.isArray(images) ? images : (image ? [image] : []);
@@ -114,7 +119,7 @@ router.post('/', auth, async (req, res) => {
       offer: (offer || '').trim(),
       km: (km || '').trim(),
       rating: (rating || '4.5').trim(),
-      phone: (phone || '').trim(),
+      phone: cleanPhone,
       whatsapp: (whatsapp || '').trim(),
       image: uploadedImages[0] || '',
       images: uploadedImages,
@@ -122,10 +127,31 @@ router.post('/', auth, async (req, res) => {
       isUniversal: universal,
       isActive: true,
       sortOrder: Number(sortOrder) || 0,
+      partner: {
+        enabled: true,
+        type: 'shop',
+        partner_id: await nextNumber('AHP'),
+        acceptingBookings: false,
+        supportsCodeVerify: true,
+        bookingMode: 'time_slot',
+        slotDurationMin: 30,
+        workingHours: { open: '09:00', close: '21:00', closedDays: [] },
+        services: [],
+      },
     });
     if (req.body.partner) await applyPartnerConfig(business, req.body.partner);
 
     const saved = await business.save();
+    // Auto-create the business owner's login record using the registered phone
+    await PartnerMember.create({
+      business: saved._id,
+      phone: cleanPhone,
+      name: saved.name,
+      title: 'Owner',
+      access: 'admin',
+      isOwner: true,
+      isActive: true,
+    });
     const populated = await Business.findById(saved._id).populate('area', 'name city').lean();
 
     res.status(201).json(populated);
@@ -160,10 +186,29 @@ router.put('/:id', auth, async (req, res) => {
     if (offer !== undefined) business.offer = offer.trim();
     if (km !== undefined) business.km = km.trim();
     if (rating !== undefined) business.rating = rating.trim();
-    if (phone !== undefined) business.phone = phone.trim();
+
+    let nextOwnerPhone = null;
+    if (phone !== undefined) {
+      const trimmedPhone = String(phone).trim();
+      if (!trimmedPhone) {
+        return res.status(400).json({ message: 'Business phone number is required' });
+      }
+      const existingClean = phone10(business.phone || '');
+      const incomingClean = phone10(trimmedPhone);
+      if (incomingClean !== existingClean) {
+        nextOwnerPhone = await assertUniqueBusinessPhone(trimmedPhone, { excludeBusinessId: business._id });
+        business.phone = nextOwnerPhone;
+      } else {
+        business.phone = existingClean || trimmedPhone;
+      }
+    }
     if (whatsapp !== undefined) business.whatsapp = whatsapp.trim();
     if (isActive !== undefined) business.isActive = Boolean(isActive);
     if (sortOrder !== undefined) business.sortOrder = Number(sortOrder) || 0;
+
+    if (!business.partner) business.partner = {};
+    if (!business.partner.enabled) business.partner.enabled = true;
+    if (!business.partner.partner_id) business.partner.partner_id = await nextNumber('AHP');
 
     if (images !== undefined) {
       const uploadedImages = await processImages(images);
@@ -187,6 +232,29 @@ router.put('/:id', auth, async (req, res) => {
     if (req.body.partner) await applyPartnerConfig(business, req.body.partner);
 
     await business.save();
+    if (nextOwnerPhone) {
+      const ownerMember = await PartnerMember.findOne({ business: business._id, isOwner: true });
+      if (ownerMember) {
+        ownerMember.phone = nextOwnerPhone;
+        ownerMember.name = business.name;
+        ownerMember.isActive = true;
+        ownerMember.pendingPhone = '';
+        ownerMember.pendingOtp = '';
+        ownerMember.pendingOtpExpires = null;
+        ownerMember.pendingOtpAttempts = 0;
+        await ownerMember.save();
+      } else {
+        await PartnerMember.create({
+          business: business._id,
+          phone: nextOwnerPhone,
+          name: business.name,
+          title: 'Owner',
+          access: 'admin',
+          isOwner: true,
+          isActive: true,
+        });
+      }
+    }
     const populated = await Business.findById(business._id).populate('area', 'name city').lean();
 
     res.json(populated);

@@ -15,6 +15,10 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const ACCESS_LEVELS = ['verify', 'bookings', 'admin'];
 // Review logins with a public fixed OTP: must never open a real partner
 const TEST_PHONES = ['9999999999', '8888888888'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SLOT_DURATIONS = [15, 30, 45, 60];
+const BOOKING_MODES = ['time_slot', 'time_window'];
 
 // An error whose message is safe to show to the person using the app
 const fail = (status, msg, code) => Object.assign(new Error(msg), { status, code, expose: true });
@@ -52,15 +56,89 @@ async function nextNumber(prefix) {
 
 const LIVE_PARTNER = { isActive: true, 'partner.enabled': true };
 
-// Checks the partner settings sent by the admin panel and applies them to a business
+// Checks a 10-digit Indian mobile number is valid, not a test number, and not
+// already used by another business, partner member, or society Staff account.
+async function assertUniqueBusinessPhone(rawPhone, { excludeBusinessId = null, excludeMemberId = null } = {}) {
+  const phone = phone10(rawPhone);
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    throw fail(400, 'Enter a valid 10-digit mobile number');
+  }
+  if (TEST_PHONES.includes(phone)) {
+    throw fail(400, 'Reserved test phone numbers cannot be used for a business');
+  }
+
+  const memberFilter = { phone };
+  if (excludeBusinessId) memberFilter.business = { $ne: excludeBusinessId };
+  if (excludeMemberId) memberFilter._id = { $ne: excludeMemberId };
+  const existingMember = await PartnerMember.findOne(memberFilter).select('business').lean();
+  if (existingMember) {
+    throw fail(409, 'This phone number is already registered with another business', 'PHONE_EXISTS');
+  }
+
+  const businessFilter = {
+    $or: [{ phone }, { phone: `+91${phone}` }, { phone: `91${phone}` }],
+  };
+  if (excludeBusinessId) businessFilter._id = { $ne: excludeBusinessId };
+  const existingBusiness = await Business.findOne(businessFilter).select('_id').lean();
+  if (existingBusiness) {
+    throw fail(409, 'This phone number is already registered with another business', 'PHONE_EXISTS');
+  }
+
+  // Prevent colliding with a society Staff account on the shared staff-app login screen
+  const existingStaff = await runUnscoped(() => User.findOne({
+    role: 'Staff',
+    $or: [{ phone_number: phone }, { phone_number: `+91${phone}` }, { phone_number: `91${phone}` }],
+  }).select('_id').lean());
+  if (existingStaff) {
+    throw fail(409, 'This phone number is already registered to a staff account', 'PHONE_IS_STAFF');
+  }
+
+  return phone;
+}
+
+// Checks the partner settings sent by the admin panel or business owner and applies them
 async function applyPartnerConfig(business, input) {
-  const p = business.partner;
+  const p = business.partner || (business.partner = {});
   if (input.type !== undefined) {
-    if (!['hospital', 'shop'].includes(input.type)) throw fail(400, 'Partner type must be hospital or shop');
-    p.type = input.type;
+    p.type = str(input.type, 40) || 'shop';
   }
   if (input.branch !== undefined) p.branch = str(input.branch, 120);
   if (input.hours !== undefined) p.hours = str(input.hours, 120);
+  if (input.acceptingBookings !== undefined) {
+    p.acceptingBookings = input.acceptingBookings === true || input.acceptingBookings === 'true';
+  }
+  if (input.supportsCodeVerify !== undefined) {
+    p.supportsCodeVerify = input.supportsCodeVerify === true || input.supportsCodeVerify === 'true';
+  }
+  if (input.bookingMode !== undefined) {
+    if (!BOOKING_MODES.includes(input.bookingMode)) {
+      throw fail(400, 'Booking mode must be time_slot or time_window');
+    }
+    p.bookingMode = input.bookingMode;
+  }
+  if (input.slotDurationMin !== undefined) {
+    const dur = Number(input.slotDurationMin);
+    if (!SLOT_DURATIONS.includes(dur)) {
+      throw fail(400, 'Slot duration must be 15, 30, 45, or 60 minutes');
+    }
+    p.slotDurationMin = dur;
+  }
+  if (input.workingHours !== undefined && input.workingHours && typeof input.workingHours === 'object') {
+    const wh = input.workingHours;
+    const current = p.workingHours || { open: '09:00', close: '21:00', closedDays: [] };
+    const open = wh.open !== undefined ? str(wh.open, 5) : (current.open || '09:00');
+    const close = wh.close !== undefined ? str(wh.close, 5) : (current.close || '21:00');
+    if (!TIME_RE.test(open) || !TIME_RE.test(close)) {
+      throw fail(400, 'Opening and closing times must be in HH:MM format');
+    }
+    if (open >= close) {
+      throw fail(400, 'Closing time must be after opening time');
+    }
+    const closedDays = Array.isArray(wh.closedDays)
+      ? [...new Set(wh.closedDays.map((d) => str(d, 10)).filter((d) => DAYS.includes(d)))]
+      : (current.closedDays || []);
+    p.workingHours = { open, close, closedDays };
+  }
   if (input.departments !== undefined) {
     if (!Array.isArray(input.departments)) throw fail(400, 'Departments must be a list');
     p.departments = [...new Set(input.departments.map((d) => str(d, 80)).filter(Boolean))];
@@ -69,36 +147,68 @@ async function applyPartnerConfig(business, input) {
     if (!Array.isArray(input.services)) throw fail(400, 'Services must be a list');
     p.services = input.services.map((s) => {
       const name = str(s && s.name, 80);
-      const pct = Number(s && s.pct);
+      const pct = s && s.pct !== undefined && s.pct !== '' ? Number(s.pct) : 0;
       const amount = Number((s && s.amount) || 0);
       const min_bill = Number((s && s.min_bill) || 0);
+      const duration_min = s && s.duration_min !== undefined && s.duration_min !== '' ? Number(s.duration_min) : 30;
       if (!name) throw fail(400, 'Every service needs a name');
-      if (!(pct > 0 && pct <= 100)) throw fail(400, `${name}: discount must be between 1 and 100%`);
+      if (!(pct >= 0 && pct <= 100)) throw fail(400, `${name}: discount must be between 0 and 100%`);
       if (!(amount >= 0) || !(min_bill >= 0)) throw fail(400, `${name}: amounts cannot be negative`);
-      return { ...(validId(s._id) ? { _id: s._id } : {}), name, pct, amount, min_bill };
+      if (!(duration_min >= 5 && duration_min <= 480)) throw fail(400, `${name}: duration must be between 5 and 480 minutes`);
+      return { ...(validId(s._id) ? { _id: s._id } : {}), name, pct, amount, min_bill, duration_min };
     });
   }
   if (input.enabled !== undefined) p.enabled = input.enabled === true || input.enabled === 'true';
-  if (p.enabled) {
-    if (!p.type) throw fail(400, 'Choose hospital or shop');
-    if (!p.services.length) throw fail(400, 'Add at least one service with a discount');
-    if (p.type === 'hospital' && !p.departments.length) throw fail(400, 'Add at least one department');
-    if (!p.partner_id) p.partner_id = await nextNumber('AHP');
+  if (p.enabled && !p.partner_id) {
+    p.partner_id = await nextNumber('AHP');
   }
 }
 
-const partnerView = (b) => ({
-  id: String(b._id),
-  name: b.name,
-  image: b.image || '',
-  offer: b.offer || '',
-  type: b.partner.type,
-  partner_id: b.partner.partner_id,
-  branch: b.partner.branch || '',
-  hours: b.partner.hours || '',
-  departments: b.partner.departments || [],
-  services: (b.partner.services || []).map((s) => ({ id: String(s._id), name: s.name, amount: s.amount, pct: s.pct, min_bill: s.min_bill })),
-});
+const partnerView = (b) => {
+  const p = b.partner || {};
+  const wh = p.workingHours || {};
+  return {
+    id: String(b._id),
+    name: b.name,
+    category: b.category || 'Services',
+    meta: b.meta || '',
+    km: b.km || '',
+    phone: b.phone || '',
+    whatsapp: b.whatsapp || '',
+    image: b.image || '',
+    images: Array.isArray(b.images) ? b.images : (b.image ? [b.image] : []),
+    offer: b.offer || '',
+    // Read-only Super Admin fields returned for display only
+    rating: b.rating || '4.5',
+    area: b.area && b.area.name ? b.area.name : '',
+    isUniversal: Boolean(b.isUniversal),
+    isActive: b.isActive !== false,
+    sortOrder: Number(b.sortOrder) || 0,
+    // Partner config
+    type: p.type || 'shop',
+    partner_id: p.partner_id || '',
+    acceptingBookings: Boolean(p.acceptingBookings),
+    supportsCodeVerify: p.supportsCodeVerify !== false,
+    bookingMode: p.bookingMode || 'time_slot',
+    slotDurationMin: p.slotDurationMin || 30,
+    workingHours: {
+      open: wh.open || '09:00',
+      close: wh.close || '21:00',
+      closedDays: Array.isArray(wh.closedDays) ? wh.closedDays : [],
+    },
+    branch: p.branch || '',
+    hours: p.hours || '',
+    departments: p.departments || [],
+    services: (p.services || []).map((s) => ({
+      id: String(s._id),
+      name: s.name,
+      amount: s.amount || 0,
+      duration_min: s.duration_min || 30,
+      pct: s.pct || 0,
+      min_bill: s.min_bill || 0,
+    })),
+  };
+};
 
 /* ------------------------------ Members ------------------------------ */
 
@@ -268,6 +378,24 @@ function parseSlot(value) {
   return slot;
 }
 
+// Validates a slot against the business's configured workingHours and closedDays (in IST)
+function validateSlotForBusiness(business, slot) {
+  const p = business && business.partner;
+  if (!p || !p.workingHours) return;
+  const { open = '09:00', close = '21:00', closedDays = [] } = p.workingHours;
+  const ist = new Date(slot.getTime() + IST);
+  const dayName = DAYS[ist.getUTCDay()];
+  if (Array.isArray(closedDays) && closedDays.includes(dayName)) {
+    throw fail(400, `${business.name} is closed on ${dayName}s. Please pick another day.`);
+  }
+  const hh = String(ist.getUTCHours()).padStart(2, '0');
+  const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+  const hhmm = `${hh}:${mm}`;
+  if (hhmm < open || hhmm >= close) {
+    throw fail(400, `Please choose a time between ${open} and ${close}`);
+  }
+}
+
 // Last handler of the partner routers
 function sendError(err, req, res, next) {
   if (res.headersSent) return next(err);
@@ -277,8 +405,8 @@ function sendError(err, req, res, next) {
 }
 
 module.exports = {
-  LIVE_PARTNER, Business, fail, str, validId, phone10, dayStart, monthStart, formatSlot, nextNumber, parseSlot,
-  applyPartnerConfig, partnerView, memberView, workspacesFor, addMember, findMember, updateMember, assertOtherAdmin,
+  LIVE_PARTNER, TEST_PHONES, DAYS, SLOT_DURATIONS, BOOKING_MODES, Business, fail, str, validId, phone10, dayStart, monthStart, formatSlot, nextNumber, parseSlot, validateSlotForBusiness,
+  assertUniqueBusinessPhone, applyPartnerConfig, partnerView, memberView, workspacesFor, addMember, findMember, updateMember, assertOtherAdmin,
   customerDetails, issueCode, dropCodesOfBooking, closeResidentAccount, notifyResident, notifyPartner,
   bookingView, recordView, sendError,
 };
