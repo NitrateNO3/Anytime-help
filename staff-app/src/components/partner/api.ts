@@ -99,6 +99,7 @@ export type PartnerTeamMember = {
   title: string;
   access: 'verify' | 'bookings' | 'admin';
   is_active: boolean;
+  is_owner?: boolean;
   phone: string;
   is_me?: boolean;
 };

@@ -50,6 +50,7 @@ export default function PartnerDashboardScreen() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [business, setBusiness] = useState<PartnerBusiness | null>(null);
+  const [me, setMe] = useState<PartnerTeamMember | null>(null);
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -73,7 +74,11 @@ export default function PartnerDashboardScreen() {
   const [team, setTeam] = useState<PartnerTeamMember[]>([]);
   const [memberName, setMemberName] = useState('');
   const [memberPhone, setMemberPhone] = useState('');
-  const [memberAccess, setMemberAccess] = useState<'verify' | 'bookings' | 'admin'>('verify');
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [editMemberName, setEditMemberName] = useState('');
+  const [editMemberPhone, setEditMemberPhone] = useState('');
+
+  const isOwnerAdmin = me?.access === 'admin';
 
   const preset = getCategoryPreset(business?.category);
 
@@ -90,8 +95,9 @@ export default function PartnerDashboardScreen() {
         id = first.id;
         setBusinessId(id);
       }
-      const data = await partnerRequest<{ business: PartnerBusiness; stats: PartnerStats }>('get', `/${id}`);
+      const data = await partnerRequest<{ business: PartnerBusiness; me: PartnerTeamMember; stats: PartnerStats }>('get', `/${id}`);
       setBusiness(data.business);
+      setMe(data.me || null);
       setProblem('');
       setStats(data.stats);
 
@@ -204,11 +210,16 @@ export default function PartnerDashboardScreen() {
 
   const addTeamMember = async () => {
     if (!businessId) return;
+    if (!memberName.trim() || !memberPhone.trim()) {
+      Toast.show({ type: 'error', text1: 'Name and phone required', text2: 'Enter both name and 10-digit mobile number.' });
+      return;
+    }
     try {
       await partnerRequest('post', `/${businessId}/team`, {
         name: memberName.trim(),
         phone: memberPhone.trim(),
-        access: memberAccess,
+        title: 'Staff',
+        access: 'bookings',
       });
       setMemberName('');
       setMemberPhone('');
@@ -216,6 +227,31 @@ export default function PartnerDashboardScreen() {
       Toast.show({ type: 'success', text1: 'Team member added' });
     } catch (err: any) {
       Toast.show({ type: 'error', text1: 'Error', text2: err.response?.data?.msg || 'Could not add member.' });
+    }
+  };
+
+  const startEditMember = (m: PartnerTeamMember) => {
+    setEditingMemberId(m.id);
+    setEditMemberName(m.name);
+    setEditMemberPhone(m.phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''));
+  };
+
+  const saveEditMember = async () => {
+    if (!businessId || !editingMemberId) return;
+    if (!editMemberName.trim() || !editMemberPhone.trim()) {
+      Toast.show({ type: 'error', text1: 'Name and phone required' });
+      return;
+    }
+    try {
+      await partnerRequest('put', `/${businessId}/team/${editingMemberId}`, {
+        name: editMemberName.trim(),
+        phone: editMemberPhone.trim(),
+      });
+      setEditingMemberId(null);
+      loadTeam();
+      Toast.show({ type: 'success', text1: 'Team member updated' });
+    } catch (err: any) {
+      Toast.show({ type: 'error', text1: 'Could not update', text2: err.response?.data?.msg || 'Try again.' });
     }
   };
 
@@ -347,9 +383,13 @@ export default function PartnerDashboardScreen() {
   );
 
   const menu: { title: string; sub: string; icon: IconName; onPress: () => void }[] = [
-    { title: 'Business profile', sub: 'Photos, category, offer and contact', icon: 'storefront-outline', onPress: () => setShowProfile(true) },
+    ...(isOwnerAdmin
+      ? [{ title: 'Business profile', sub: 'Photos, category, offer and contact', icon: 'storefront-outline' as IconName, onPress: () => setShowProfile(true) }]
+      : []),
     { title: `${preset.booking} settings`, sub: `Hours, slots and ${preset.servicePlural.toLowerCase()}`, icon: 'calendar-outline', onPress: () => setShowSettings(true) },
-    { title: 'Team members', sub: 'Give reception or helpers access', icon: 'people-outline', onPress: () => { loadTeam(); setShowTeam(true); } },
+    ...(isOwnerAdmin
+      ? [{ title: 'Team members', sub: 'View, add, edit or remove staff', icon: 'people-outline' as IconName, onPress: () => { loadTeam(); setShowTeam(true); } }]
+      : []),
   ];
 
   return (
@@ -585,33 +625,51 @@ export default function PartnerDashboardScreen() {
         </View>
       </Sheet>
 
-      <FullScreenModal visible={showTeam} title="Team members" subtitle="People who can use this dashboard" onClose={() => setShowTeam(false)}>
-        {team.map((m) => (
-          <Card key={m.id} style={s.rowTop}>
-            <Avatar name={m.name} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.rowTitle} numberOfLines={1}>{m.name}{m.is_me ? ' (You)' : ''}</Text>
-              <Text style={s.rowSub}>{m.phone}</Text>
-            </View>
-            <Pill label={ACCESS_LABEL[m.access] || m.access} color={P.primary} bg={P.primarySoft} />
-            {!m.is_me && (
-              <TouchableOpacity onPress={() => removeTeamMember(m.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${m.name}`} style={s.removeBtn}>
-                <Ionicons name="trash-outline" size={18} color={P.danger} />
-              </TouchableOpacity>
-            )}
-          </Card>
-        ))}
-        <FormSection title="Add a member" sub="They log in with this mobile number.">
+      <FullScreenModal visible={showTeam} title="Team members" subtitle="People who can use this dashboard" onClose={() => { setEditingMemberId(null); setShowTeam(false); }}>
+        {team.map((m) => {
+          const isEditing = editingMemberId === m.id;
+          return (
+            <Card key={m.id} style={{ gap: 10 }}>
+              {isEditing ? (
+                <>
+                  <Field label="Name" icon="person-outline" value={editMemberName} onChangeText={setEditMemberName} placeholder="Full name" />
+                  <Field label="Mobile number" icon="call-outline" value={editMemberPhone} onChangeText={setEditMemberPhone} keyboardType="phone-pad" maxLength={10} placeholder="10-digit number" />
+                  <View style={s.actions}>
+                    <Button label="Cancel" kind="soft" compact onPress={() => setEditingMemberId(null)} style={{ flex: 1 }} />
+                    <Button label="Save" compact onPress={saveEditMember} style={{ flex: 1 }} />
+                  </View>
+                </>
+              ) : (
+                <View style={s.rowTop}>
+                  <Avatar name={m.name} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.rowTitle} numberOfLines={1}>
+                      {m.name}{m.is_owner ? ' (Owner)' : (m.is_me ? ' (You)' : '')}
+                    </Text>
+                    <Text style={s.rowSub}>{m.phone}</Text>
+                  </View>
+                  {m.is_owner ? (
+                    <Pill label="Owner" color={P.primary} bg={P.primarySoft} />
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity onPress={() => startEditMember(m)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Edit ${m.name}`} style={[s.removeBtn, { backgroundColor: P.primarySoft }]}>
+                        <Ionicons name="create-outline" size={18} color={P.primary} />
+                      </TouchableOpacity>
+                      {!m.is_me && (
+                        <TouchableOpacity onPress={() => removeTeamMember(m.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${m.name}`} style={s.removeBtn}>
+                          <Ionicons name="trash-outline" size={18} color={P.danger} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+                </View>
+              )}
+            </Card>
+          );
+        })}
+        <FormSection title="Add a member" sub="They log in with the Partner option and this mobile number.">
           <Field label="Name" icon="person-outline" value={memberName} onChangeText={setMemberName} placeholder="Full name" />
           <Field label="Mobile number" icon="call-outline" value={memberPhone} onChangeText={setMemberPhone} keyboardType="phone-pad" maxLength={10} placeholder="10-digit number" />
-          <View>
-            <Text style={s.fieldLabel}>Access</Text>
-            <Segmented
-              options={(['verify', 'bookings', 'admin'] as const).map((a) => ({ key: a, label: ACCESS_LABEL[a] }))}
-              value={memberAccess}
-              onChange={setMemberAccess}
-            />
-          </View>
           <Button label="Add member" icon="person-add-outline" onPress={addTeamMember} />
         </FormSection>
       </FullScreenModal>

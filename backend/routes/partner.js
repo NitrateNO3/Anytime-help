@@ -268,54 +268,62 @@ router.get('/:businessId/discounts/:id', async (req, res) => {
 
 // Explicit allowlist: business owners can NEVER modify rating, area, isUniversal,
 // isActive, sortOrder, or partner.partner_id (controlled strictly by Super Admin).
-router.put('/:businessId/settings', isPartnerAdmin, async (req, res) => {
+// Partner team members (`bookings` access) can ONLY update booking settings & services;
+// storefront profile & images remain strictly Owner (`admin`) only.
+router.put('/:businessId/settings', canManageBookings, async (req, res) => {
   const business = await P.Business.findById(req.business._id);
   if (!business) throw fail(404, 'Business not found');
   const body = req.body || {};
+  const isAdmin = req.member.access === 'admin';
 
-  // Storefront fields editable by business owner
-  if (body.category !== undefined && str(body.category, 60)) business.category = str(body.category, 60);
-  if (body.offer !== undefined) business.offer = str(body.offer, 200);
-  if (body.meta !== undefined) business.meta = str(body.meta, 200);
-  if (body.km !== undefined) business.km = str(body.km, 80);
-  if (body.whatsapp !== undefined) business.whatsapp = str(body.whatsapp, 20);
+  if (isAdmin) {
+    // Storefront fields editable by business owner only
+    if (body.category !== undefined && str(body.category, 60)) business.category = str(body.category, 60);
+    if (body.offer !== undefined) business.offer = str(body.offer, 200);
+    if (body.meta !== undefined) business.meta = str(body.meta, 200);
+    if (body.km !== undefined) business.km = str(body.km, 80);
+    if (body.whatsapp !== undefined) business.whatsapp = str(body.whatsapp, 20);
 
-  // Banner & gallery photos (max 5 total: 1 cover + up to 4 gallery)
-  if (Array.isArray(body.images)) {
-    const oldImages = Array.isArray(business.images) ? business.images : [];
-    const nextImages = [];
-    for (const item of body.images.slice(0, 5)) {
-      if (typeof item === 'string' && item.startsWith('data:image')) {
-        const s3Res = await uploadToS3(item, 'businesses');
-        nextImages.push(s3Res.secure_url);
-      } else if (typeof item === 'string' && item.trim()) {
-        nextImages.push(item.trim());
+    // Banner & gallery photos (max 5 total: 1 cover + up to 4 gallery)
+    if (Array.isArray(body.images)) {
+      const oldImages = Array.isArray(business.images) ? business.images : [];
+      const nextImages = [];
+      for (const item of body.images.slice(0, 5)) {
+        if (typeof item === 'string' && item.startsWith('data:image')) {
+          const s3Res = await uploadToS3(item, 'businesses');
+          nextImages.push(s3Res.secure_url);
+        } else if (typeof item === 'string' && item.trim()) {
+          nextImages.push(item.trim());
+        }
       }
-    }
-    business.images = nextImages;
-    business.image = nextImages[0] || '';
-    // Clean up removed S3 images in the background
-    oldImages
-      .filter((url) => url && !nextImages.includes(url))
-      .forEach((url) => deleteFromS3(url).catch(() => {}));
-  } else if (typeof body.image === 'string') {
-    const prevCover = business.image;
-    if (body.image.startsWith('data:image')) {
-      const s3Res = await uploadToS3(body.image, 'businesses');
-      business.image = s3Res.secure_url;
-      const rest = (business.images || []).filter((u) => u !== prevCover);
-      business.images = [s3Res.secure_url, ...rest].slice(0, 5);
-      if (prevCover && prevCover !== s3Res.secure_url) deleteFromS3(prevCover).catch(() => {});
-    } else if (body.image === '') {
-      business.image = '';
-      business.images = (business.images || []).filter((u) => u !== prevCover);
-      if (prevCover) deleteFromS3(prevCover).catch(() => {});
+      business.images = nextImages;
+      business.image = nextImages[0] || '';
+      // Clean up removed S3 images in the background
+      oldImages
+        .filter((url) => url && !nextImages.includes(url))
+        .forEach((url) => deleteFromS3(url).catch(() => {}));
+    } else if (typeof body.image === 'string') {
+      const prevCover = business.image;
+      if (body.image.startsWith('data:image')) {
+        const s3Res = await uploadToS3(body.image, 'businesses');
+        business.image = s3Res.secure_url;
+        const rest = (business.images || []).filter((u) => u !== prevCover);
+        business.images = [s3Res.secure_url, ...rest].slice(0, 5);
+        if (prevCover && prevCover !== s3Res.secure_url) deleteFromS3(prevCover).catch(() => {});
+      } else if (body.image === '') {
+        business.image = '';
+        business.images = (business.images || []).filter((u) => u !== prevCover);
+        if (prevCover) deleteFromS3(prevCover).catch(() => {});
+      }
     }
   }
 
-  // Partner booking config & services (explicit allowlist — never partner_id or enabled)
+  // Partner booking config & services (editable by Owner and Partner Team Members)
+  const allowedPartnerKeys = isAdmin
+    ? ['acceptingBookings', 'supportsCodeVerify', 'bookingMode', 'slotDurationMin', 'workingHours', 'services', 'branch', 'hours']
+    : ['acceptingBookings', 'supportsCodeVerify', 'bookingMode', 'slotDurationMin', 'workingHours', 'services'];
   const partnerPatch = {};
-  for (const key of ['acceptingBookings', 'supportsCodeVerify', 'bookingMode', 'slotDurationMin', 'workingHours', 'services', 'branch', 'hours']) {
+  for (const key of allowedPartnerKeys) {
     if (body[key] !== undefined) partnerPatch[key] = body[key];
   }
   await P.applyPartnerConfig(business, partnerPatch);
@@ -415,6 +423,9 @@ router.post('/:businessId/team', isPartnerAdmin, async (req, res) => {
 // { name, title, access, is_active }
 router.put('/:businessId/team/:memberId', isPartnerAdmin, async (req, res) => {
   const member = await P.findMember(req.business._id, req.params.memberId);
+  if (member.isOwner && req.body && req.body.phone !== undefined && P.phone10(req.body.phone) !== member.phone) {
+    throw fail(400, 'Change the owner login phone from Edit Business Profile with OTP verification.');
+  }
   const { access, is_active } = req.body || {};
   const losesAdmin = (access !== undefined && access !== 'admin') || (is_active !== undefined && is_active !== true);
   if (member.access === 'admin' && member.isActive && losesAdmin) await P.assertOtherAdmin(member);
@@ -423,6 +434,9 @@ router.put('/:businessId/team/:memberId', isPartnerAdmin, async (req, res) => {
 
 router.delete('/:businessId/team/:memberId', isPartnerAdmin, async (req, res) => {
   const member = await P.findMember(req.business._id, req.params.memberId);
+  if (member.isOwner) {
+    throw fail(400, 'Cannot remove the business owner.');
+  }
   if (member.access === 'admin' && member.isActive) await P.assertOtherAdmin(member);
   await member.deleteOne();
   res.json({ msg: 'Removed from the team' });

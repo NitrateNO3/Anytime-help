@@ -623,7 +623,25 @@ router.post('/send-otp', async (req, res) => {
       || null;
     
     const workspaces = await workspacesFor(phone_number);
-    const partnerOnly = isPartnerOnly(req, workspaces, candidates, dbPhoneNumber);
+
+    // Explicit Staff vs Partner radio button enforcement
+    if (role === 'Partner') {
+      if (workspaces.length === 0) {
+        const isStaff = candidates.some((u) => u.role === 'Staff' && u.phone_number === dbPhoneNumber);
+        return res.status(isStaff ? 403 : 400).json({
+          msg: isStaff
+            ? 'This number is registered as Staff. Please select Staff to log in.'
+            : 'Number not registered as a business partner or team member.',
+        });
+      }
+    } else if (role === 'Staff' && req.body.partner_login !== true && workspaces.length > 0) {
+      const isStaff = candidates.some((u) => u.role === 'Staff' && u.phone_number === dbPhoneNumber);
+      if (!isStaff) {
+        return res.status(403).json({ msg: 'This number is registered as a Partner. Please select Partner to log in.' });
+      }
+    }
+
+    const partnerOnly = (role === 'Partner' && workspaces.length > 0) || isPartnerOnly(req, workspaces, candidates, dbPhoneNumber);
 
     if (!userExists && !partnerOnly) {
       // Auto-register Reviewer test accounts
@@ -772,6 +790,12 @@ router.post('/verify-otp', async (req, res) => {
     });
     
     const workspaces = await workspacesFor(phone_number);
+    if (role === 'Partner') {
+      if (workspaces.length === 0) {
+        return res.status(403).json({ msg: 'Number not registered as a business partner or team member.' });
+      }
+      return res.json(partnerSession(phone_number, workspaces));
+    }
     if (isPartnerOnly(req, workspaces, users, dbPhoneNumber)) {
       return res.json(partnerSession(phone_number, workspaces));
     }
