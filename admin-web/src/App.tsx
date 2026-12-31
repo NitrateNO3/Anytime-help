@@ -28,6 +28,7 @@ import RepHome from './rep/RepHome';
 import RepComplaints from './rep/RepComplaints';
 import RepChannel from './rep/RepChannel';
 import RepProfile from './rep/RepProfile';
+import PartnerDashboard from './partner/PartnerDashboard';
 import { areaHeaders } from './lib/area';
 import { ConfirmHost } from './components/ConfirmDialog';
 
@@ -110,6 +111,9 @@ function App() {
             <Route path="profile" element={<RepProfile />} />
             <Route path="*" element={<Navigate to="/representative" replace />} />
           </Route>
+
+          {/* Local business partners (owner only): own login and token (src/partner) */}
+          <Route path="/partner" element={<PartnerDashboard />} />
 
           <Route path="/" element={<AdminLayout />}>
             <Route index element={<IndexRedirect />} />

@@ -3,14 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import logoImg from '../assets/logo.png';
-import { Building2, Landmark, ShieldCheck, UserCog } from 'lucide-react';
+import { Building2, Landmark, ShieldCheck, Store, UserCog } from 'lucide-react';
 import RoleSelect, { type RoleOption } from '../components/RoleSelect';
 import { API_URL } from '../lib/area';
 import { friendlyError, repApi, saveRepSession } from '../rep/api';
+import { savePartnerSession } from '../partner/api';
 import './Login.css';
 
 // SuperAdmin / AreaAdmin / SubAdmin are the `portal` values of /auth/admin/*
-type Portal = 'SuperAdmin' | 'AreaAdmin' | 'SubAdmin' | 'Representative';
+type Portal = 'SuperAdmin' | 'AreaAdmin' | 'SubAdmin' | 'Representative' | 'Partner';
 
 const PORTALS: (RoleOption<Portal> & { title: string; text: string })[] = [
   { key: 'SuperAdmin', label: 'Super Admin', hint: 'Manage all areas and the platform', icon: ShieldCheck, title: 'Every area, one place.', text: 'Manage areas and their admins, officials, banners and local businesses across Anytime Help.' },
@@ -18,6 +19,8 @@ const PORTALS: (RoleOption<Portal> & { title: string; text: string })[] = [
   { key: 'SubAdmin', label: 'Sub-Admin', hint: 'Work on the sections given to you', icon: UserCog, title: 'Your sections, ready to go.', text: 'Open the sections your admin has given you and keep your area running smoothly.' },
   // Public representatives (Officials with app access) and their office team: /representative
   { key: 'Representative', label: 'Representative', hint: 'Public representatives and their office', icon: Landmark, title: 'Stay close to your ward.', text: 'See complaints in your areas, reply to residents, escalate to departments, and share updates, notices and polls.' },
+  // Local business owners ONLY (team members use the Staff App): /partner
+  { key: 'Partner', label: 'Partner', hint: 'Local business owners only', icon: Store, title: 'Run your business in one place.', text: 'Manage bookings, services, storefront photos, team members and customer check-in codes. Owner login only.' },
 ];
 
 // Account role each admin portal signs in
@@ -80,7 +83,9 @@ export default function Login() {
     try {
       const res = loginType === 'Representative'
         ? await repApi.post('/auth/send-otp', { phone_number: phone })
-        : await axios.post(`${API_URL}/auth/admin/send-otp`, { phone_number: phone, portal: loginType });
+        : loginType === 'Partner'
+          ? await axios.post(`${API_URL}/auth/send-otp`, { phone_number: phone, role: 'Partner', partner_login: true, owner_only: true })
+          : await axios.post(`${API_URL}/auth/admin/send-otp`, { phone_number: phone, portal: loginType });
       setOtpSent(true);
       setOtp('');
       setTimer(Number(res.data?.cooldown) || 0);
@@ -114,6 +119,21 @@ export default function Login() {
         rememberPortal(loginType);
         toast.success('Logged in successfully!');
         navigate('/representative', { replace: true });
+        return;
+      }
+
+      if (loginType === 'Partner') {
+        const res = await axios.post(`${API_URL}/auth/verify-otp`, {
+          phone_number: phone,
+          otp: otp.trim(),
+          role: 'Partner',
+          partner_login: true,
+          owner_only: true,
+        });
+        savePartnerSession(res.data.token, res.data.user, res.data.partner_workspaces || []);
+        rememberPortal(loginType);
+        toast.success('Logged in to your business dashboard!');
+        navigate('/partner', { replace: true });
         return;
       }
 
