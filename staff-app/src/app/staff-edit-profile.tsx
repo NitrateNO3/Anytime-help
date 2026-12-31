@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
-  View, Text, StyleSheet, TextInput, TouchableOpacity, 
-  ScrollView, Platform, StatusBar, KeyboardAvoidingView, 
+  View, Text, StyleSheet, StatusBar, KeyboardAvoidingView,
   ActivityIndicator, BackHandler 
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import ScreenHeader from '../components/ScreenHeader';
+import { Button, Field, FormScroll } from '../components/partner/ui';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
 import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import { useRouter, useFocusEffect } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
@@ -20,6 +22,8 @@ const SOCKET_URL = 'https://api.anytimehelp.co.in';
 
 export default function StaffEditProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
   const { t } = useTranslation();
   
   const [name, setName] = useState('');
@@ -188,32 +192,10 @@ export default function StaffEditProfileScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle="dark-content" />
-      
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity 
-          onPress={handleBack} 
-          style={styles.iconBtn}
-          activeOpacity={0.7}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Ionicons name="arrow-back" size={22} color="#0F172A" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Profile</Text>
-        <View style={{ width: 42 }} /> 
-      </View>
-
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined} 
-        style={{ flex: 1 }}
-      >
-        <ScrollView 
-          contentContainerStyle={styles.scrollContent} 
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+    <View style={styles.safeArea}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <ScreenHeader title="Edit Profile" onBack={handleBack} />
+        <FormScroll style={{ flex: 1 }} contentStyle={styles.scrollContent}>
           
           {/* Avatar & Role Badge */}
           <View style={styles.avatarContainer}>
@@ -260,27 +242,16 @@ export default function StaffEditProfileScreen() {
 
           {/* Form Fields */}
           <View style={styles.formSection}>
-            {/* Full Name */}
-            <View style={styles.formGroup}>
-              <View style={styles.labelRow}>
-                <Text style={[styles.label, { marginBottom: 0 }]}>Full Name <Text style={{ color: '#EF4444' }}>*</Text></Text>
-                <View style={styles.editableBadge}>
-                  <Ionicons name="pencil" size={11} color="#1D4ED8" />
-                  <Text style={styles.editableBadgeText}>Editable</Text>
-                </View>
-              </View>
-              <View style={[styles.inputBox, styles.editableInputBox]}>
-                <Ionicons name="person-outline" size={20} color="#64748B" style={styles.inputIcon} />
-                <TextInput 
-                  style={styles.input}
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Enter your full name"
-                  placeholderTextColor="#94A3B8"
-                  autoCapitalize="words"
-                />
-              </View>
-            </View>
+            <Field
+              label="Full name"
+              icon="person-outline"
+              value={name}
+              onChangeText={setName}
+              placeholder="Enter your full name"
+              autoCapitalize="words"
+              returnKeyType="done"
+              style={{ marginBottom: 18 }}
+            />
 
             {/* Phone Number */}
             <View style={styles.formGroup}>
@@ -321,35 +292,22 @@ export default function StaffEditProfileScreen() {
             </View>
           </View>
 
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </FormScroll>
 
-      {/* Footer */}
-      <View style={styles.footer}>
-        <TouchableOpacity 
-          style={[styles.primaryBtn, loading && styles.disabledBtn]} 
-          onPress={handleSave}
-          disabled={loading}
-          activeOpacity={0.8}
-        >
-          {loading ? (
-            <ActivityIndicator color="#FFFFFF" size="small" />
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-              <Text style={styles.primaryBtnText}>Save Changes</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+        <View style={[styles.footer, { paddingBottom: keyboardOpen ? 12 : Math.max(insets.bottom, 12) }]}>
+          <Button label="Save changes" busy={loading} onPress={handleSave} />
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  scrollContent: { padding: 16, paddingBottom: 28 },
+  footer: { paddingHorizontal: 16, paddingTop: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E6EAF1' },
   safeArea: { 
     flex: 1, 
-    backgroundColor: '#F8FAFC' 
+    backgroundColor: '#F4F6FA' 
   },
   loadingContainer: {
     flex: 1,
@@ -362,53 +320,9 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontWeight: '500'
   },
-  header: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center', 
-    paddingHorizontal: 16, 
-    paddingVertical: 14, 
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1, 
-    borderBottomColor: '#E2E8F0' 
-  },
-  iconBtn: { 
-    width: 40,
-    height: 40,
-    borderRadius: 12, 
-    backgroundColor: '#F1F5F9',
-    justifyContent: 'center',
-    alignItems: 'center'
-  },
-  headerTitle: { 
-    fontSize: 18, 
-    fontWeight: '700', 
-    color: '#0F172A' 
-  },
-  
-  scrollContent: { 
-    padding: 20,
-    paddingBottom: 40
-  },
   avatarContainer: { 
     alignItems: 'center', 
     marginBottom: 20 
-  },
-  avatarBox: { 
-    width: 84, 
-    height: 84, 
-    borderRadius: 42, 
-    backgroundColor: '#DBEAFE', 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    borderWidth: 3, 
-    borderColor: '#93C5FD',
-    marginBottom: 10,
-    shadowColor: '#1D4ED8',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 3
   },
   roleBadge: {
     flexDirection: 'row',
@@ -524,55 +438,16 @@ const styles = StyleSheet.create({
     marginRight: 10 
   },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  editableBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
-  editableBadgeText: { fontSize: 11, fontWeight: '600', color: '#1D4ED8', marginLeft: 4 },
   lockedBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F5F9', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
   lockedBadgeText: { fontSize: 11, fontWeight: '600', color: '#64748B', marginLeft: 4 },
-  editableInputBox: { backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#1D4ED8' },
   lockedInputBox: { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
   lockedText: { fontSize: 15, color: '#64748B', fontWeight: '600' },
   noticeBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F5F9', padding: 10, borderRadius: 10 },
-  noticeText: { flex: 1, fontSize: 11, color: '#64748B', lineHeight: 16 },
+  noticeText: { flex: 1, fontSize: 12.5, color: '#64748B', lineHeight: 17 },
   prefixText: { 
     fontSize: 15, 
     color: '#0F172A', 
     marginRight: 6, 
     fontWeight: '600' 
   },
-  input: { 
-    flex: 1, 
-    fontSize: 15, 
-    color: '#0F172A', 
-    fontWeight: '500' 
-  },
-  
-  footer: { 
-    paddingHorizontal: 20, 
-    paddingBottom: Platform.OS === 'ios' ? 24 : 18, 
-    paddingTop: 12, 
-    backgroundColor: '#FFFFFF', 
-    borderTopWidth: 1, 
-    borderTopColor: '#E2E8F0' 
-  },
-  primaryBtn: { 
-    backgroundColor: '#1D4ED8', 
-    height: 52, 
-    borderRadius: 14, 
-    justifyContent: 'center', 
-    alignItems: 'center',
-    shadowColor: '#1D4ED8',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4
-  },
-  disabledBtn: { 
-    backgroundColor: '#94A3B8',
-    shadowOpacity: 0
-  },
-  primaryBtnText: { 
-    color: '#FFFFFF', 
-    fontSize: 16, 
-    fontWeight: '700' 
-  }
 });

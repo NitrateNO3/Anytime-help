@@ -1,11 +1,12 @@
 // Staff whose number works in several areas picks which area to open.
 // Opened right after login (from=login) and from Settings > Switch area.
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, StatusBar, Platform, BackHandler } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, BackHandler } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
+import ScreenHeader from '../components/ScreenHeader';
 import { fetchStaffAreas, switchStaffArea, StaffArea } from '../utils/staffArea';
 
 export default function StaffSelectAreaScreen() {
@@ -71,19 +72,10 @@ export default function StaffSelectAreaScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.header}>
-        {!fromLogin && (
-          <TouchableOpacity
-            onPress={() => !switchingId && router.replace('/staff-settings' as any)}
-            style={styles.backBtn}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-        )}
-        <Text style={styles.headerTitle}>{fromLogin ? 'Choose your area' : 'Switch area'}</Text>
-      </View>
+      <ScreenHeader
+        title={fromLogin ? 'Choose your area' : 'Switch area'}
+        onBack={fromLogin ? undefined : () => { if (!switchingId) router.replace('/staff-settings' as any); }}
+      />
 
       {loading ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#1D4ED8" /></View>
@@ -140,14 +132,7 @@ export default function StaffSelectAreaScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F3F4F6' },
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 56,
-    paddingBottom: 14, paddingHorizontal: 20, backgroundColor: '#1D4ED8',
-  },
-  backBtn: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF' },
+  safeArea: { flex: 1, backgroundColor: '#F4F6FA' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   emptyText: { marginTop: 12, fontSize: 15, color: '#4B5563' },
   retryBtn: { marginTop: 16, backgroundColor: '#1D4ED8', paddingHorizontal: 22, paddingVertical: 10, borderRadius: 20 },
@@ -158,7 +143,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row', alignItems: 'center', gap: 14,
     backgroundColor: '#FFFFFF', borderRadius: 18, padding: 16, marginBottom: 12,
-    borderWidth: 1.5, borderColor: 'transparent',
+    borderWidth: 1.5, borderColor: '#E6EAF1',
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 1,
   },
   cardActive: { borderColor: '#1D4ED8', backgroundColor: '#EFF6FF' },

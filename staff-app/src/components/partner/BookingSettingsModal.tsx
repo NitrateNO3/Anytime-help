@@ -1,19 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
-import { PartnerBusiness, PartnerService, partnerRequest } from './api';
+import Toggle from '../Toggle';
+import { PartnerBusiness, PartnerService, formatInr, partnerRequest } from './api';
 import { DAYS_OF_WEEK, getCategoryPreset, SLOT_DURATIONS } from './presets';
+import { Button, Chip, Field, FormSection, FullScreenModal, P, Segmented } from './ui';
 
 type Props = {
   visible: boolean;
@@ -123,9 +115,10 @@ export default function BookingSettingsModal({ visible, business, onClose, onSav
         })),
       };
       const res = await partnerRequest<{ business: PartnerBusiness }>('put', `/${business.id}/settings`, payload);
-      Toast.show({ type: 'success', text1: 'Settings saved', text2: 'Your booking setup is updated.' });
       onSaved(res.business);
       onClose();
+      // After this modal is gone, so the message shows on the dashboard
+      setTimeout(() => Toast.show({ type: 'success', text1: 'Settings saved', text2: 'Your booking setup is updated.' }), 450);
     } catch (err: any) {
       Toast.show({ type: 'error', text1: 'Save failed', text2: err.response?.data?.msg || 'Check your hours and services.' });
     } finally {
@@ -135,245 +128,111 @@ export default function BookingSettingsModal({ visible, business, onClose, onSav
 
   if (!business) return null;
 
+  const service = preset.service.toLowerCase();
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={s.screen}>
-        <View style={s.header}>
-          <Text style={s.title}>{preset.booking} Settings & {preset.servicePlural}</Text>
-          <TouchableOpacity onPress={onClose} style={s.closeBtn}>
-            <Ionicons name="close" size={22} color="#334155" />
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
-          {/* Toggles */}
-          <View style={s.card}>
-            <View style={s.toggleRow}>
-              <View style={{ flex: 1, paddingRight: 12 }}>
-                <Text style={s.toggleTitle}>Accepting {preset.bookingPlural}</Text>
-                <Text style={s.toggleSub}>Show "Book a Slot" button to residents</Text>
-              </View>
-              <Switch value={acceptingBookings} onValueChange={setAcceptingBookings} trackColor={{ true: '#16A34A' }} />
-            </View>
-            <View style={s.divider} />
-            <View style={s.toggleRow}>
-              <View style={{ flex: 1, paddingRight: 12 }}>
-                <Text style={s.toggleTitle}>6-Digit Check-In Code</Text>
-                <Text style={s.toggleSub}>Verify arriving {preset.customerPlural.toLowerCase()} with in-app code</Text>
-              </View>
-              <Switch value={supportsCodeVerify} onValueChange={setSupportsCodeVerify} trackColor={{ true: '#1D4ED8' }} />
-            </View>
+    <FullScreenModal
+      visible={visible}
+      title={`${preset.booking} settings`}
+      subtitle={`Hours, slots and ${preset.servicePlural.toLowerCase()}`}
+      onClose={onClose}
+      footer={<Button label="Save settings" busy={saving} onPress={handleSave} />}
+    >
+      <FormSection title="Availability">
+        <View style={s.toggleRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.toggleTitle}>Accept {preset.bookingPlural.toLowerCase()}</Text>
+            <Text style={s.toggleSub}>Residents see the "Book a Slot" button</Text>
           </View>
+          <Toggle value={acceptingBookings} onValueChange={setAcceptingBookings} accessibilityLabel={`Accept ${preset.bookingPlural.toLowerCase()}`} />
+        </View>
+        <View style={s.divider} />
+        <View style={s.toggleRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.toggleTitle}>6-digit check-in code</Text>
+            <Text style={s.toggleSub}>Verify arriving {preset.customerPlural.toLowerCase()} with their in-app code</Text>
+          </View>
+          <Toggle value={supportsCodeVerify} onValueChange={setSupportsCodeVerify} accessibilityLabel="6-digit check-in code" />
+        </View>
+      </FormSection>
 
-          {/* Booking Mode & Slot Duration */}
-          <Text style={s.label}>Booking Mode</Text>
-          <View style={s.row}>
-            {[
-              { key: 'time_slot' as const, label: 'Exact Time Slots' },
-              { key: 'time_window' as const, label: 'Time Windows' },
-            ].map((opt) => (
-              <TouchableOpacity
-                key={opt.key}
-                onPress={() => setBookingMode(opt.key)}
-                style={[s.optionBtn, bookingMode === opt.key && s.optionBtnOn]}
-              >
-                <Text style={[s.optionText, bookingMode === opt.key && s.optionTextOn]}>{opt.label}</Text>
-              </TouchableOpacity>
+      <FormSection title="Slots">
+        <View>
+          <Text style={s.label}>Booking mode</Text>
+          <Segmented
+            options={[{ key: 'time_slot', label: 'Exact time slots' }, { key: 'time_window', label: 'Time windows' }]}
+            value={bookingMode}
+            onChange={setBookingMode}
+          />
+        </View>
+        {bookingMode === 'time_slot' && (
+          <View>
+            <Text style={s.label}>Slot duration</Text>
+            <Segmented options={SLOT_DURATIONS.map((d) => ({ key: d, label: `${d} min` }))} value={slotDurationMin} onChange={setSlotDurationMin} />
+          </View>
+        )}
+      </FormSection>
+
+      <FormSection title="Working hours" sub="Use 24-hour time, for example 09:00 and 21:00.">
+        <View style={s.row}>
+          <Field label="Opens" icon="time-outline" value={openTime} onChangeText={setOpenTime} placeholder="09:00" keyboardType="numbers-and-punctuation" style={{ flex: 1 }} />
+          <Field label="Closes" icon="time-outline" value={closeTime} onChangeText={setCloseTime} placeholder="21:00" keyboardType="numbers-and-punctuation" style={{ flex: 1 }} />
+        </View>
+        <View>
+          <Text style={s.label}>Closed on</Text>
+          <View style={s.chips}>
+            {DAYS_OF_WEEK.map((day) => (
+              <Chip key={day} label={day} on={closedDays.includes(day)} onColor={P.danger} onPress={() => toggleClosedDay(day)} />
             ))}
           </View>
+        </View>
+      </FormSection>
 
-          {bookingMode === 'time_slot' && (
-            <>
-              <Text style={s.label}>Slot Duration (minutes)</Text>
-              <View style={s.row}>
-                {SLOT_DURATIONS.map((d) => (
-                  <TouchableOpacity
-                    key={d}
-                    onPress={() => setSlotDurationMin(d)}
-                    style={[s.optionBtn, slotDurationMin === d && s.optionBtnOn]}
-                  >
-                    <Text style={[s.optionText, slotDurationMin === d && s.optionTextOn]}>{d}m</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </>
-          )}
-
-          {/* Working Hours */}
-          <Text style={s.label}>Working Hours (24h format, e.g. 09:00 / 21:00)</Text>
-          <View style={s.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.miniLabel}>Opens</Text>
-              <TextInput value={openTime} onChangeText={setOpenTime} placeholder="09:00" style={s.input} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.miniLabel}>Closes</Text>
-              <TextInput value={closeTime} onChangeText={setCloseTime} placeholder="21:00" style={s.input} />
-            </View>
-          </View>
-
-          <Text style={s.label}>Closed Days</Text>
-          <View style={s.chipWrap}>
-            {DAYS_OF_WEEK.map((day) => {
-              const closed = closedDays.includes(day);
-              return (
-                <TouchableOpacity key={day} onPress={() => toggleClosedDay(day)} style={[s.chip, closed && s.chipClosed]}>
-                  <Text style={[s.chipText, closed && s.chipTextOn]}>{day}</Text>
+      <FormSection title={`${preset.servicePlural} (${services.length})`} sub={services.length === 0 ? `Add at least one ${service} to accept ${preset.bookingPlural.toLowerCase()}.` : undefined}>
+        {services.length > 0 && (
+          <View>
+            {services.map((sv, idx) => (
+              <View key={sv.id || `${sv.name}-${idx}`} style={[s.service, idx > 0 && s.serviceLine]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.serviceName}>{sv.name}</Text>
+                  <Text style={s.serviceMeta}>
+                    {formatInr(sv.amount)} · {sv.duration_min || 30} min · {sv.pct || 0}% off
+                    {sv.min_bill ? ` (min ${formatInr(sv.min_bill)})` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => removeService(idx)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${sv.name}`} style={s.remove}>
+                  <Ionicons name="trash-outline" size={18} color={P.danger} />
                 </TouchableOpacity>
-              );
-            })}
+              </View>
+            ))}
           </View>
-
-          {/* Services List */}
-          <Text style={s.label}>{preset.servicePlural} ({services.length})</Text>
-          {services.map((sv, idx) => (
-            <View key={sv.id || `${sv.name}-${idx}`} style={s.serviceItem}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.serviceName}>{sv.name}</Text>
-                <Text style={s.serviceMeta}>
-                  ₹{sv.amount || 0} · {sv.duration_min || 30} min · {sv.pct || 0}% off
-                  {sv.min_bill ? ` (min ₹${sv.min_bill})` : ''}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => removeService(idx)} style={s.delBtn}>
-                <Ionicons name="trash-outline" size={18} color="#DC2626" />
-              </TouchableOpacity>
-            </View>
-          ))}
-
-          {/* Add Service Form */}
-          <View style={s.addCard}>
-            <Text style={s.addTitle}>Add New {preset.service}</Text>
-            <TextInput value={sName} onChangeText={setSName} placeholder={`e.g. ${preset.service} name`} style={s.input} />
-            <View style={[s.row, { marginTop: 8 }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.miniLabel}>Price (₹)</Text>
-                <TextInput value={sAmount} onChangeText={setSAmount} keyboardType="numeric" placeholder="300" style={s.input} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.miniLabel}>Minutes</Text>
-                <TextInput value={sDuration} onChangeText={setSDuration} keyboardType="numeric" placeholder="30" style={s.input} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.miniLabel}>Disc. %</Text>
-                <TextInput value={sPct} onChangeText={setSPct} keyboardType="numeric" placeholder="0" style={s.input} />
-              </View>
-            </View>
-            <TouchableOpacity onPress={addService} style={s.addBtn}>
-              <Ionicons name="add" size={18} color="#1D4ED8" />
-              <Text style={s.addBtnText}>Add {preset.service}</Text>
-            </TouchableOpacity>
+        )}
+        <View style={s.addBox}>
+          <Field label={`New ${service}`} value={sName} onChangeText={setSName} placeholder={`${preset.service} name`} />
+          <View style={s.row}>
+            <Field label="Price (₹)" value={sAmount} onChangeText={setSAmount} keyboardType="numeric" placeholder="300" style={{ flex: 1 }} />
+            <Field label="Minutes" value={sDuration} onChangeText={setSDuration} keyboardType="numeric" placeholder="30" style={{ flex: 1 }} />
+            <Field label="Discount %" value={sPct} onChangeText={setSPct} keyboardType="numeric" placeholder="0" style={{ flex: 1 }} />
           </View>
-
-          <TouchableOpacity disabled={saving} onPress={handleSave} style={[s.saveBtn, saving && { opacity: 0.6 }]}>
-            {saving ? <ActivityIndicator color="#FFF" /> : <Text style={s.saveBtnText}>Save Settings</Text>}
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
-    </Modal>
+          <Button label={`Add ${service}`} icon="add" kind="soft" compact onPress={addService} />
+        </View>
+      </FormSection>
+    </FullScreenModal>
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F8FAFC' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 52,
-    paddingBottom: 14,
-    paddingHorizontal: 18,
-    backgroundColor: '#FFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  title: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
-  closeBtn: { padding: 6, borderRadius: 20, backgroundColor: '#F1F5F9' },
-  body: { padding: 18, paddingBottom: 40 },
-  card: { backgroundColor: '#FFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E2E8F0' },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-  toggleTitle: { fontSize: 14.5, fontWeight: '700', color: '#0F172A' },
-  toggleSub: { fontSize: 12, color: '#64748B', marginTop: 2 },
-  divider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 10 },
-  label: { fontSize: 13, fontWeight: '700', color: '#1E293B', marginTop: 16, marginBottom: 8 },
-  miniLabel: { fontSize: 11, fontWeight: '600', color: '#64748B', marginBottom: 4 },
-  row: { flexDirection: 'row', gap: 8 },
-  optionBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-  },
-  optionBtnOn: { backgroundColor: '#1D4ED8', borderColor: '#1D4ED8' },
-  optionText: { fontSize: 13, fontWeight: '700', color: '#334155' },
-  optionTextOn: { color: '#FFF' },
-  input: {
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#0F172A',
-  },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 18,
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-  },
-  chipClosed: { backgroundColor: '#DC2626', borderColor: '#DC2626' },
-  chipText: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
-  chipTextOn: { color: '#FFF' },
-  serviceItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFF',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 8,
-  },
-  serviceName: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  serviceMeta: { fontSize: 12, color: '#64748B', marginTop: 2 },
-  delBtn: { padding: 8 },
-  addCard: {
-    marginTop: 8,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  addTitle: { fontSize: 13.5, fontWeight: '800', color: '#1E40AF', marginBottom: 8 },
-  addBtn: {
-    marginTop: 10,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#93C5FD',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  addBtnText: { fontSize: 13.5, fontWeight: '700', color: '#1D4ED8' },
-  saveBtn: {
-    marginTop: 22,
-    backgroundColor: '#1D4ED8',
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: { color: '#FFF', fontSize: 15, fontWeight: '800' },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  toggleTitle: { fontSize: 15, fontWeight: '600', color: P.ink },
+  toggleSub: { fontSize: 12.5, lineHeight: 18, color: P.muted, marginTop: 2 },
+  divider: { height: 1, backgroundColor: P.line },
+  label: { fontSize: 13, fontWeight: '600', color: P.ink2, marginBottom: 8 },
+  row: { flexDirection: 'row', gap: 10 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  service: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+  serviceLine: { borderTopWidth: 1, borderTopColor: P.line },
+  serviceName: { fontSize: 15, fontWeight: '600', color: P.ink },
+  serviceMeta: { fontSize: 12.5, color: P.muted, marginTop: 2 },
+  remove: { width: 38, height: 38, borderRadius: 12, backgroundColor: P.dangerSoft, alignItems: 'center', justifyContent: 'center' },
+  addBox: { gap: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: P.line },
 });

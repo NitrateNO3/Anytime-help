@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Modal, ActivityIndicator, Image, Animated, BackHandler } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Modal, ActivityIndicator, Image, Animated, BackHandler } from 'react-native';
 import { AppAlert } from '../components/AppAlert';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import * as SecureStore from 'expo-secure-store';
-import { StatusBar } from 'expo-status-bar';
+import ScreenHeader from '../components/ScreenHeader';
+import { Button, Field, FormScroll, FormSection } from '../components/partner/ui';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
 import { getLocalizedCategoryTitle, getLocalizedSubCategoryTitle } from '../utils/localization';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
@@ -18,6 +20,8 @@ const API_URL = 'https://api.anytimehelp.co.in/api';
 export default function StaffRaiseComplaint() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
 
   const [categoriesData, setCategoriesData] = useState<any[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(true);
@@ -273,28 +277,15 @@ export default function StaffRaiseComplaint() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <StatusBar style="light" />
-
-        {/* Header */}
-        <View style={styles.headerBar}>
-          <TouchableOpacity 
-            onPress={() => {
-              if (step === 2) setStep(1);
-              else router.navigate('/staff');
-            }} 
-            style={styles.backButton}
-            activeOpacity={0.7}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {step === 1 ? t('raise.grievanceCategory', { defaultValue: 'Select Category' }) : t('raise.lodgeGrievance', { defaultValue: 'Report / Raise Issue' })}
-          </Text>
-          <View style={{ width: 36 }} />
-        </View>
+    <View style={styles.safeArea}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <ScreenHeader
+          title={step === 1 ? t('raise.grievanceCategory', { defaultValue: 'Select Category' }) : t('raise.lodgeGrievance', { defaultValue: 'Report / Raise Issue' })}
+          onBack={() => {
+            if (step === 2) setStep(1);
+            else router.navigate('/staff');
+          }}
+        />
 
         {step === 1 ? (
           // STEP 1: CATEGORY SELECTION
@@ -361,51 +352,23 @@ export default function StaffRaiseComplaint() {
           </ScrollView>
         ) : (
           // STEP 2: FORM DETAILS
-          <ScrollView 
-            style={styles.formContainer} 
-            contentContainerStyle={{ paddingBottom: 120 }}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Address / Location Section */}
-            <View style={styles.formSection}>
-              <View style={styles.formSectionHeader}>
-                <Text style={styles.formSectionTitle}>{t('raise.grievanceLocation', { defaultValue: 'Location of Issue' })}</Text>
-              </View>
-              <View style={styles.formSectionContent}>
-                <Text style={[styles.label, { marginTop: 0 }]}>
-                  {t('raise.addressLabel') || 'Location / Address'} <Text style={{ color: '#EF4444' }}>*</Text>
-                </Text>
-                <View style={styles.addressInputContainer}>
-                  <Ionicons name="location-sharp" size={20} color="#3B82F6" style={{ marginTop: 2, marginRight: 8 }} />
-                  <TextInput
-                    style={styles.addressInput}
-                    placeholder={t('raise.addressPlaceholder') || 'Enter house/flat no., block, street or landmark'}
-                    placeholderTextColor="#9CA3AF"
-                    value={address}
-                    onChangeText={setAddress}
-                    multiline
-                    numberOfLines={2}
-                    textAlignVertical="top"
-                  />
-                  {address ? (
-                    <TouchableOpacity onPress={() => setAddress('')} style={{ padding: 4 }}>
-                      <Ionicons name="close-circle" size={18} color="#9CA3AF" />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-                <Text style={styles.addressHelpText}>
-                  {t('raise.addressHelp') || 'Specify the exact block, pole no., house no., or street landmark.'}
-                </Text>
-              </View>
-            </View>
+          <>
+          <FormScroll style={{ flex: 1 }} contentStyle={styles.formContent}>
+            <FormSection title={t('raise.grievanceLocation', { defaultValue: 'Location of Issue' })}>
+              <Field
+                label={`${t('raise.addressLabel') || 'Location / Address'} *`}
+                hint={t('raise.addressHelp') || 'Specify the exact block, pole no., house no., or street landmark.'}
+                icon="location-outline"
+                placeholder={t('raise.addressPlaceholder') || 'Enter house/flat no., block, street or landmark'}
+                value={address}
+                onChangeText={setAddress}
+                multiline
+                inputStyle={{ minHeight: 60, textAlignVertical: 'top' }}
+              />
+            </FormSection>
 
-            {/* Grievance Details Section */}
-            <View style={styles.formSection}>
-              <View style={styles.formSectionHeader}>
-                <Text style={styles.formSectionTitle}>{t('raise.grievanceDetails', { defaultValue: 'Issue Details' })}</Text>
-              </View>
-              <View style={styles.formSectionContent}>
+            <FormSection title={t('raise.grievanceDetails', { defaultValue: 'Issue Details' })}>
+              <View>
                 <Text style={[styles.label, { marginTop: 0 }]}>{t('raise.grievanceCategory')}</Text>
                 <View style={styles.badgeReadonly}>
                   <Text style={styles.badgeReadonlyText}>{category}</Text>
@@ -420,20 +383,23 @@ export default function StaffRaiseComplaint() {
                   </>
                 ) : null}
 
-                <Text style={styles.label}>{t('raise.grievanceDetails')} <Text style={{ color: '#EF4444' }}>*</Text></Text>
-                <TextInput
-                  style={styles.textArea}
-                  multiline
-                  numberOfLines={4}
+              </View>
+
+              <View>
+                <Field
+                  label={`${t('raise.grievanceDetails')} *`}
                   placeholder={t('raise.descriptionPlaceholder', { defaultValue: 'Describe what needs to be fixed...' })}
-                  placeholderTextColor="#9CA3AF"
                   value={description}
                   onChangeText={setDescription}
-                  textAlignVertical="top"
+                  multiline
+                  inputStyle={{ minHeight: 110, textAlignVertical: 'top' }}
                 />
                 <Text style={styles.charCount}>{description.length}/250</Text>
+              </View>
 
-                <Text style={styles.label}>{t('raise.addPhotos')}{!imageRequired && <Text style={{ color: '#94A3B8', fontWeight: '500' }}> ({t('raise.optional', { defaultValue: 'Optional' })})</Text>}</Text>
+              <View>
+
+                <Text style={[styles.label, { marginTop: 0 }]}>{t('raise.addPhotos')}{!imageRequired && <Text style={{ color: '#94A3B8', fontWeight: '500' }}> ({t('raise.optional', { defaultValue: 'Optional' })})</Text>}</Text>
                 <View style={styles.photosContainer}>
                   {image ? (
                     <View style={styles.imagePreviewContainer}>
@@ -468,20 +434,13 @@ export default function StaffRaiseComplaint() {
                   )}
                 </View>
 
-                <TouchableOpacity 
-                  style={[styles.submitBtn, loading && { opacity: 0.6 }]}
-                  onPress={handleSubmit}
-                  disabled={loading}
-                >
-                  {loading ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.submitBtnText}>{t('raise.submit')}</Text>
-                  )}
-                </TouchableOpacity>
               </View>
-            </View>
-          </ScrollView>
+            </FormSection>
+          </FormScroll>
+          <View style={[styles.footer, { paddingBottom: keyboardOpen ? 12 : Math.max(insets.bottom, 12) }]}>
+            <Button label={t('raise.submit')} busy={loading} onPress={handleSubmit} />
+          </View>
+          </>
         )}
       </KeyboardAvoidingView>
 
@@ -489,6 +448,8 @@ export default function StaffRaiseComplaint() {
       <Modal
         animationType="fade"
         transparent={true}
+        statusBarTranslucent
+        navigationBarTranslucent
         visible={showModal}
         onRequestClose={closeBottomSheet}
       >
@@ -498,7 +459,7 @@ export default function StaffRaiseComplaint() {
             activeOpacity={1} 
             onPress={closeBottomSheet} 
           />
-          <Animated.View style={[styles.bottomSheetContainer, { transform: [{ translateY: slideAnim }] }]}>
+          <Animated.View style={[styles.bottomSheetContainer, { paddingBottom: Math.max(insets.bottom, 12) + 8 }, { transform: [{ translateY: slideAnim }] }]}>
             <View style={styles.bottomSheetHeader}>
               <Text style={styles.bottomSheetTitle}>{t('raise.subCategoriesTitle')}</Text>
               <TouchableOpacity onPress={closeBottomSheet} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -506,7 +467,7 @@ export default function StaffRaiseComplaint() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 400 }} keyboardShouldPersistTaps="always" bounces={false}>
+            <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="always" bounces={false}>
               {selectedMainCategory?.subCategories?.map((sub: string, index: number) => {
                 const localizedTitle = getLocalizedSubCategoryTitle(selectedMainCategory, sub, i18n.language) || t(`categories.${sub}`, { defaultValue: sub });
                 return (
@@ -569,37 +530,17 @@ export default function StaffRaiseComplaint() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#1D4ED8' },
-  headerBar: {
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    backgroundColor: '#1D4ED8',
-  },
-  backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    flex: 1,
-    textAlign: 'center',
-  },
+  safeArea: { flex: 1, backgroundColor: '#F4F6FA' },
+  footer: { paddingHorizontal: 16, paddingTop: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E6EAF1' },
+  formContent: { padding: 16, paddingBottom: 24, gap: 14 },
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F6FA',
     padding: 16,
   },
   categoryCardDisabled: { opacity: 0.55 },
@@ -638,64 +579,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#64748B',
   },
-  formContainer: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    padding: 16,
-  },
-  formSection: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    overflow: 'hidden',
-  },
-  formSectionHeader: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  formSectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#334155',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  formSectionContent: {
-    padding: 16,
-  },
   label: {
     fontSize: 14,
     fontWeight: '600',
     color: '#1E293B',
     marginBottom: 6,
     marginTop: 12,
-  },
-  addressInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    padding: 10,
-    minHeight: 56,
-  },
-  addressInput: {
-    flex: 1,
-    fontSize: 14,
-    color: '#1E293B',
-    padding: 0,
-    lineHeight: 20,
-  },
-  addressHelpText: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 4,
   },
   badgeReadonly: {
     backgroundColor: '#EFF6FF',
@@ -711,26 +600,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
   },
-  textArea: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 14,
-    color: '#1E293B',
-    minHeight: 90,
-  },
   charCount: {
     fontSize: 11,
     color: '#94A3B8',
     textAlign: 'right',
     marginTop: 4,
   },
-  photosContainer: {
-    marginTop: 6,
-    marginBottom: 16,
-  },
+  photosContainer: { marginTop: 4 },
   photoAddBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -746,7 +622,7 @@ const styles = StyleSheet.create({
   photoAddBtnText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#2563EB',
+    color: '#1D4ED8',
   },
   imagePreviewContainer: {
     position: 'relative',
@@ -770,24 +646,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  submitBtn: {
-    backgroundColor: '#2563EB',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  submitBtnText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
   },
   bottomSheetOverlay: {
     flex: 1,
@@ -870,7 +728,7 @@ const styles = StyleSheet.create({
   },
   doneBtn: {
     width: '100%',
-    backgroundColor: '#2563EB',
+    backgroundColor: '#1D4ED8',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',

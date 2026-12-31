@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, StatusBar, ImageBackground, TouchableWithoutFeedback, Keyboard, Image, FlatList, Dimensions, BackHandler } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, StatusBar, ImageBackground, Image, FlatList, Dimensions, BackHandler } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import axios from 'axios';
@@ -9,6 +9,8 @@ import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
+import { FormScroll } from '../components/partner/ui';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
 import { getNextLanguage, getLanguageBadge } from '../utils/localization';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
@@ -20,6 +22,7 @@ const { width } = Dimensions.get('window');
 export default function StaffLoginScreen() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
+  const keyboardOpen = useKeyboardOpen();
 
   const toggleLanguage = async () => {
     const newLang = getNextLanguage(i18n.language);
@@ -262,33 +265,26 @@ export default function StaffLoginScreen() {
       </View>
 
       <SafeAreaView style={styles.safeArea}>
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.keyboardView}
-          >
-            <View style={{ flex: 1 }}>
-              <View style={styles.langToggleContainer}>
-                <TouchableOpacity onPress={toggleLanguage} style={styles.langToggle}>
-                  <Ionicons name="language-outline" size={16} color="#FFF" style={{ marginRight: 6 }} />
-                  <Text style={styles.langToggleText}>{getLanguageBadge(i18n.language)}</Text>
-                </TouchableOpacity>
-              </View>
+        <KeyboardAvoidingView behavior="padding" style={styles.keyboardView}>
+          <View style={styles.topRow}>
+            <TouchableOpacity onPress={toggleLanguage} style={styles.langToggle} accessibilityRole="button" accessibilityLabel="Change language">
+              <Ionicons name="language-outline" size={16} color="#FFF" style={{ marginRight: 6 }} />
+              <Text style={styles.langToggleText}>{getLanguageBadge(i18n.language)}</Text>
+            </TouchableOpacity>
+          </View>
 
-              <View style={styles.mainContent}>
+          {/* Scrolls when the keyboard leaves too little room, so nothing is ever covered */}
+          <FormScroll style={{ flex: 1 }} contentStyle={styles.mainContent}>
+              <View>
                 {/* Header / Hero */}
-                <View style={styles.heroSection}>
-                  <View style={styles.badgeContainer}>
-                    <Ionicons name="construct" size={14} color="#D97706" />
-                    <Text style={styles.badgeText}>STAFF PORTAL</Text>
-                  </View>
-                  <View style={styles.iconCircle}>
+                <View style={[styles.heroSection, keyboardOpen && { marginBottom: 16 }]}>
+                  {!keyboardOpen && <View style={styles.iconCircle}>
                     <Image
                       source={require('../../assets/images/logo.png')}
                       style={{ width: 110, height: 110 }}
                       resizeMode="contain"
                     />
-                  </View>
+                  </View>}
                   <Text style={styles.title}>{t('login.welcomeBack') || 'Welcome Back'}</Text>
                   <Text style={styles.subtitle}>{t('staff.portalLoginSub', { defaultValue: 'Login to AnytimeHelp Officials' })}</Text>
                 </View>
@@ -333,6 +329,8 @@ export default function StaffLoginScreen() {
                           placeholder={t('login.enterOtp')}
                           placeholderTextColor="#777"
                           keyboardType="number-pad"
+                          textContentType="oneTimeCode"
+                          autoComplete="sms-otp"
                           maxLength={6}
                           value={verificationCode}
                           onChangeText={setVerificationCode}
@@ -363,17 +361,16 @@ export default function StaffLoginScreen() {
                     </>
                   )}
 
-                  <View style={styles.footer}>
+                  {!keyboardOpen && <View style={styles.footer}>
                     <Ionicons name="information-circle-outline" size={16} color="#475569" style={{ marginRight: 6 }} />
                     <Text style={styles.footerText}>
                       {t('staff.loginHelper', { defaultValue: 'Staff accounts are managed by your RWA Admin.' })}
                     </Text>
-                  </View>
+                  </View>}
                 </View>
               </View>
-            </View>
-          </KeyboardAvoidingView>
-        </TouchableWithoutFeedback>
+          </FormScroll>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -405,18 +402,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   mainContent: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'flex-end',
-    paddingTop: 140,
+    paddingTop: 12,
     paddingHorizontal: 16,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 24,
+    paddingBottom: 16,
   },
-  langToggleContainer: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 65 : (StatusBar.currentHeight ? StatusBar.currentHeight + 15 : 45),
-    right: 20,
-    zIndex: 10,
-  },
+  topRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
   langToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -442,24 +434,6 @@ const styles = StyleSheet.create({
     marginBottom: 30,
     marginTop: 20,
   },
-  badgeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  badgeText: {
-    color: '#D97706',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-    marginLeft: 6,
-  },
   iconCircle: {
     width: 120,
     height: 120,
@@ -481,13 +455,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   formCard: {
-    backgroundColor: '#DBEAFE',
-    borderRadius: 30,
-    padding: 24,
-    paddingTop: 28,
-    flex: 1,
-    minHeight: 360,
-    marginBottom: 20,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 20,
+    paddingTop: 22,
   },
   staffPillWrap: {
     flexDirection: 'row',
@@ -511,11 +482,13 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F9FBF9',
-    borderRadius: 30,
-    marginBottom: 16,
-    paddingHorizontal: 20,
-    height: 60,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#D5DCE6',
+    borderRadius: 16,
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    height: 56,
   },
   inputIcon: {
     marginRight: 12,
@@ -529,12 +502,12 @@ const styles = StyleSheet.create({
   },
   loginBtn: {
     backgroundColor: '#1D4ED8',
-    borderRadius: 30,
-    height: 60,
+    borderRadius: 16,
+    height: 56,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 12,
-    marginBottom: 24,
+    marginTop: 4,
+    marginBottom: 18,
   },
   loginBtnDisabled: {
     opacity: 0.7,
@@ -548,8 +521,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 'auto',
-    paddingBottom: 12,
+
     paddingHorizontal: 8,
   },
   footerText: {

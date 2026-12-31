@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
 import * as ImagePicker from 'expo-image-picker';
 import * as SecureStore from 'expo-secure-store';
 import {
@@ -124,6 +125,7 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
   onHeightChange?: (height: number) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
   const [attachOpen, setAttachOpen] = useState(false);
   const [photoDraft, setPhotoDraft] = useState<ChannelLocalMedia | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
@@ -504,8 +506,8 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
       </Modal>
 
       {/* Photo preview with an optional caption, like WhatsApp */}
-      <Modal visible={photoOpen} animationType="slide" onRequestClose={closePhotoDraft} statusBarTranslucent>
-        <KeyboardAvoidingView style={styles.photoPreview} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Modal visible={photoOpen} animationType="slide" onRequestClose={closePhotoDraft} statusBarTranslucent navigationBarTranslucent>
+        <KeyboardAvoidingView style={styles.photoPreview} behavior="padding">
           <StatusBar barStyle="light-content" />
           <View style={[styles.photoPreviewTop, { paddingTop: insets.top + 8 }]}>
             <TouchableOpacity onPress={closePhotoDraft} hitSlop={10} style={styles.photoPreviewClose} accessibilityLabel="Close">
@@ -522,7 +524,7 @@ export default function ChannelComposer({ value, onChangeText, onSendText, onSen
               </View>
             ) : null}
           </View>
-          <View style={[styles.photoPreviewBar, { paddingBottom: Math.max(insets.bottom, 10) + 4 }]}>
+          <View style={[styles.photoPreviewBar, { paddingBottom: keyboardOpen ? 10 : Math.max(insets.bottom, 10) + 4 }]}>
             <View style={styles.photoCaptionPill}>
               <Ionicons name="image-outline" size={20} color="#CBD5E1" style={{ marginLeft: 14, marginBottom: 12 }} />
               <TextInput

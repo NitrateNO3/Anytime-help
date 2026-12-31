@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar, ScrollView, BackHandler } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { ReactNode, useEffect, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, BackHandler } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
@@ -10,6 +10,8 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
 
 import { getNextLanguage, getLanguageDisplayName } from '../utils/localization';
+import ScreenHeader from '../components/ScreenHeader';
+import { Card, IconName, IconTile, P } from '../components/partner/ui';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import ProfilePhotoPicker from '../components/ProfilePhotoPicker';
 import { fetchStaffAreas, StaffArea } from '../utils/staffArea';
@@ -18,6 +20,7 @@ const API_URL = 'https://api.anytimehelp.co.in';
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation();
   const [user, setUser] = useState<any>(null);
   const [token, setToken] = useState<string>('');
@@ -107,166 +110,69 @@ export default function SettingsScreen() {
     router.replace('/' as any);
   };
 
+  const currentArea = staffAreas.find((a) => a.account_id === String(user?.id || user?._id));
+
+  const openTutorial = async () => {
+    await SecureStore.deleteItemAsync('hasViewedStaffTour');
+    router.push('/staff');
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
+    <View style={styles.screen}>
+      <ScreenHeader title={t('settings.settingsTitle') || 'Settings'} onBack={() => router.replace('/staff')} />
 
-      {/* Header */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 20, paddingBottom: 14, paddingHorizontal: 20, backgroundColor: '#1D4ED8', zIndex: 1, elevation: 4 }}>
-        <TouchableOpacity 
-          onPress={() => router.replace('/staff')} 
-          style={{ width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', marginRight: 12 }}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={{ fontSize: 20, fontWeight: '700', color: '#FFFFFF' }}>{t('settings.settingsTitle') || 'Settings'}</Text>
-      </View>
-
-      <ScrollView contentContainerStyle={{ paddingBottom: 120, paddingTop: 20, paddingHorizontal: 16 }} showsVerticalScrollIndicator={false}>
-      
-        {/* Profile Card */}
-        <TouchableOpacity style={styles.profileCard} onPress={() => router.push('/staff-edit-profile' as any)}>
-          <View style={{ marginRight: 16 }}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]} showsVerticalScrollIndicator={false}>
+        {/* Profile */}
+        <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" onPress={() => router.push('/staff-edit-profile' as any)}>
+          <Card style={styles.profile}>
             <ProfilePhotoPicker
               photoUrl={user?.profile_pic}
               name={user?.name}
               iconColor="#1D4ED8"
               onChange={(url) => setUser((u: any) => (u ? { ...u, profile_pic: url || undefined } : u))}
             />
-          </View>
-          <View style={styles.profileInfo}>
-            <Text style={styles.profileName}>{user?.name || 'Staff Member'}</Text>
-            <Text style={styles.profileEmail}>{user?.phone_number || 'Update your profile'}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={24} color="#9CA3AF" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name} numberOfLines={1}>{user?.name || 'Staff Member'}</Text>
+              <Text style={styles.phone} numberOfLines={1}>{user?.phone_number || 'Update your profile'}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={P.faint} />
+          </Card>
         </TouchableOpacity>
 
         {/* Work area: only for staff added in more than one area */}
         {staffAreas.length > 1 && (
-          <View style={styles.settingsGroup}>
-            <Text style={styles.groupTitle}>WORK AREA</Text>
-            <View style={styles.cardGroup}>
-              <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/staff-select-area' as any)}>
-                <View style={styles.settingRowLeft}>
-                  <View style={[styles.iconContainer, { backgroundColor: '#DBEAFE' }]}>
-                    <Ionicons name="swap-horizontal-outline" size={20} color="#1D4ED8" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.settingText}>Switch area</Text>
-                    <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 2 }} numberOfLines={1}>
-                      {(staffAreas.find(a => a.account_id === String(user?.id || user?._id)) || {} as any).area_name || 'Current area'} · {staffAreas.length} areas
-                    </Text>
-                  </View>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-              </TouchableOpacity>
-            </View>
-          </View>
+          <Group title="Work area">
+            <Row
+              icon="swap-horizontal-outline"
+              label="Switch area"
+              sub={`${currentArea?.area_name || 'Current area'} · ${staffAreas.length} areas`}
+              onPress={() => router.push('/staff-select-area' as any)}
+            />
+          </Group>
         )}
 
-        {/* Preferences */}
-        <View style={styles.settingsGroup}>
-          <Text style={styles.groupTitle}>{t('settings.preferences') || 'PREFERENCES'}</Text>
-          <View style={styles.cardGroup}>
-            <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#E0E7FF' }]}>
-                  <Ionicons name="language-outline" size={20} color="#4338CA" />
-                </View>
-                <Text style={styles.settingText}>{t('settings.language') || 'Language'}: {getLanguageDisplayName(i18n.language)}</Text>
-              </View>
-              <TouchableOpacity onPress={toggleLanguage} style={styles.changeBtn}>
-                <Text style={styles.changeBtnText}>{t('settings.change') || 'Change'}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        <Group title={t('settings.preferences') || 'Preferences'}>
+          <Row
+            icon="language-outline"
+            label={t('settings.language') || 'Language'}
+            sub={getLanguageDisplayName(i18n.language)}
+            onPress={toggleLanguage}
+            right={<Text style={styles.change}>{t('settings.change') || 'Change'}</Text>}
+          />
+        </Group>
 
-        {/* Support & About */}
-        <View style={styles.settingsGroup}>
-          <Text style={styles.groupTitle}>SUPPORT & ABOUT</Text>
-          <View style={styles.cardGroup}>
-            <TouchableOpacity style={styles.settingRow} onPress={async () => {
-              await SecureStore.deleteItemAsync('hasViewedStaffTour');
-              router.push('/staff');
-            }}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="play-circle-outline" size={20} color="#4B5563" />
-                </View>
-                <Text style={styles.settingText}>App Tutorial</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
+        <Group title="Support & About">
+          <Row icon="play-circle-outline" label="App Tutorial" onPress={openTutorial} />
+          <Row line icon="help-buoy-outline" label="Help & Support" onPress={() => router.push('/staff-support' as any)} />
+          <Row line icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => router.push('/staff-privacy' as any)} />
+          <Row line icon="information-circle-outline" label="About Us" onPress={() => router.push('/staff-about' as any)} />
+        </Group>
 
-            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/staff-privacy' as any)}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="shield-checkmark-outline" size={20} color="#4B5563" />
-                </View>
-                <Text style={styles.settingText}>Privacy Policy</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/staff-about' as any)}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="information-circle-outline" size={20} color="#4B5563" />
-                </View>
-                <Text style={styles.settingText}>About Us</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => router.push('/staff-support' as any)}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#FEF3C7' }]}>
-                  <Ionicons name="help-buoy-outline" size={20} color="#D97706" />
-                </View>
-                <Text style={styles.settingText}>Help & Support</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Account */}
-        <View style={styles.settingsGroup}>
-          <Text style={styles.groupTitle}>{t('settings.account') || 'ACCOUNT'}</Text>
-          <View style={styles.cardGroup}>
-            <TouchableOpacity style={styles.settingRow} onPress={() => router.push('/staff-blocked' as any)}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#F3F4F6' }]}>
-                  <Ionicons name="ban-outline" size={20} color="#4B5563" />
-                </View>
-                <Text style={styles.settingText}>{t('moderation.blockedUsers', { defaultValue: 'Blocked users' })}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.settingRow} onPress={handleLogout}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>
-                  <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-                </View>
-                <Text style={[styles.settingText, { color: '#DC2626', fontWeight: '600' }]}>{t('settings.logout') || 'Logout'}</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.settingRow, { borderBottomWidth: 0 }]} onPress={() => setShowDeleteModal(true)}>
-              <View style={styles.settingRowLeft}>
-                <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>
-                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
-                </View>
-                <Text style={[styles.settingText, { color: '#DC2626', fontWeight: '600' }]}>{t('settings.deleteAccount') || 'Delete Account'}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
-          </View>
-        </View>
-
+        <Group title={t('settings.account') || 'Account'}>
+          <Row icon="ban-outline" label={t('moderation.blockedUsers', { defaultValue: 'Blocked users' })} onPress={() => router.push('/staff-blocked' as any)} />
+          <Row line danger icon="log-out-outline" label={t('settings.logout') || 'Logout'} onPress={handleLogout} />
+          <Row line danger icon="trash-outline" label={t('settings.deleteAccount') || 'Delete Account'} onPress={() => setShowDeleteModal(true)} />
+        </Group>
       </ScrollView>
 
       {/* Delete Account Confirmation Modal */}
@@ -277,45 +183,51 @@ export default function SettingsScreen() {
         userId={user?._id || user?.id}
         token={token}
       />
-    </SafeAreaView>
+    </View>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View>
+      <Text style={styles.groupTitle}>{title}</Text>
+      <Card style={styles.group}>{children}</Card>
+    </View>
+  );
+}
+
+function Row({ icon, label, sub, onPress, right, danger, line }: {
+  icon: IconName;
+  label: string;
+  sub?: string;
+  onPress: () => void;
+  right?: ReactNode;
+  danger?: boolean;
+  line?: boolean; // divider above the row
+}) {
+  return (
+    <TouchableOpacity activeOpacity={0.7} accessibilityRole="button" onPress={onPress} style={[styles.row, line && styles.rowLine]}>
+      <IconTile icon={icon} size={38} color={danger ? P.danger : P.primary} bg={danger ? P.dangerSoft : P.primarySoft} />
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.rowLabel, danger && { color: P.danger }]}>{label}</Text>
+        {!!sub && <Text style={styles.rowSub} numberOfLines={1}>{sub}</Text>}
+      </View>
+      {right ?? (!danger && <Ionicons name="chevron-forward" size={18} color={P.faint} />)}
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F3F4F6' },
-  profileCard: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    backgroundColor: '#FFFFFF', 
-    padding: 20, 
-    borderRadius: 20, 
-    marginBottom: 24,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2
-  },
-  avatarBox: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', marginRight: 16 },
-  profileInfo: { flex: 1 },
-  profileName: { fontSize: 20, fontWeight: '700', color: '#111827', marginBottom: 4 },
-  profileEmail: { fontSize: 14, color: '#6B7280' },
-  settingsGroup: { marginBottom: 24 },
-  groupTitle: { fontSize: 13, fontWeight: '700', color: '#6B7280', letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 8, marginLeft: 16 },
-  cardGroup: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 1
-  },
-  settingRow: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between', 
-    paddingVertical: 16, 
-    paddingHorizontal: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6'
-  },
-  settingRowLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, paddingRight: 12 },
-  iconContainer: { width: 36, height: 36, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginRight: 14 },
-  settingText: { fontSize: 16, fontWeight: '500', color: '#1F2937', flex: 1 }, 
-  changeBtn: { backgroundColor: '#1D4ED8', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
-  changeBtnText: { color: 'white', fontWeight: '600', fontSize: 13 }
+  screen: { flex: 1, backgroundColor: P.bg },
+  content: { padding: 16, gap: 20 },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  name: { fontSize: 18, fontWeight: '800', color: P.ink },
+  phone: { fontSize: 13.5, color: P.muted, marginTop: 2 },
+  groupTitle: { fontSize: 13, fontWeight: '700', color: P.muted, marginBottom: 8, marginLeft: 4 },
+  group: { paddingVertical: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 60, paddingVertical: 10 },
+  rowLine: { borderTopWidth: 1, borderTopColor: P.line },
+  rowLabel: { fontSize: 15.5, fontWeight: '600', color: P.ink },
+  rowSub: { fontSize: 13, color: P.muted, marginTop: 1 },
+  change: { fontSize: 13.5, fontWeight: '700', color: P.primary, backgroundColor: P.primarySoft, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 16, overflow: 'hidden' },
 });

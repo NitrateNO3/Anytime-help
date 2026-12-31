@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { View, Text, StyleSheet, ScrollView, Platform, ActivityIndicator, StatusBar, TouchableOpacity, RefreshControl, BackHandler, TextInput, FlatList, KeyboardAvoidingView, Animated, Easing, Keyboard } from 'react-native';
 import { AppAlert } from './AppAlert';
 import { Ionicons } from '@expo/vector-icons';
@@ -320,6 +320,7 @@ function CommunityScreenContent({
   const navigation = useNavigation();
 
   // Room under the list for the floating tab bar (follows the phone's navigation bar)
+  const insets = useSafeAreaInsets();
   const tabBarSpace = useTabBarSpace();
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
   const communitiesLoadedRef = useRef(false);
@@ -1389,8 +1390,9 @@ function CommunityScreenContent({
         /* VIEW 2: ACTIVE CHANNEL / SECTION MESSAGES STREAM */
         <KeyboardAvoidingView 
           style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+          behavior="padding"
+          // The staff chat overlay starts below the status bar; the page itself starts at the top
+          keyboardVerticalOffset={embeddedStaffChat ? insets.top : 0}
         >
           {/* Messages Feed OR Follow-Gate */}
           {loadingMessages ? (

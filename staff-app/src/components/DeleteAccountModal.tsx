@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  Platform,
   KeyboardAvoidingView,
   ScrollView,
 } from 'react-native';
@@ -194,12 +193,15 @@ export default function DeleteAccountModal({
       visible={visible}
       transparent
       animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={isDeleting ? undefined : onClose}
     >
       <KeyboardAvoidingView
         style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
+        <View style={styles.center}>
         <View style={styles.card}>
           {/* Header */}
           <View style={styles.header}>
@@ -224,7 +226,7 @@ export default function DeleteAccountModal({
             </TouchableOpacity>
           </View>
 
-          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 4 }}>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 4 }}>
             {/* Warning Callout Box */}
             <View style={styles.warningBox}>
               <Ionicons name="warning" size={22} color="#DC2626" style={{ marginRight: 10, marginTop: 1 }} />
@@ -322,6 +324,7 @@ export default function DeleteAccountModal({
             </TouchableOpacity>
           </ScrollView>
         </View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -331,11 +334,17 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.65)',
+  },
+  center: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingVertical: 48,
   },
   card: {
+    // Shrinks and scrolls inside when the keyboard leaves little room
+    flexShrink: 1,
     width: '100%',
     maxWidth: 420,
     backgroundColor: '#FFFFFF',

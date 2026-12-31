@@ -1,63 +1,53 @@
-// Floating frosted-glass bottom tab bar for the member and resident apps.
+// Floating frosted-glass bottom tab bar (same look as the main resident app's).
+// The screen owns the tabs: it passes the list, the open tab and onChange.
 //
 // - iOS 26+: Apple's Liquid Glass (the lens-like glass of the iOS tab bar)
 //   for the bar and the sliding pill. Everywhere else: the blur below.
 // - The background blurs whatever scrolls behind it (iOS natively; Android 12+
 //   through BlurTargetView, older Android falls back to a near-solid white).
-// - A glass pill marks the active tab and springs from tab to tab.
+// - A glass pill marks the active tab and springs from tab to tab. While touched it
+//   swells past the capsule like a magnifying glass, and the tab under it grows.
 // - Press and slide a finger along the bar: the pill follows the finger, the
 //   tab under it lights up, and lifting the finger opens that tab. A plain tap
-//   works as before.
+//   works too. The phone ticks as the pill crosses tabs and taps on opening one.
 //
-// It is rendered by the layout next to <Tabs> (not inside it), so Android can
-// blur the screens without also blurring the bar itself.
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore, RefObject, ComponentRef } from 'react';
-import { View, Text, StyleSheet, Platform, PanResponder, Keyboard, AppState,LayoutChangeEvent, GestureResponderEvent } from 'react-native';
+// Render it next to the BlurTargetView that holds the content (not inside it), so
+// Android can blur the content without also blurring the bar itself.
+import React, { useEffect, useMemo, useRef, useState, RefObject, ComponentRef } from 'react';
+import { View, Text, StyleSheet, Platform, PanResponder, LayoutChangeEvent, GestureResponderEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { SharedValue, useSharedValue, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import { walkthroughable, CopilotStep } from 'react-native-copilot';
-import { useChatUnread } from '../utils/chatUnread';
-import { LiquidGlassView, LIQUID_GLASS } from './GlassSurface';
+import { tapFeel, tickFeel } from '../utils/haptics';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
+import { LiquidGlassView } from './GlassSurface';
 
 const WalkthroughableView = walkthroughable(View);
 
-type TabDef = { name: string; label: string; activeIcon: keyof typeof Ionicons.glyphMap; inactiveIcon: keyof typeof Ionicons.glyphMap };
-
-const TABS: TabDef[] = [
-  { name: 'index', label: 'Home', activeIcon: 'home', inactiveIcon: 'home-outline' },
-  { name: 'chats', label: 'Chat', activeIcon: 'chatbubble-ellipses', inactiveIcon: 'chatbubble-ellipses-outline' },
-  { name: 'community', label: 'Community', activeIcon: 'people', inactiveIcon: 'people-outline' },
-  { name: 'settings', label: 'Profile', activeIcon: 'person', inactiveIcon: 'person-outline' },
-];
-
-// Screens that are full screen, without the tab bar
-const HIDDEN_ON = ['raise', 'edit-profile', 'complaint-details', 'chat-room'];
+export type GlassTab = {
+  key: string;
+  label: string;
+  activeIcon: keyof typeof Ionicons.glyphMap;
+  inactiveIcon: keyof typeof Ionicons.glyphMap;
+  badge?: number;
+  // App walkthrough step that highlights this tab
+  step?: { order: number; name: string; text: string };
+};
 
 const BAR_HEIGHT = 64;
 const BAR_PAD = 6;          // space between the bar edge and the pill
 const SPRING = { damping: 18, stiffness: 220, mass: 0.7 };
 const DRAG_SLOP = 6;
+const LENS_X = 0.1;         // how much wider and taller the pill gets while touched
+const LENS_Y = 0.36;
 const CANCEL_ABOVE = 70;    // lifting the finger this far above the bar opens nothing
 
-// A tab screen can hide the bar while it shows something full screen (for
-// example an open community channel): setTabBarHidden('community#<id>', true),
-// and false when leaving. The part before '#' is the tab name, so the hide
-// applies only while that tab is open; the id keeps two copies of the same
-// screen (tab and shortcut route) from clearing each other's request.
-const hiddenBy = new Set<string>();
-const hiddenListeners = new Set<() => void>();
-export function setTabBarHidden(key: string, hide: boolean) {
-  const had = hiddenBy.has(key);
-  if (hide === had) return;
-  if (hide) hiddenBy.add(key); else hiddenBy.delete(key);
-  hiddenListeners.forEach((fn) => fn());
-}
-const subscribeHidden = (fn: () => void) => { hiddenListeners.add(fn); return () => { hiddenListeners.delete(fn); }; };
-const getHidden = () => Array.from(hiddenBy).sort().join(',');
+// Kept for the community and official screens shared with the main app, which ask
+// their tab bar to hide. In this app the bar is hidden through its `hidden` prop.
+export function setTabBarHidden(_key: string, _hide: boolean) {}
 
 // Distance from the bottom of the screen to the bar. Follows the phone's own
 // bottom inset (home indicator on iOS; 3-button or gesture navigation bar on
@@ -80,17 +70,31 @@ const ANDROID_BLUR = Platform.OS === 'android' && Number(Platform.Version) >= 31
 // Liquid Glass (iOS 26+), loaded defensively in GlassSurface: if the native
 // module is missing, the bar keeps the blur look instead of crashing.
 
-export default function GlassTabBar({ basePath, blurTarget }: {
-  basePath: '/member' | '/resident';
+// The part of a tab the lens is over looks bigger, following the lens as it slides
+function Magnified({ index, tabWidth, pillX, lens, children }: {
+  index: number;
+  tabWidth: number;
+  pillX: SharedValue<number>;
+  lens: SharedValue<number>;
+  children: React.ReactNode;
+}) {
+  const style = useAnimatedStyle(() => {
+    const away = tabWidth > 0 ? Math.abs(pillX.value - (BAR_PAD + index * tabWidth)) / tabWidth : 1;
+    const under = Math.max(0, 1 - away);
+    return { transform: [{ scale: 1 + under * (0.03 + 0.19 * lens.value) }] };
+  });
+  return <Animated.View style={[styles.tab, style]} pointerEvents="none">{children}</Animated.View>;
+}
+
+export default function GlassTabBar({ tabs, activeKey, onChange, hidden, blurTarget }: {
+  tabs: GlassTab[];
+  activeKey: string;
+  onChange: (key: string) => void;
+  hidden?: boolean;
   blurTarget?: RefObject<ComponentRef<typeof View> | null>;
 }) {
-  const router = useRouter();
-  const pathname = usePathname() || '';
   const barBottom = useTabBarBottom();
-  const chatUnread = useChatUnread();
-  const hiddenKeys = useSyncExternalStore(subscribeHidden, getHidden, getHidden);
-
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const keyboardOpen = useKeyboardOpen();
   const [barWidth, setBarWidth] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
@@ -99,39 +103,14 @@ export default function GlassTabBar({ basePath, blurTarget }: {
   const draggingRef = useRef(false);
   const placedRef = useRef(false);
 
-  // ----- which tab is open -----
-  const focusedIndex = TABS.findIndex((tab) => (tab.name === 'index'
-    ? pathname === basePath || pathname === `${basePath}/` || pathname === `${basePath}/index`
-    : pathname === `${basePath}/${tab.name}` || pathname.startsWith(`${basePath}/${tab.name}/`)));
-  const hidden = HIDDEN_ON.some((r) => pathname === `${basePath}/${r}` || pathname.startsWith(`${basePath}/${r}/`));
-
-  // ----- hide while typing -----
-  useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const s = Keyboard.addListener(showEvt, () => setKeyboardOpen(true));
-    const h = Keyboard.addListener(hideEvt, () => setKeyboardOpen(false));
-    // iOS can skip "will hide" (keyboard closed inside a modal such as the story
-    // composer, or while a screen was leaving), which left the bar hidden for good.
-    // "Did hide" and a check on return to the app put it back.
-    const h2 = Platform.OS === 'ios' ? Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false)) : null;
-    const app = AppState.addEventListener('change', (st) => {
-      if (st === 'active' && !Keyboard.isVisible()) setKeyboardOpen(false);
-    });
-    return () => { s.remove(); h.remove(); h2?.remove(); app.remove(); };
-  }, []);
-
-  // Moving to another screen: if no keyboard is actually up, show the bar
-  useEffect(() => {
-    if (!Keyboard.isVisible()) setKeyboardOpen(false);
-  }, [pathname]);
+  const focusedIndex = tabs.findIndex((tab) => tab.key === activeKey);
 
   // ----- pill geometry -----
-  const tabWidth = barWidth > 0 ? (barWidth - BAR_PAD * 2) / TABS.length : 0;
+  const tabWidth = barWidth > 0 ? (barWidth - BAR_PAD * 2) / tabs.length : 0;
   const xForIndex = (i: number) => BAR_PAD + i * tabWidth;
 
   const pillX = useSharedValue(0);
-  const pillScale = useSharedValue(1);
+  const lens = useSharedValue(0); // 0 at rest, 1 while touched
   const pillOpacity = useSharedValue(0);
 
   // Follow the open tab (unless the finger is dragging the pill)
@@ -154,12 +133,14 @@ export default function GlassTabBar({ basePath, blurTarget }: {
 
   const pillStyle = useAnimatedStyle(() => ({
     opacity: pillOpacity.value,
-    transform: [{ translateX: pillX.value }, { scale: pillScale.value }],
+    transform: [{ translateX: pillX.value }, { scaleX: 1 + lens.value * LENS_X }, { scaleY: 1 + lens.value * LENS_Y }],
   }));
+  // Without Liquid Glass: the blue pill turns into a bright, see-through lens
+  const lensStyle = useAnimatedStyle(() => ({ opacity: lens.value }));
 
   // ----- touch: tap or slide along the bar -----
-  const latest = useRef({ tabWidth, focusedIndex, basePath, router });
-  latest.current = { tabWidth, focusedIndex, basePath, router };
+  const latest = useRef({ tabWidth, focusedIndex, tabs, onChange });
+  latest.current = { tabWidth, focusedIndex, tabs, onChange };
 
   const responder = useMemo(() => {
     let startX = 0;
@@ -170,23 +151,24 @@ export default function GlassTabBar({ basePath, blurTarget }: {
     const indexAt = (x: number) => {
       const w = latest.current.tabWidth;
       if (!w) return -1;
-      return Math.max(0, Math.min(TABS.length - 1, Math.floor((x - BAR_PAD) / w)));
+      return Math.max(0, Math.min(latest.current.tabs.length - 1, Math.floor((x - BAR_PAD) / w)));
     };
     const hover = (i: number) => {
       if (i === lastHover) return;
+      if (lastHover >= 0) tickFeel();
       lastHover = i;
       setHoverIndex(i);
     };
     const open = (i: number) => {
-      const { router: r, basePath: base } = latest.current;
-      const tab = TABS[i];
+      const tab = latest.current.tabs[i];
       if (!tab) return;
-      r.navigate((tab.name === 'index' ? base : `${base}/${tab.name}`) as any);
+      if (i !== latest.current.focusedIndex) tapFeel();
+      latest.current.onChange(tab.key);
     };
     const settle = (i: number) => {
       const w = latest.current.tabWidth;
       draggingRef.current = false;
-      pillScale.value = withSpring(1, SPRING);
+      lens.value = withTiming(0, { duration: 240 });
       if (i >= 0) pillX.value = withSpring(BAR_PAD + i * w, SPRING);
       else pillOpacity.value = withTiming(0, { duration: 150 });
       lastHover = -1;
@@ -207,7 +189,7 @@ export default function GlassTabBar({ basePath, blurTarget }: {
         if (i < 0) return;
         hover(i);
         pillOpacity.value = withTiming(1, { duration: 120 });
-        pillScale.value = withSpring(1.06, SPRING);
+        lens.value = withSpring(1, SPRING);
         pillX.value = withSpring(BAR_PAD + i * latest.current.tabWidth, SPRING);
       },
       onPanResponderMove: (e) => {
@@ -217,7 +199,7 @@ export default function GlassTabBar({ basePath, blurTarget }: {
         if (!moved) return;
         const x = localX(e);
         // The pill sticks to the finger, kept inside the bar
-        const left = Math.max(BAR_PAD, Math.min(BAR_PAD + (TABS.length - 1) * w, x - w / 2));
+        const left = Math.max(BAR_PAD, Math.min(BAR_PAD + (latest.current.tabs.length - 1) * w, x - w / 2));
         pillX.value = withSpring(left, { damping: 30, stiffness: 600, mass: 0.4 });
         hover(indexAt(x));
       },
@@ -238,19 +220,12 @@ export default function GlassTabBar({ basePath, blurTarget }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const openTab = (i: number) => {
-    const tab = TABS[i];
-    if (tab) router.navigate((tab.name === 'index' ? basePath : `${basePath}/${tab.name}`) as any);
-  };
-
   const onBarLayout = (e: LayoutChangeEvent) => {
     setBarWidth(e.nativeEvent.layout.width);
     barRef.current?.measureInWindow((x) => { barPageX.current = x; });
   };
 
-  const hiddenByScreen = focusedIndex >= 0
-    && hiddenKeys.split(',').some((k) => k.split('#')[0] === TABS[focusedIndex].name);
-  if (hidden || hiddenByScreen || keyboardOpen) return null;
+  if (hidden || keyboardOpen) return null;
 
   const activeIndex = hoverIndex ?? focusedIndex;
 
@@ -260,7 +235,7 @@ export default function GlassTabBar({ basePath, blurTarget }: {
       pointerEvents="box-none"
     >
       <View style={styles.shadow}>
-        <View ref={barRef} style={[styles.bar, LIQUID_GLASS && styles.barLiquid]} onLayout={onBarLayout} {...responder.panHandlers}>
+        <View ref={barRef} style={styles.bar} onLayout={onBarLayout} {...responder.panHandlers}>
           {LiquidGlassView ? (
             /* iOS 26+: real Liquid Glass */
             <LiquidGlassView
@@ -270,7 +245,8 @@ export default function GlassTabBar({ basePath, blurTarget }: {
               style={[StyleSheet.absoluteFill, { borderRadius: BAR_HEIGHT / 2 }]}
             />
           ) : (
-          <>
+          /* Clipped on its own, so the lens above it can swell past the edge */
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.frost]}>
           {/* Frosted glass */}
           <BlurView
             style={StyleSheet.absoluteFill}
@@ -290,7 +266,7 @@ export default function GlassTabBar({ basePath, blurTarget }: {
             colors={['rgba(255,255,255,0.75)', 'rgba(255,255,255,0)']}
             style={styles.sheen}
           />
-          </>
+          </View>
           )}
 
           {/* Sliding glass pill */}
@@ -307,52 +283,51 @@ export default function GlassTabBar({ basePath, blurTarget }: {
                 />
               </Animated.View>
             ) : (
-              <Animated.View pointerEvents="none" style={[styles.pill, { width: tabWidth }, pillStyle]} />
+              <Animated.View pointerEvents="none" style={[styles.pill, { width: tabWidth }, pillStyle]}>
+                <Animated.View style={[StyleSheet.absoluteFill, styles.lens, lensStyle]}>
+                  <LinearGradient
+                    colors={['rgba(255,255,255,0.95)', 'rgba(255,255,255,0.35)', 'rgba(219,232,255,0.8)']}
+                    style={StyleSheet.absoluteFill}
+                  />
+                </Animated.View>
+              </Animated.View>
             )
           )}
 
-          {TABS.map((tab, i) => {
+          {tabs.map((tab, i) => {
             const active = i === activeIndex;
-            const unreadLabel = tab.name === 'chats' && chatUnread.total > 0 ? `, ${chatUnread.total} unread` : '';
+            const badge = tab.badge || 0;
             // The bar handles touches itself, so each tab tells screen readers how to open it
             const a11y = {
               accessible: true,
               accessibilityRole: 'tab' as const,
-              accessibilityLabel: `${tab.label}${unreadLabel}`,
+              accessibilityLabel: badge > 0 ? `${tab.label}, ${badge} new` : tab.label,
               accessibilityState: { selected: i === focusedIndex },
               accessibilityActions: [{ name: 'activate' as const }],
-              onAccessibilityAction: () => openTab(i),
+              onAccessibilityAction: () => onChange(tab.key),
             };
             const content = (
-              <View style={styles.tab} pointerEvents="none">
+              <Magnified index={i} tabWidth={tabWidth} pillX={pillX} lens={lens}>
                 <View>
                   <Ionicons name={active ? tab.activeIcon : tab.inactiveIcon} size={22} color={active ? '#1D4ED8' : '#475569'} />
-                  {tab.name === 'chats' && chatUnread.total > 0 && (
+                  {badge > 0 && (
                     <View style={styles.unreadDot}>
-                      <Text style={styles.unreadDotText}>{chatUnread.total > 99 ? '99+' : chatUnread.total}</Text>
+                      <Text style={styles.unreadDotText}>{badge > 99 ? '99+' : badge}</Text>
                     </View>
                   )}
                 </View>
-                <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>{tab.label}</Text>
-              </View>
+                <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{tab.label}</Text>
+              </Magnified>
             );
 
-            // App walkthrough highlights these two tabs
-            if (tab.name === 'index' || tab.name === 'settings') {
+            if (tab.step) {
               return (
-                <CopilotStep
-                  key={tab.name}
-                  text={tab.name === 'index'
-                    ? 'यह आपका होम टैब है। यहाँ से आप वापस अपने डैशबोर्ड पर जा सकते हैं।'
-                    : 'यहाँ से आप अपनी प्रोफ़ाइल और सेटिंग्स मैनेज कर सकते हैं।'}
-                  order={tab.name === 'index' ? 6 : 8}
-                  name={tab.name === 'index' ? 'home_tab' : 'profile_tab'}
-                >
+                <CopilotStep key={tab.key} text={tab.step.text} order={tab.step.order} name={tab.step.name}>
                   <WalkthroughableView style={styles.tabSlot} pointerEvents="none" {...a11y}>{content}</WalkthroughableView>
                 </CopilotStep>
               );
             }
-            return <View key={tab.name} style={styles.tabSlot} pointerEvents="none" {...a11y}>{content}</View>;
+            return <View key={tab.key} style={styles.tabSlot} pointerEvents="none" {...a11y}>{content}</View>;
           })}
         </View>
       </View>
@@ -378,21 +353,23 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.14,
         shadowRadius: 18,
       },
-      default: {},
+      default: { boxShadow: '0px 8px 22px rgba(15,23,42,0.14)' },
     }),
   },
   bar: {
     height: BAR_HEIGHT,
     borderRadius: BAR_HEIGHT / 2,
-    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: BAR_PAD,
+  },
+  // Liquid Glass draws its own edge and depth, so only the frosted look has this
+  frost: {
+    borderRadius: BAR_HEIGHT / 2,
+    overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: Platform.OS === 'ios' ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.10)',
   },
-  // Liquid Glass draws its own edge and depth, so no border or clipping
-  barLiquid: { borderWidth: 0, overflow: 'visible' },
   sheen: { position: 'absolute', left: 0, right: 0, top: 0, height: BAR_HEIGHT / 2 },
   pillLiquid: {
     position: 'absolute',
@@ -411,8 +388,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.85)',
   },
+  lens: { borderRadius: (BAR_HEIGHT - BAR_PAD * 2) / 2, overflow: 'hidden', boxShadow: '0px 4px 14px rgba(15,23,42,0.18)' },
   tabSlot: { flex: 1, height: '100%' },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 4 },
   label: { fontSize: 11, fontWeight: '600', color: '#475569' },
   labelActive: { color: '#1D4ED8', fontWeight: '700' },
   unreadDot: {

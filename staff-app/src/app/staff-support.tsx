@@ -1,87 +1,70 @@
 import React, { useCallback } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar, BackHandler, Linking } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, Text, StyleSheet, ScrollView, BackHandler, Linking } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+import ScreenHeader from '../components/ScreenHeader';
+import { Button, Card, IconTile, MetaRow, P } from '../components/partner/ui';
+
+const SUPPORT_EMAIL = 'support@anytimehelp.co.in';
 
 export default function StaffSupport() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/staff-settings');
     }
-  };
+  }, [router]);
 
   useFocusEffect(
     useCallback(() => {
-      const onBackPress = () => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         handleBack();
         return true;
-      };
-      const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+      });
       return () => sub.remove();
-    }, [])
+    }, [handleBack])
   );
 
+  const emailSupport = () => {
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {
+      Toast.show({ type: 'info', text1: 'No email app found', text2: `Write to ${SUPPORT_EMAIL}` });
+    });
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.headerBar}>
-        <TouchableOpacity 
-          onPress={handleBack} 
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Help & Support</Text>
-        <View style={{ width: 36 }} />
-      </View>
-      <View style={styles.content}>
-        <Text style={styles.title}>Need assistance?</Text>
-        <Text style={styles.text}>For any issues with the staff app, please contact the IT administrator or your supervisor.</Text>
-        
-        <TouchableOpacity 
-          style={styles.contactBtn}
-          onPress={() => Linking.openURL('mailto:support@anytimehelp.co.in')}
-        >
-          <Ionicons name="mail-outline" size={20} color="#1D4ED8" />
-          <Text style={styles.contactBtnText}>Email Support</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+    <View style={styles.container}>
+      <ScreenHeader title="Help & Support" onBack={handleBack} />
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
+        <Card style={styles.card}>
+          <IconTile icon="help-buoy-outline" size={56} />
+          <Text style={styles.title}>Need assistance?</Text>
+          <Text style={styles.text}>For any issue with the staff app, contact your supervisor or write to our support team.</Text>
+          <Button label="Email support" icon="mail-outline" onPress={emailSupport} style={styles.button} />
+          <Text style={styles.email} selectable>{SUPPORT_EMAIL}</Text>
+        </Card>
+        <Card style={{ gap: 10 }}>
+          <Text style={styles.tipTitle}>To get help faster, include</Text>
+          <MetaRow icon="call-outline" text="Your registered mobile number" />
+          <MetaRow icon="document-text-outline" text="The task number, if it is about a task" />
+          <MetaRow icon="image-outline" text="A screenshot of the problem" />
+        </Card>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  headerBar: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between',
-    paddingHorizontal: 20, 
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 20, 
-    paddingBottom: 14, 
-    backgroundColor: '#1D4ED8',
-    elevation: 4,
-  },
-  backButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flex: 1 },
-  content: { padding: 24 },
-  title: { fontSize: 20, fontWeight: 'bold', color: '#111827', marginBottom: 12 },
-  text: { fontSize: 16, color: '#4B5563', lineHeight: 24, marginBottom: 24 },
-  contactBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#EFF6FF',
-    paddingVertical: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  contactBtnText: { color: '#1D4ED8', fontSize: 16, fontWeight: '600', marginLeft: 8 }
+  container: { flex: 1, backgroundColor: P.bg },
+  content: { padding: 16, gap: 14 },
+  card: { alignItems: 'center', paddingVertical: 24 },
+  title: { fontSize: 19, fontWeight: '800', color: P.ink, marginTop: 14 },
+  text: { fontSize: 14.5, lineHeight: 21, color: P.muted, textAlign: 'center', marginTop: 6 },
+  button: { alignSelf: 'stretch', marginTop: 20 },
+  email: { fontSize: 13, color: P.muted, marginTop: 12 },
+  tipTitle: { fontSize: 15, fontWeight: '700', color: P.ink },
 });

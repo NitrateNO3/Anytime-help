@@ -1,8 +1,8 @@
 import React, { useCallback } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar, BackHandler, ScrollView } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, ScrollView, BackHandler } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import ScreenHeader from '../components/ScreenHeader';
 import PolicyHtml from '../components/PolicyHtml';
 
 const privacyPolicyHTML = `
@@ -87,21 +87,9 @@ export default function StaffPrivacyPolicy() {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.headerBar}>
-        <TouchableOpacity 
-          onPress={handleBack} 
-          style={styles.backButton}
-          activeOpacity={0.7}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Privacy Policy & Terms</Text>
-        <View style={{ width: 36 }} />
-      </View>
-      <ScrollView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.container}>
+      <ScreenHeader title="Privacy Policy & Terms" onBack={handleBack} />
+      <ScrollView style={{ flex: 1, backgroundColor: '#F4F6FA' }}>
         <PolicyHtml html={privacyPolicyHTML} />
       </ScrollView>
     </SafeAreaView>
@@ -109,22 +97,5 @@ export default function StaffPrivacyPolicy() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  headerBar: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between',
-    paddingHorizontal: 20, 
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 20, 
-    paddingBottom: 14, 
-    backgroundColor: '#1D4ED8',
-    elevation: 4,
-    shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    zIndex: 1,
-  },
-  backButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flex: 1 }
+  container: { flex: 1, backgroundColor: '#F4F6FA' },
 });

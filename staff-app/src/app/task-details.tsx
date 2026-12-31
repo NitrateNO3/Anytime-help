@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FormScroll } from '../components/partner/ui';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, StatusBar, ActivityIndicator, Modal, Platform, Linking, TextInput, Share, KeyboardAvoidingView } from 'react-native';
 import { AppAlert } from '../components/AppAlert';
 import { ComplaintVoiceRecorder, ComplaintVoicePlayer, uploadComplaintVoice, LocalVoice } from '../components/ComplaintVoice';
@@ -84,6 +86,7 @@ const describeError = (err: any, fallback: string) => {
 export default function TaskDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
   const { id } = useGlobalSearchParams();
   const { t } = useTranslation();
 
@@ -415,12 +418,8 @@ export default function TaskDetailsScreen() {
       <StatusBar barStyle="dark-content" />
       {renderHeader()}
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 16, paddingBottom: 110 + bottomPad, gap: 14 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <FormScroll style={{ flex: 1 }} contentStyle={{ padding: 16, paddingBottom: keyboardOpen ? 20 : 110 + bottomPad, gap: 14 }}>
         {complaint.is_escalated && (
           <View style={styles.escalatedBox}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -645,10 +644,11 @@ export default function TaskDetailsScreen() {
             </>
           )}
         </View>
-      </ScrollView>
+      </FormScroll>
+      </KeyboardAvoidingView>
 
-      {/* Bottom bar: share + update status */}
-      <View style={[styles.bottomBar, { paddingBottom: bottomPad }]}>
+      {/* Bottom bar: share + update status (out of the way while typing a reply) */}
+      <View style={[styles.bottomBar, { paddingBottom: bottomPad }, keyboardOpen && { display: 'none' }]}>
         <TouchableOpacity accessibilityLabel="Share complaint" onPress={() => setShareSheetVisible(true)} style={styles.bottomShare}>
           <Ionicons name="share-outline" size={20} color={C.ink} />
         </TouchableOpacity>
@@ -752,12 +752,12 @@ export default function TaskDetailsScreen() {
       </Modal>
 
       {/* Mark as resolved: bottom sheet (after-work photo + note) */}
-      <Modal animationType="slide" transparent visible={resolveSheetVisible} onRequestClose={() => setResolveSheetVisible(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <Modal animationType="slide" transparent statusBarTranslucent navigationBarTranslucent visible={resolveSheetVisible} onRequestClose={() => setResolveSheetVisible(false)}>
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <View style={[styles.sheetWrap, { backgroundColor: 'transparent' }]}>
             <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setResolveSheetVisible(false)} />
-            <View style={[styles.sheet, styles.sheetLifted, { paddingBottom: bottomPad + 6, maxHeight: '92%' }]}>
-              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14 }}>
+            <View style={[styles.sheet, styles.sheetLifted, { paddingBottom: keyboardOpen ? 14 : bottomPad + 6, maxHeight: '92%' }]}>
+              <FormScroll style={{ flexShrink: 1 }} contentStyle={{ gap: 14 }}>
                 <View style={styles.sheetHead}>
                   <View style={{ flex: 1, gap: 4 }}>
                     <Text style={styles.sheetTitle}>Mark as resolved</Text>
@@ -807,7 +807,7 @@ export default function TaskDetailsScreen() {
                     </>
                   )}
                 </TouchableOpacity>
-              </ScrollView>
+              </FormScroll>
             </View>
           </View>
         </KeyboardAvoidingView>

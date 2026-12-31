@@ -2,12 +2,13 @@
 // Opening the page marks everything as seen, which clears the dot on the bell.
 // Tapping a reply opens that task's details page.
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, BackHandler } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, BackHandler } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import axios from 'axios';
+import ScreenHeader from '../components/ScreenHeader';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -36,7 +37,6 @@ const formatWhen = (iso: string) => {
 
 export default function StaffUpdates() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const [updates, setUpdates] = useState<Update[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -129,15 +129,7 @@ export default function StaffUpdates() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-      <StatusBar barStyle="light-content" />
-
-      <View style={[styles.headerBar, { paddingTop: insets.top + 10 }]}>
-        <TouchableOpacity onPress={goBack} style={styles.backButton} activeOpacity={0.7} hitSlop={12}>
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Updates</Text>
-        <View style={{ width: 36 }} />
-      </View>
+      <ScreenHeader title="Updates" onBack={goBack} />
 
       {loading ? (
         <View style={styles.center}>
@@ -169,19 +161,7 @@ export default function StaffUpdates() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F8FAFC' },
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingBottom: 14,
-    backgroundColor: '#1E4FD8',
-    zIndex: 1,
-  },
-  backButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flex: 1 },
-
+  safeArea: { flex: 1, backgroundColor: '#F4F6FA' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   listContent: { padding: 16 },
   emptyContent: { flexGrow: 1, justifyContent: 'center', padding: 24 },
@@ -192,7 +172,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: '#E6EAF1',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,

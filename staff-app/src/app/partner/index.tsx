@@ -1,19 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  Modal,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurTargetView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
@@ -32,14 +22,32 @@ import { getCategoryPreset } from '../../components/partner/presets';
 import EditProfileModal from '../../components/partner/EditProfileModal';
 import BookingSettingsModal from '../../components/partner/BookingSettingsModal';
 import VerifyCodeModal from '../../components/partner/VerifyCodeModal';
+import { Avatar, Button, Card, EmptyState, Field, FormSection, FullScreenModal, IconName, IconTile, MetaRow, P, Pill, Segmented, Sheet } from '../../components/partner/ui';
+import GlassTabBar, { GlassTab, useTabBarSpace } from '../../components/GlassTabBar';
+import Toggle from '../../components/Toggle';
+import { errorFeel, successFeel, tickFeel } from '../../utils/haptics';
 
 type Tab = 'home' | 'bookings' | 'customers' | 'manage';
 type Segment = 'requested' | 'confirmed' | 'past';
 
 const DECLINE_REASONS = ['Slot unavailable', 'Shop closed', 'Fully booked', 'Please reschedule'];
 
+const STATUS: Record<PartnerBooking['status'], { label: string; color: string; bg: string }> = {
+  requested: { label: 'New request', color: P.warn, bg: P.warnSoft },
+  confirmed: { label: 'Confirmed', color: P.primary, bg: P.primarySoft },
+  completed: { label: 'Completed', color: P.success, bg: P.successSoft },
+  declined: { label: 'Declined', color: P.danger, bg: P.dangerSoft },
+  cancelled: { label: 'Cancelled', color: P.muted, bg: '#EEF1F6' },
+};
+
+const ACCESS_LABEL: Record<PartnerTeamMember['access'], string> = { verify: 'Verify', bookings: 'Bookings', admin: 'Admin' };
+
 export default function PartnerDashboardScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
+  const contentRef = useRef<ComponentRef<typeof View>>(null); // blurred by the tab bar on Android
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [business, setBusiness] = useState<PartnerBusiness | null>(null);
   const [stats, setStats] = useState<PartnerStats | null>(null);
@@ -59,6 +67,7 @@ export default function PartnerDashboardScreen() {
   const [showVerify, setShowVerify] = useState(false);
   const [declineTarget, setDeclineTarget] = useState<PartnerBooking | null>(null);
   const [declineReason, setDeclineReason] = useState(DECLINE_REASONS[0]);
+  const [togglingTo, setTogglingTo] = useState<boolean | null>(null); // switch position while saving
   const [showTeam, setShowTeam] = useState(false);
   const [team, setTeam] = useState<PartnerTeamMember[]>([]);
   const [memberName, setMemberName] = useState('');
@@ -153,13 +162,17 @@ export default function PartnerDashboardScreen() {
       setShowSettings(true);
       return;
     }
+    setTogglingTo(next);
     try {
       const res = await partnerRequest<{ business: PartnerBusiness }>('put', `/${business.id}/settings`, { acceptingBookings: next });
       setBusiness(res.business);
       Toast.show({ type: 'success', text1: next ? `${preset.bookingPlural} are now Open` : `${preset.bookingPlural} Paused` });
       if (!next && tab === 'bookings') setTab('home');
     } catch (err: any) {
+      errorFeel();
       Toast.show({ type: 'error', text1: 'Could not update', text2: err.response?.data?.msg || 'Try again.' });
+    } finally {
+      setTogglingTo(null);
     }
   };
 
@@ -167,6 +180,7 @@ export default function PartnerDashboardScreen() {
     if (!businessId) return;
     try {
       await partnerRequest('post', `/${businessId}/bookings/${b.id}/confirm`);
+      successFeel();
       Toast.show({ type: 'success', text1: `${preset.booking} confirmed` });
       loadWorkspace();
       if (tab === 'bookings') loadBookings(segment);
@@ -179,8 +193,9 @@ export default function PartnerDashboardScreen() {
     if (!businessId || !declineTarget) return;
     try {
       await partnerRequest('post', `/${businessId}/bookings/${declineTarget.id}/decline`, { reason: declineReason });
-      Toast.show({ type: 'success', text1: `${preset.booking} declined` });
       setDeclineTarget(null);
+      // After the sheet is gone, so the message shows on the dashboard
+      setTimeout(() => Toast.show({ type: 'success', text1: `${preset.booking} declined` }), 450);
       loadWorkspace();
       if (tab === 'bookings') loadBookings(segment);
     } catch (err: any) {
@@ -226,260 +241,290 @@ export default function PartnerDashboardScreen() {
     router.replace('/login');
   };
 
+  const openTab = (next: Tab) => {
+    if (next === tab) return;
+    setTab(next);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
   if (loading || !business) {
     return (
       <View style={s.center}>
-        <ActivityIndicator size="large" color="#1D4ED8" />
-        <Text style={{ marginTop: 10, color: '#64748B', fontWeight: '600' }}>Loading your dashboard…</Text>
+        <StatusBar barStyle="dark-content" />
+        <ActivityIndicator size="large" color={P.primary} />
+        <Text style={s.loadingText}>Loading your dashboard</Text>
       </View>
     );
   }
 
+  const bookingsLower = preset.bookingPlural.toLowerCase();
   const showChecklist = !business.services || business.services.length === 0;
-  const visibleTabs: { key: Tab; label: string; icon: any }[] = [
-    { key: 'home', label: 'Home', icon: 'home' },
-    ...(business.acceptingBookings ? [{ key: 'bookings' as Tab, label: preset.bookingPlural, icon: 'calendar' }] : []),
-    { key: 'customers', label: preset.customerPlural, icon: 'people' },
-    { key: 'manage', label: 'Manage', icon: 'settings' },
+  const accepting = togglingTo ?? business.acceptingBookings;
+  const tabs: GlassTab[] = [
+    { key: 'home', label: 'Home', activeIcon: 'home', inactiveIcon: 'home-outline' },
+    ...(business.acceptingBookings
+      ? [{ key: 'bookings', label: preset.bookingPlural, activeIcon: 'calendar', inactiveIcon: 'calendar-outline', badge: stats?.bookings.requested } as GlassTab]
+      : []),
+    { key: 'customers', label: preset.customerPlural, activeIcon: 'people', inactiveIcon: 'people-outline' },
+    { key: 'manage', label: 'Manage', activeIcon: 'settings', inactiveIcon: 'settings-outline' },
+  ];
+  // Home has a blue header; the full-screen forms are white at the top
+  const lightStatusBar = tab === 'home' && !showProfile && !showSettings && !showTeam;
+
+  const segments: { key: Segment; label: string }[] = [
+    { key: 'requested', label: `Requests (${stats?.bookings.requested ?? 0})` },
+    { key: 'confirmed', label: `Upcoming (${stats?.bookings.confirmed ?? 0})` },
+    { key: 'past', label: `Past (${stats?.bookings.past ?? 0})` },
+  ];
+
+  const renderBooking = (b: PartnerBooking) => {
+    const st = STATUS[b.status] || STATUS.cancelled;
+    const canDecline = b.status === 'requested' || b.status === 'confirmed';
+    return (
+      <Card key={b.id} style={{ gap: 12 }}>
+        <View style={s.rowTop}>
+          <Avatar name={b.patient.name} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.rowTitle} numberOfLines={1}>{b.patient.name}</Text>
+            <Text style={s.rowSub} numberOfLines={1}>{b.booking_no}</Text>
+          </View>
+          <Pill label={st.label} color={st.color} bg={st.bg} />
+        </View>
+        <View style={{ gap: 6 }}>
+          <MetaRow icon="calendar-outline" text={formatSlot(b.slot)} />
+          <MetaRow icon="briefcase-outline" text={b.department} />
+          {!!b.note && <MetaRow icon="chatbox-outline" text={b.note} />}
+        </View>
+        {!!b.decline_reason && <Text style={s.reason}>Reason: {b.decline_reason}</Text>}
+        {(canDecline || !!b.patient.phone) && (
+          <View style={s.actions}>
+            {b.status === 'requested' && <Button compact label="Confirm" icon="checkmark" onPress={() => confirmBooking(b)} style={{ flex: 1 }} />}
+            {canDecline && <Button compact label="Decline" kind="soft" onPress={() => setDeclineTarget(b)} style={{ flex: 1 }} />}
+            {!!b.patient.phone && (
+              <TouchableOpacity
+                onPress={() => Linking.openURL(`tel:${b.patient.phone}`).catch(() => {})}
+                accessibilityRole="button"
+                accessibilityLabel={`Call ${b.patient.name}`}
+                style={s.callBtn}
+              >
+                <Ionicons name="call" size={18} color={P.primary} />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </Card>
+    );
+  };
+
+  const renderStats = (items: { label: string; value: string | number }[]) => (
+    <Card style={s.stats}>
+      {items.map((it, i) => (
+        <View key={it.label} style={[s.stat, i > 0 && s.statLine]}>
+          <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{it.value}</Text>
+          <Text style={s.statLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{it.label}</Text>
+        </View>
+      ))}
+    </Card>
+  );
+
+  const renderTitle = (title: string, sub: string) => (
+    <View>
+      <Text style={s.pageTitle}>{title}</Text>
+      <Text style={s.pageSub}>{sub}</Text>
+    </View>
+  );
+
+  const menu: { title: string; sub: string; icon: IconName; onPress: () => void }[] = [
+    { title: 'Business profile', sub: 'Photos, category, offer and contact', icon: 'storefront-outline', onPress: () => setShowProfile(true) },
+    { title: `${preset.booking} settings`, sub: `Hours, slots and ${preset.servicePlural.toLowerCase()}`, icon: 'calendar-outline', onPress: () => setShowSettings(true) },
+    { title: 'Team members', sub: 'Give reception or helpers access', icon: 'people-outline', onPress: () => { loadTeam(); setShowTeam(true); } },
   ];
 
   return (
-    <SafeAreaView style={s.root} edges={['bottom']}>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 90 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      >
-        {tab === 'home' && (
-          <View>
-            <LinearGradient colors={['#1E3A8A', '#1D4ED8']} style={s.hero}>
-              <View style={s.heroTop}>
-                <View style={s.heroIcon}>
-                  <Ionicons name={preset.icon as any} size={24} color="#FFF" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.heroName} numberOfLines={1}>{business.name}</Text>
-                  <Text style={s.heroMeta}>{business.category} · {business.partner_id || 'Partner'}</Text>
-                </View>
-              </View>
-              <View style={s.statusBar}>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.statusTitle}>{business.acceptingBookings ? `Open for ${preset.bookingPlural}` : `${preset.bookingPlural} Paused`}</Text>
-                  <Text style={s.statusSub}>{business.branch || business.km || 'Tap to toggle visibility'}</Text>
-                </View>
-                <Switch
-                  value={business.acceptingBookings}
-                  onValueChange={toggleAccepting}
-                  trackColor={{ false: 'rgba(255,255,255,0.35)', true: '#22C55E' }}
-                />
-              </View>
-            </LinearGradient>
-
-            <View style={s.pad}>
-              {/* First-Time Setup Checklist */}
-              {showChecklist && (
-                <TouchableOpacity onPress={() => setShowSettings(true)} style={s.checkCard}>
-                  <Text style={s.checkTitle}>Complete Your Quick Setup</Text>
-                  <Text style={s.checkItem}>1. Add your first {preset.service.toLowerCase()} (name, price, discount %)</Text>
-                  <Text style={s.checkItem}>2. Set opening hours & slot duration</Text>
-                  <Text style={s.checkItem}>3. Turn on "Accepting {preset.bookingPlural}"</Text>
-                  <View style={s.checkBtn}>
-                    <Text style={s.checkBtnText}>Set Up Now →</Text>
-                  </View>
-                </TouchableOpacity>
-              )}
-
-              {/* Verify 6-Digit Check-In Code CTA */}
-              {business.supportsCodeVerify && (
-                <TouchableOpacity onPress={() => setShowVerify(true)} style={s.verifyCard}>
-                  <View style={s.verifyIcon}>
-                    <Ionicons name="qr-code" size={24} color="#FFF" />
-                  </View>
+    <View style={s.root}>
+      <StatusBar barStyle={lightStatusBar ? 'light-content' : 'dark-content'} />
+      <BlurTargetView ref={contentRef} style={s.root}>
+        {/* Solid strip behind the status bar, so scrolled content never runs under the clock */}
+        <View style={{ height: insets.top, backgroundColor: tab === 'home' ? P.primaryDeep : P.bg }} />
+        <ScrollView
+          ref={scrollRef}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ paddingBottom: tabBarSpace }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[P.primary]} tintColor={P.primary} />}
+        >
+          {tab === 'home' && (
+            <>
+              <LinearGradient colors={[P.primaryDeep, P.primary]} style={s.hero}>
+                <View style={s.heroTop}>
+                  <IconTile icon={preset.icon as IconName} color="#FFFFFF" bg="rgba(255,255,255,0.16)" size={50} />
                   <View style={{ flex: 1 }}>
-                    <Text style={s.verifyTitle}>Verify {preset.customer} Code</Text>
-                    <Text style={s.verifySub}>Enter the 6-digit in-app code shown at your counter</Text>
+                    <Text style={s.heroName} numberOfLines={1}>{business.name}</Text>
+                    <Text style={s.heroMeta} numberOfLines={1}>{business.category} · {business.partner_id || 'Partner'}</Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={22} color="#1D4ED8" />
-                </TouchableOpacity>
-              )}
-
-              {/* KPIs */}
-              <View style={s.kpiRow}>
-                <View style={s.kpi}>
-                  <Text style={s.kpiVal}>{stats?.bookings.requested ?? 0}</Text>
-                  <Text style={s.kpiLbl}>New Requests</Text>
                 </View>
-                <View style={s.kpi}>
-                  <Text style={s.kpiVal}>{business.acceptingBookings ? (stats?.today_visits ?? 0) : (stats?.today.customers ?? 0)}</Text>
-                  <Text style={s.kpiLbl}>Today</Text>
-                </View>
-                <View style={s.kpi}>
-                  <Text style={s.kpiVal}>{formatInr(stats?.today.saved ?? 0)}</Text>
-                  <Text style={s.kpiLbl}>Saved Today</Text>
-                </View>
-              </View>
-
-              {/* Pending Requests */}
-              {business.acceptingBookings && (
-                <View style={{ marginTop: 18 }}>
-                  <View style={s.secHead}>
-                    <Text style={s.secTitle}>Pending Requests</Text>
-                    <TouchableOpacity onPress={() => { setSegment('requested'); setTab('bookings'); }}>
-                      <Text style={s.seeAll}>See all</Text>
-                    </TouchableOpacity>
+                <View style={s.openRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.openTitle}>{accepting ? `Open for ${bookingsLower}` : `${preset.bookingPlural} paused`}</Text>
+                    <Text style={s.openSub} numberOfLines={1}>
+                      {accepting ? `Residents can send ${bookingsLower}` : 'Turn on to receive requests'}
+                    </Text>
                   </View>
-                  {pending.length === 0 ? (
-                    <Text style={s.emptyTxt}>No pending requests right now.</Text>
-                  ) : (
-                    pending.slice(0, 3).map((b) => (
-                      <View key={b.id} style={s.bCard}>
-                        <Text style={s.bName}>{b.patient.name}</Text>
-                        <Text style={s.bMeta}>{b.department} · {formatSlot(b.slot)}</Text>
-                        {!!b.note && <Text style={s.bNote}>“{b.note}”</Text>}
-                        <View style={s.bActions}>
-                          <TouchableOpacity onPress={() => confirmBooking(b)} style={s.confirmBtn}>
-                            <Text style={s.confirmTxt}>Confirm</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => setDeclineTarget(b)} style={s.declineBtn}>
-                            <Text style={s.declineTxt}>Decline</Text>
-                          </TouchableOpacity>
-                        </View>
+                  <Toggle
+                    value={accepting}
+                    disabled={togglingTo !== null}
+                    onValueChange={toggleAccepting}
+                    onColor="#22C55E"
+                    offColor="#7C93D6"
+                    accessibilityLabel={`Accept ${bookingsLower}`}
+                  />
+                </View>
+              </LinearGradient>
+
+              <View style={s.page}>
+                {showChecklist && (
+                  <Card style={s.setup}>
+                    <Text style={s.setupTitle}>Finish setting up</Text>
+                    {[
+                      `Add your first ${preset.service.toLowerCase()} with price and discount`,
+                      'Set opening hours and slot duration',
+                      `Turn on ${bookingsLower}`,
+                    ].map((step, i) => (
+                      <View key={step} style={s.setupStep}>
+                        <Text style={s.setupNum}>{i + 1}</Text>
+                        <Text style={s.setupText}>{step}</Text>
                       </View>
-                    ))
-                  )}
-                </View>
-              )}
-            </View>
-          </View>
-        )}
+                    ))}
+                    <Button compact label="Set up now" onPress={() => setShowSettings(true)} style={{ marginTop: 4 }} />
+                  </Card>
+                )}
 
-        {tab === 'bookings' && (
-          <View style={[s.pad, { paddingTop: 52 }]}>
-            <Text style={s.pageTitle}>{preset.bookingPlural}</Text>
-            <View style={s.segRow}>
-              {(['requested', 'confirmed', 'past'] as Segment[]).map((seg) => {
-                const on = segment === seg;
-                const label = seg === 'requested' ? 'Requests' : seg === 'confirmed' ? 'Upcoming' : 'Past';
-                return (
-                  <TouchableOpacity key={seg} onPress={() => setSegment(seg)} style={[s.seg, on && s.segOn]}>
-                    <Text style={[s.segTxt, on && s.segTxtOn]}>{label} ({stats?.bookings[seg] ?? 0})</Text>
+                {business.supportsCodeVerify && (
+                  <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" onPress={() => { tickFeel(); setShowVerify(true); }}>
+                    <Card style={s.menuRow}>
+                      <IconTile icon="qr-code" color="#FFFFFF" bg={P.success} size={48} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.rowTitle}>Verify {preset.customer.toLowerCase()} code</Text>
+                        <Text style={s.rowSub}>Enter the 6-digit code from their app</Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={20} color={P.faint} />
+                    </Card>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
-            {bookings.length === 0 ? (
-              <Text style={s.emptyTxt}>No {segment} {preset.bookingPlural.toLowerCase()} yet.</Text>
-            ) : (
-              bookings.map((b) => (
-                <View key={b.id} style={s.bCard}>
-                  <View style={s.bTop}>
-                    <Text style={s.bName}>{b.patient.name}</Text>
-                    <View style={s.pill}><Text style={s.pillTxt}>{b.status.toUpperCase()}</Text></View>
-                  </View>
-                  <Text style={s.bMeta}>{b.booking_no} · {b.department}</Text>
-                  <Text style={s.bMeta}>{formatSlot(b.slot)}</Text>
-                  {!!b.note && <Text style={s.bNote}>“{b.note}”</Text>}
-                  {!!b.decline_reason && <Text style={[s.bNote, { color: '#DC2626' }]}>Reason: {b.decline_reason}</Text>}
-                  <View style={s.bActions}>
-                    {b.status === 'requested' && (
-                      <TouchableOpacity onPress={() => confirmBooking(b)} style={s.confirmBtn}>
-                        <Text style={s.confirmTxt}>Confirm</Text>
-                      </TouchableOpacity>
-                    )}
-                    {(b.status === 'requested' || b.status === 'confirmed') && (
-                      <TouchableOpacity onPress={() => setDeclineTarget(b)} style={s.declineBtn}>
-                        <Text style={s.declineTxt}>Decline</Text>
-                      </TouchableOpacity>
-                    )}
-                    {!!b.patient.phone && (
-                      <TouchableOpacity
-                        onPress={() => Linking.openURL(`tel:${b.patient.phone}`).catch(() => {})}
-                        style={s.callBtn}
-                      >
-                        <Ionicons name="call" size={16} color="#1D4ED8" />
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-        )}
+                )}
 
-        {tab === 'customers' && (
-          <View style={[s.pad, { paddingTop: 52 }]}>
-            <Text style={s.pageTitle}>{preset.customerPlural} & History</Text>
-            <View style={s.kpiRow}>
-              <View style={s.kpi}><Text style={s.kpiVal}>{stats?.month.customers ?? 0}</Text><Text style={s.kpiLbl}>This Month</Text></View>
-              <View style={s.kpi}><Text style={s.kpiVal}>{formatInr(stats?.month.billed ?? 0)}</Text><Text style={s.kpiLbl}>Billed</Text></View>
-              <View style={s.kpi}><Text style={s.kpiVal}>{formatInr(stats?.month.saved ?? 0)}</Text><Text style={s.kpiLbl}>Saved</Text></View>
-            </View>
-            <TextInput
-              value={searchQ}
-              onChangeText={setSearchQ}
-              placeholder={`Search ${preset.customer.toLowerCase()} name or 6-digit code…`}
-              style={s.search}
-            />
-            {records.length === 0 ? (
-              <Text style={s.emptyTxt}>No completed records yet.</Text>
-            ) : (
-              records.map((r) => (
-                <View key={r.id} style={s.bCard}>
-                  <View style={s.bTop}>
-                    <Text style={s.bName}>{r.customer.name}</Text>
-                    <Text style={s.recAmt}>{formatInr(r.payable)}</Text>
-                  </View>
-                  <Text style={s.bMeta}>{r.record_no} · {r.service}</Text>
-                  <Text style={s.bMeta}>Bill {formatInr(r.bill)} · Saved {formatInr(r.saved)} ({r.pct}%)</Text>
-                </View>
-              ))
-            )}
-          </View>
-        )}
+                {renderStats([
+                  { label: 'New requests', value: stats?.bookings.requested ?? 0 },
+                  { label: business.acceptingBookings ? 'Visits today' : `${preset.customerPlural} today`, value: business.acceptingBookings ? (stats?.today_visits ?? 0) : (stats?.today.customers ?? 0) },
+                  { label: 'Saved today', value: formatInr(stats?.today.saved ?? 0) },
+                ])}
 
-        {tab === 'manage' && (
-          <View style={[s.pad, { paddingTop: 52 }]}>
-            <Text style={s.pageTitle}>Manage Business</Text>
-            {[
-              { title: 'Edit Business Profile', sub: 'Banner, photos, category, offer, timing, distance, WhatsApp & OTP phone change', icon: 'storefront-outline', onPress: () => setShowProfile(true) },
-              { title: `${preset.booking} Settings & ${preset.servicePlural}`, sub: 'Open/pause bookings, hours, slot gap, discount % & service list', icon: 'time-outline', onPress: () => setShowSettings(true) },
-              { title: 'Team Members', sub: 'Add optional reception or helper phone numbers', icon: 'people-outline', onPress: () => { loadTeam(); setShowTeam(true); } },
-            ].map((item) => (
-              <TouchableOpacity key={item.title} onPress={item.onPress} style={s.menuCard}>
-                <View style={s.menuIcon}>
-                  <Ionicons name={item.icon as any} size={22} color="#1D4ED8" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.menuTitle}>{item.title}</Text>
-                  <Text style={s.menuSub}>{item.sub}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color="#94A3B8" />
-              </TouchableOpacity>
-            ))}
-
-            <TouchableOpacity onPress={handleLogout} style={[s.menuCard, { marginTop: 20, borderColor: '#FECACA' }]}>
-              <View style={[s.menuIcon, { backgroundColor: '#FEF2F2' }]}>
-                <Ionicons name="log-out-outline" size={22} color="#DC2626" />
+                {business.acceptingBookings && (
+                  <>
+                    <View style={s.sectionHead}>
+                      <Text style={s.sectionTitle}>Pending requests</Text>
+                      {pending.length > 0 && (
+                        <TouchableOpacity hitSlop={10} accessibilityRole="button" onPress={() => { setSegment('requested'); openTab('bookings'); }}>
+                          <Text style={s.link}>See all</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    {pending.length === 0
+                      ? <Card><EmptyState icon="calendar-outline" title="No pending requests" sub={`New ${bookingsLower} from residents will show here.`} /></Card>
+                      : pending.slice(0, 3).map(renderBooking)}
+                  </>
+                )}
               </View>
-              <Text style={[s.menuTitle, { color: '#DC2626' }]}>Log Out</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </ScrollView>
+            </>
+          )}
 
-      {/* Bottom Tab Bar */}
-      <View style={s.tabBar}>
-        {visibleTabs.map((t) => {
-          const active = tab === t.key;
-          return (
-            <TouchableOpacity key={t.key} onPress={() => setTab(t.key)} style={s.tabItem}>
-              <Ionicons name={(active ? t.icon : `${t.icon}-outline`) as any} size={22} color={active ? '#1D4ED8' : '#64748B'} />
-              <Text style={[s.tabLabel, active && s.tabLabelOn]}>{t.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+          {tab === 'bookings' && (
+            <View style={s.page}>
+              {renderTitle(preset.bookingPlural, 'Confirm requests and see who is coming')}
+              <Segmented options={segments} value={segment} onChange={setSegment} />
+              {bookings.length === 0 ? (
+                <Card>
+                  <EmptyState
+                    icon="calendar-outline"
+                    title={segment === 'requested' ? 'No new requests' : segment === 'confirmed' ? `No upcoming ${bookingsLower}` : `No past ${bookingsLower}`}
+                    sub="Pull down to refresh."
+                  />
+                </Card>
+              ) : bookings.map(renderBooking)}
+            </View>
+          )}
 
-      {/* Modals */}
+          {tab === 'customers' && (
+            <View style={s.page}>
+              {renderTitle(preset.customerPlural, 'Completed visits and savings')}
+              {renderStats([
+                { label: 'This month', value: stats?.month.customers ?? 0 },
+                { label: 'Billed', value: formatInr(stats?.month.billed ?? 0) },
+                { label: 'Saved', value: formatInr(stats?.month.saved ?? 0) },
+              ])}
+              <Field
+                icon="search-outline"
+                value={searchQ}
+                onChangeText={setSearchQ}
+                placeholder="Search by name or 6-digit code"
+                returnKeyType="search"
+                autoCorrect={false}
+              />
+              {records.length === 0 ? (
+                <Card>
+                  <EmptyState
+                    icon={searchQ ? 'search-outline' : 'receipt-outline'}
+                    title={searchQ ? 'No matches found' : 'No completed records yet'}
+                    sub={searchQ ? 'Try another name or code.' : `Verify a ${preset.customer.toLowerCase()} code to add the first one.`}
+                  />
+                </Card>
+              ) : records.map((r) => (
+                <Card key={r.id} style={s.rowTop}>
+                  <Avatar name={r.customer.name} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.rowTitle} numberOfLines={1}>{r.customer.name}</Text>
+                    <Text style={s.rowSub} numberOfLines={1}>{r.service}</Text>
+                    <Text style={s.rowSub} numberOfLines={1}>{r.record_no}</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={s.amount}>{formatInr(r.payable)}</Text>
+                    <Text style={s.rowSub}>Bill {formatInr(r.bill)}</Text>
+                    <Text style={[s.rowSub, { color: P.success }]}>Saved {formatInr(r.saved)} ({r.pct}%)</Text>
+                  </View>
+                </Card>
+              ))}
+            </View>
+          )}
+
+          {tab === 'manage' && (
+            <View style={s.page}>
+              {renderTitle('Manage', business.name)}
+              <Card style={s.menu}>
+                {menu.map((item, i) => (
+                  <TouchableOpacity key={item.title} activeOpacity={0.7} accessibilityRole="button" onPress={item.onPress} style={[s.menuRow, s.menuItem, i > 0 && s.menuLine]}>
+                    <IconTile icon={item.icon} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.rowTitle}>{item.title}</Text>
+                      <Text style={s.rowSub}>{item.sub}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={P.faint} />
+                  </TouchableOpacity>
+                ))}
+              </Card>
+              <Card style={s.menu}>
+                <TouchableOpacity activeOpacity={0.7} accessibilityRole="button" onPress={handleLogout} style={[s.menuRow, s.menuItem]}>
+                  <IconTile icon="log-out-outline" color={P.danger} bg={P.dangerSoft} />
+                  <Text style={[s.rowTitle, { color: P.danger }]}>Log out</Text>
+                </TouchableOpacity>
+              </Card>
+            </View>
+          )}
+        </ScrollView>
+      </BlurTargetView>
+
+      <GlassTabBar tabs={tabs} activeKey={tab} onChange={(key) => openTab(key as Tab)} blurTarget={contentRef} />
+
       <EditProfileModal
         visible={showProfile}
         business={business}
@@ -502,158 +547,115 @@ export default function PartnerDashboardScreen() {
         onCompleted={() => loadWorkspace()}
       />
 
-      {/* Decline Reason Dialog */}
-      <Modal visible={!!declineTarget} transparent animationType="fade" onRequestClose={() => setDeclineTarget(null)}>
-        <View style={s.overlay}>
-          <View style={s.dialog}>
-            <Text style={s.dialogTitle}>Decline {preset.booking}</Text>
-            <View style={{ gap: 8, marginVertical: 12 }}>
-              {DECLINE_REASONS.map((r) => (
-                <TouchableOpacity key={r} onPress={() => setDeclineReason(r)} style={[s.reasonBtn, declineReason === r && s.reasonBtnOn]}>
-                  <Text style={[s.reasonTxt, declineReason === r && { color: '#DC2626', fontWeight: '800' }]}>{r}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity onPress={() => setDeclineTarget(null)} style={[s.declineBtn, { flex: 1 }]}>
-                <Text style={s.declineTxt}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={submitDecline} style={[s.confirmBtn, { flex: 1, backgroundColor: '#DC2626' }]}>
-                <Text style={s.confirmTxt}>Decline</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+      <Sheet
+        visible={!!declineTarget}
+        title={`Decline ${preset.booking.toLowerCase()}`}
+        onClose={() => setDeclineTarget(null)}
+        footer={<Button label={`Decline ${preset.booking.toLowerCase()}`} kind="danger" onPress={submitDecline} />}
+      >
+        <Text style={s.sheetText}>Choose a reason. The {preset.customer.toLowerCase()} will see it.</Text>
+        <View style={{ gap: 8 }}>
+          {DECLINE_REASONS.map((r) => {
+            const on = declineReason === r;
+            return (
+              <Pressable
+                key={r}
+                onPress={() => { tickFeel(); setDeclineReason(r); }}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                style={[s.option, on && s.optionOn]}
+              >
+                <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={20} color={on ? P.danger : P.faint} />
+                <Text style={s.optionText}>{r}</Text>
+              </Pressable>
+            );
+          })}
         </View>
-      </Modal>
+      </Sheet>
 
-      {/* Team Modal */}
-      <Modal visible={showTeam} animationType="slide" onRequestClose={() => setShowTeam(false)}>
-        <View style={s.teamScreen}>
-          <View style={s.teamHead}>
-            <Text style={s.pageTitle}>Team Members</Text>
-            <TouchableOpacity onPress={() => setShowTeam(false)} style={{ padding: 6 }}>
-              <Ionicons name="close" size={24} color="#334155" />
-            </TouchableOpacity>
-          </View>
-          <ScrollView contentContainerStyle={s.pad}>
-            {team.map((m) => (
-              <View key={m.id} style={s.bCard}>
-                <View style={s.bTop}>
-                  <Text style={s.bName}>{m.name} {m.is_me ? '(You)' : ''}</Text>
-                  {!m.is_me && (
-                    <TouchableOpacity onPress={() => removeTeamMember(m.id)}>
-                      <Ionicons name="trash-outline" size={18} color="#DC2626" />
-                    </TouchableOpacity>
-                  )}
-                </View>
-                <Text style={s.bMeta}>{m.phone} · {m.access.toUpperCase()}</Text>
-              </View>
-            ))}
-            <View style={s.addTeam}>
-              <Text style={s.secTitle}>Add Helper</Text>
-              <TextInput value={memberName} onChangeText={setMemberName} placeholder="Name" style={s.search} />
-              <TextInput value={memberPhone} onChangeText={setMemberPhone} keyboardType="phone-pad" maxLength={10} placeholder="10-digit mobile number" style={s.search} />
-              <View style={s.segRow}>
-                {(['verify', 'bookings', 'admin'] as const).map((a) => (
-                  <TouchableOpacity key={a} onPress={() => setMemberAccess(a)} style={[s.seg, memberAccess === a && s.segOn]}>
-                    <Text style={[s.segTxt, memberAccess === a && s.segTxtOn]}>{a.toUpperCase()}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <TouchableOpacity onPress={addTeamMember} style={[s.confirmBtn, { marginTop: 10 }]}>
-                <Text style={s.confirmTxt}>Add Member</Text>
-              </TouchableOpacity>
+      <FullScreenModal visible={showTeam} title="Team members" subtitle="People who can use this dashboard" onClose={() => setShowTeam(false)}>
+        {team.map((m) => (
+          <Card key={m.id} style={s.rowTop}>
+            <Avatar name={m.name} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.rowTitle} numberOfLines={1}>{m.name}{m.is_me ? ' (You)' : ''}</Text>
+              <Text style={s.rowSub}>{m.phone}</Text>
             </View>
-          </ScrollView>
-        </View>
-      </Modal>
-    </SafeAreaView>
+            <Pill label={ACCESS_LABEL[m.access] || m.access} color={P.primary} bg={P.primarySoft} />
+            {!m.is_me && (
+              <TouchableOpacity onPress={() => removeTeamMember(m.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${m.name}`} style={s.removeBtn}>
+                <Ionicons name="trash-outline" size={18} color={P.danger} />
+              </TouchableOpacity>
+            )}
+          </Card>
+        ))}
+        <FormSection title="Add a member" sub="They log in with this mobile number.">
+          <Field label="Name" icon="person-outline" value={memberName} onChangeText={setMemberName} placeholder="Full name" />
+          <Field label="Mobile number" icon="call-outline" value={memberPhone} onChangeText={setMemberPhone} keyboardType="phone-pad" maxLength={10} placeholder="10-digit number" />
+          <View>
+            <Text style={s.fieldLabel}>Access</Text>
+            <Segmented
+              options={(['verify', 'bookings', 'admin'] as const).map((a) => ({ key: a, label: ACCESS_LABEL[a] }))}
+              value={memberAccess}
+              onChange={setMemberAccess}
+            />
+          </View>
+          <Button label="Add member" icon="person-add-outline" onPress={addTeamMember} />
+        </FormSection>
+      </FullScreenModal>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F8FAFC' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8FAFC' },
-  hero: { paddingTop: 52, paddingBottom: 22, paddingHorizontal: 18, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
-  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroIcon: { width: 48, height: 48, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
-  heroName: { fontSize: 20, fontWeight: '800', color: '#FFF' },
-  heroMeta: { fontSize: 12.5, color: '#DBEAFE', marginTop: 2 },
-  statusBar: {
-    marginTop: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-  },
-  statusTitle: { fontSize: 14, fontWeight: '800', color: '#FFF' },
-  statusSub: { fontSize: 12, color: '#DBEAFE', marginTop: 1 },
-  pad: { padding: 16 },
-  checkCard: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FCD34D', borderRadius: 16, padding: 14, marginBottom: 14 },
-  checkTitle: { fontSize: 15, fontWeight: '800', color: '#92400E', marginBottom: 6 },
-  checkItem: { fontSize: 13, color: '#78350F', marginBottom: 3 },
-  checkBtn: { marginTop: 10, alignSelf: 'flex-start', backgroundColor: '#D97706', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 },
-  checkBtnText: { color: '#FFF', fontWeight: '800', fontSize: 13 },
-  verifyCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#FFF',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginBottom: 14,
-  },
-  verifyIcon: { width: 46, height: 46, borderRadius: 14, backgroundColor: '#16A34A', alignItems: 'center', justifyContent: 'center' },
-  verifyTitle: { fontSize: 15.5, fontWeight: '800', color: '#0F172A' },
-  verifySub: { fontSize: 12, color: '#64748B', marginTop: 2 },
-  kpiRow: { flexDirection: 'row', gap: 10, marginVertical: 6 },
-  kpi: { flex: 1, backgroundColor: '#FFF', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center' },
-  kpiVal: { fontSize: 19, fontWeight: '800', color: '#0F172A' },
-  kpiLbl: { fontSize: 11.5, color: '#64748B', marginTop: 2, fontWeight: '600' },
-  secHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  secTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
-  seeAll: { fontSize: 13, fontWeight: '700', color: '#1D4ED8' },
-  emptyTxt: { fontSize: 13.5, color: '#64748B', textAlign: 'center', marginTop: 18 },
-  pageTitle: { fontSize: 24, fontWeight: '800', color: '#0F172A', marginBottom: 12 },
-  segRow: { flexDirection: 'row', gap: 6, backgroundColor: '#E2E8F0', padding: 4, borderRadius: 14, marginBottom: 12 },
-  seg: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center' },
-  segOn: { backgroundColor: '#FFF' },
-  segTxt: { fontSize: 12, fontWeight: '700', color: '#64748B' },
-  segTxtOn: { color: '#0F172A' },
-  bCard: { backgroundColor: '#FFF', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 10 },
-  bTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  bName: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  bMeta: { fontSize: 12.5, color: '#64748B', marginTop: 3 },
-  bNote: { fontSize: 12.5, color: '#334155', marginTop: 6, fontStyle: 'italic' },
-  bActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  confirmBtn: { flex: 1, backgroundColor: '#1D4ED8', paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
-  confirmTxt: { color: '#FFF', fontWeight: '800', fontSize: 13.5 },
-  declineBtn: { flex: 1, backgroundColor: '#F1F5F9', paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
-  declineTxt: { color: '#334155', fontWeight: '700', fontSize: 13.5 },
-  callBtn: { paddingHorizontal: 14, justifyContent: 'center', borderRadius: 10, backgroundColor: '#EFF6FF' },
-  pill: { backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  pillTxt: { fontSize: 10, fontWeight: '800', color: '#1D4ED8' },
-  recAmt: { fontSize: 15, fontWeight: '800', color: '#16A34A' },
-  search: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, marginVertical: 8 },
-  menuCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 10 },
-  menuIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
-  menuTitle: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  menuSub: { fontSize: 12, color: '#64748B', marginTop: 2 },
-  tabBar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: '#FFF', borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingVertical: 8 },
-  tabItem: { flex: 1, alignItems: 'center', gap: 2 },
-  tabLabel: { fontSize: 11, fontWeight: '600', color: '#64748B' },
-  tabLabelOn: { color: '#1D4ED8', fontWeight: '800' },
-  overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'center', padding: 20 },
-  dialog: { backgroundColor: '#FFF', borderRadius: 18, padding: 18 },
-  dialogTitle: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  reasonBtn: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0' },
-  reasonBtnOn: { borderColor: '#DC2626', backgroundColor: '#FEF2F2' },
-  reasonTxt: { fontSize: 14, color: '#334155', fontWeight: '600' },
-  teamScreen: { flex: 1, backgroundColor: '#F8FAFC' },
-  teamHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 52, paddingHorizontal: 16, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  addTeam: { marginTop: 12, backgroundColor: '#FFF', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0' },
+  root: { flex: 1, backgroundColor: P.bg },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: P.bg },
+  loadingText: { marginTop: 12, fontSize: 14, color: P.muted },
+  page: { padding: 16, gap: 14 },
+  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.4, color: P.ink },
+  pageSub: { fontSize: 14, color: P.muted, marginTop: 2 },
+
+  hero: { paddingTop: 12, paddingBottom: 20, paddingHorizontal: 16, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  heroName: { fontSize: 21, fontWeight: '800', letterSpacing: -0.2, color: '#FFFFFF' },
+  heroMeta: { fontSize: 13, color: '#D3E0FF', marginTop: 2 },
+  openRow: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: 'rgba(255,255,255,0.13)', paddingHorizontal: 16, paddingVertical: 13, borderRadius: 18 },
+  openTitle: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
+  openSub: { fontSize: 12.5, color: '#D3E0FF', marginTop: 2 },
+
+  setup: { gap: 10 },
+  setupTitle: { fontSize: 16, fontWeight: '700', color: P.ink },
+  setupStep: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  setupNum: { width: 24, height: 24, borderRadius: 12, overflow: 'hidden', textAlign: 'center', lineHeight: 24, fontSize: 12.5, fontWeight: '700', color: P.warn, backgroundColor: P.warnSoft },
+  setupText: { flex: 1, fontSize: 13.5, lineHeight: 19, color: P.ink2 },
+
+  stats: { flexDirection: 'row', paddingHorizontal: 0, paddingVertical: 16 },
+  stat: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  statLine: { borderLeftWidth: 1, borderLeftColor: P.line },
+  statValue: { fontSize: 22, fontWeight: '800', color: P.ink, fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 12, color: P.muted, marginTop: 3 },
+
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
+  sectionTitle: { fontSize: 17, fontWeight: '700', color: P.ink },
+  link: { fontSize: 14, fontWeight: '600', color: P.primary },
+
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rowTitle: { fontSize: 15.5, fontWeight: '700', color: P.ink },
+  rowSub: { fontSize: 12.5, lineHeight: 18, color: P.muted, marginTop: 1 },
+  reason: { fontSize: 13, color: P.danger },
+  amount: { fontSize: 16, fontWeight: '800', color: P.ink, fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', gap: 8 },
+  callBtn: { width: 48, minHeight: 44, borderRadius: 13, backgroundColor: P.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  removeBtn: { width: 38, height: 38, borderRadius: 12, backgroundColor: P.dangerSoft, alignItems: 'center', justifyContent: 'center' },
+
+  menu: { paddingVertical: 4 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  menuItem: { paddingVertical: 13 },
+  menuLine: { borderTopWidth: 1, borderTopColor: P.line },
+
+  sheetText: { fontSize: 14.5, lineHeight: 21, color: P.muted, marginBottom: 14 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: P.fieldLine, backgroundColor: P.field },
+  optionOn: { borderColor: P.danger, backgroundColor: P.dangerSoft },
+  optionText: { fontSize: 14.5, fontWeight: '600', color: P.ink },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: P.ink2, marginBottom: 6 },
 });

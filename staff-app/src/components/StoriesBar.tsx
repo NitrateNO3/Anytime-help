@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, Animated, Dimensions, TextInput, ActivityIndicator, Platform, KeyboardAvoidingView, Pressable, StatusBar, TouchableWithoutFeedback } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, Animated, Dimensions, TextInput, ActivityIndicator, KeyboardAvoidingView, Pressable, StatusBar, TouchableWithoutFeedback } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { io, Socket } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
 import * as SecureStore from 'expo-secure-store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
 import VerifiedBadge from './VerifiedBadge';
 import Toast from 'react-native-toast-message';
 
@@ -880,6 +881,7 @@ function StoryComposer({ targets, onClose, onPosted }: {
   onPosted: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
   const [targetIdx, setTargetIdx] = useState(0);
   const target = targets[targetIdx];
   const [mode, setMode] = useState<'image' | 'text'>('image');
@@ -936,7 +938,7 @@ function StoryComposer({ targets, onClose, onPosted }: {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <StatusBar barStyle="light-content" />
-      <KeyboardAvoidingView style={cs.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={cs.screen} behavior="padding">
         {/* Header */}
         <View style={[cs.header, { paddingTop: insets.top + 10 }]}>
           <TouchableOpacity onPress={onClose} style={cs.iconBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -1053,7 +1055,7 @@ function StoryComposer({ targets, onClose, onPosted }: {
         )}
 
         {/* Footer */}
-        <View style={[cs.footer, { paddingBottom: insets.bottom + 14 }]}>
+        <View style={[cs.footer, { paddingBottom: keyboardOpen ? 12 : insets.bottom + 14 }]}>
           <View style={cs.audience}>
             <Ionicons name="eye-outline" size={14} color="#94A3B8" />
             <Text style={cs.audienceText} numberOfLines={1}>{audience}</Text>

@@ -1,18 +1,12 @@
-import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
+import { errorFeel, successFeel, tickFeel } from '../../utils/haptics';
 import { PartnerBusiness, PartnerRecord, PartnerService, formatInr, partnerRequest } from './api';
 import { getCategoryPreset } from './presets';
+import { Avatar, Button, CodeInput, Field, P, Sheet } from './ui';
 
 type Props = {
   visible: boolean;
@@ -36,6 +30,8 @@ export default function VerifyCodeModal({ visible, business, onClose, onComplete
   const [bill, setBill] = useState('');
   const [receipt, setReceipt] = useState<PartnerRecord | null>(null);
 
+  const codeRef = useRef<ComponentRef<typeof TextInput>>(null);
+
   const preset = getCategoryPreset(business?.category);
 
   const resetAndClose = () => {
@@ -58,6 +54,7 @@ export default function VerifyCodeModal({ visible, business, onClose, onComplete
     try {
       const res = await partnerRequest<VerifyResponse>('post', `/${business.id}/verify`, { code: clean });
       setMatched(res);
+      successFeel();
       const bookSvc = res.booking
         ? res.services.find((sv) => sv.name === res.booking?.department)
         : res.services[0];
@@ -67,6 +64,7 @@ export default function VerifyCodeModal({ visible, business, onClose, onComplete
         setBill(chosen.amount ? String(chosen.amount) : '');
       }
     } catch (err: any) {
+      errorFeel();
       Toast.show({ type: 'error', text1: 'Verification failed', text2: err.response?.data?.msg || 'Code not found or expired.' });
     } finally {
       setBusy(false);
@@ -92,150 +90,116 @@ export default function VerifyCodeModal({ visible, business, onClose, onComplete
         bill: billNum,
       });
       setReceipt(rec);
+      successFeel();
       onCompleted(rec);
     } catch (err: any) {
+      errorFeel();
       Toast.show({ type: 'error', text1: 'Could not complete', text2: err.response?.data?.msg || 'Please try again.' });
     } finally {
       setBusy(false);
     }
   };
 
+  const customer = preset.customer.toLowerCase();
+  const title = receipt ? 'Completed' : matched ? `Confirm ${customer}` : 'Verify check-in code';
+  const footer = receipt ? (
+    <Button label="Done" onPress={resetAndClose} />
+  ) : matched ? (
+    <Button label="Complete and record" kind="success" busy={busy} onPress={handleApply} />
+  ) : (
+    <Button label="Verify code" busy={busy} disabled={code.length !== 6} onPress={handleVerify} />
+  );
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={resetAndClose}>
-      <View style={s.overlay}>
-        <View style={s.sheet}>
-          <View style={s.header}>
-            <Text style={s.title}>
-              {receipt ? 'Completed Receipt' : matched ? `Confirm ${preset.customer}` : 'Verify Check-In Code'}
-            </Text>
-            <TouchableOpacity onPress={resetAndClose} style={s.closeBtn}>
-              <Ionicons name="close" size={20} color="#475569" />
-            </TouchableOpacity>
+    <Sheet visible={visible} title={title} onClose={resetAndClose} onShow={() => codeRef.current?.focus()} footer={footer}>
+      {receipt ? (
+        <View>
+          <View style={s.done}>
+            <Ionicons name="checkmark-circle" size={52} color={P.success} />
+            <Text style={s.doneAmount}>{formatInr(receipt.payable)}</Text>
+            <Text style={s.doneSub}>Payable by {receipt.customer.name}</Text>
+          </View>
+          <View style={s.receipt}>
+            <Row label="Record" value={receipt.record_no} />
+            <Row label={preset.service} value={receipt.service} />
+            <Row label="Total bill" value={formatInr(receipt.bill)} />
+            <Row label={`Discount (${receipt.pct}%)`} value={`-${formatInr(receipt.saved)}`} color={P.success} />
+          </View>
+        </View>
+      ) : matched ? (
+        <View style={{ gap: 18 }}>
+          <View style={s.person}>
+            <Avatar name={matched.customer.name} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.personName}>{matched.customer.name}</Text>
+              {!!matched.customer.resident_code && <Text style={s.personMeta}>ID: {matched.customer.resident_code}</Text>}
+              {!!matched.booking && <Text style={s.personMeta}>{matched.booking.booking_no} · {matched.booking.department}</Text>}
+            </View>
+            <Ionicons name="shield-checkmark" size={22} color={P.success} />
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
-            {receipt ? (
-              <View style={s.receiptCard}>
-                <Ionicons name="checkmark-circle" size={48} color="#16A34A" style={{ alignSelf: 'center', marginBottom: 8 }} />
-                <Text style={s.receiptTitle}>{receipt.record_no}</Text>
-                <View style={s.rRow}><Text style={s.rKey}>{preset.customer}</Text><Text style={s.rVal}>{receipt.customer.name}</Text></View>
-                <View style={s.rRow}><Text style={s.rKey}>{preset.service}</Text><Text style={s.rVal}>{receipt.service}</Text></View>
-                <View style={s.rRow}><Text style={s.rKey}>Total Bill</Text><Text style={s.rVal}>{formatInr(receipt.bill)}</Text></View>
-                <View style={s.rRow}><Text style={s.rKey}>Discount ({receipt.pct}%)</Text><Text style={[s.rVal, { color: '#16A34A' }]}>−{formatInr(receipt.saved)}</Text></View>
-                <View style={s.divider} />
-                <View style={s.rRow}><Text style={[s.rKey, { fontWeight: '800', color: '#0F172A' }]}>Payable</Text><Text style={[s.rVal, { fontSize: 18 }]}>{formatInr(receipt.payable)}</Text></View>
-                <TouchableOpacity onPress={resetAndClose} style={s.primaryBtn}>
-                  <Text style={s.primaryText}>Done</Text>
-                </TouchableOpacity>
-              </View>
-            ) : matched ? (
-              <View>
-                <View style={s.custCard}>
-                  <Text style={s.custName}>{matched.customer.name}</Text>
-                  {!!matched.customer.resident_code && <Text style={s.custMeta}>ID: {matched.customer.resident_code}</Text>}
-                  {!!matched.booking && (
-                    <Text style={s.custMeta}>{matched.booking.booking_no} · {matched.booking.department}</Text>
-                  )}
-                </View>
+          <View>
+            <Text style={s.label}>Select {preset.service.toLowerCase()}</Text>
+            <View style={{ gap: 8 }}>
+              {matched.services.map((sv, i) => {
+                const active = selectedServiceId === sv.id;
+                return (
+                  <Pressable
+                    key={sv.id || i}
+                    onPress={() => {
+                      tickFeel();
+                      setSelectedServiceId(sv.id || '');
+                      if (sv.amount) setBill(String(sv.amount));
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    style={[s.service, active && s.serviceOn]}
+                  >
+                    <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? P.primary : P.faint} />
+                    <Text style={s.serviceName}>{sv.name}</Text>
+                    <Text style={s.serviceMeta}>{formatInr(sv.amount)} · {sv.pct || 0}% off</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
-                <Text style={s.label}>Select {preset.service}</Text>
-                <View style={{ gap: 8 }}>
-                  {matched.services.map((sv) => {
-                    const active = selectedServiceId === sv.id;
-                    return (
-                      <TouchableOpacity
-                        key={sv.id}
-                        onPress={() => {
-                          setSelectedServiceId(sv.id || '');
-                          if (sv.amount) setBill(String(sv.amount));
-                        }}
-                        style={[s.svcRow, active && s.svcRowOn]}
-                      >
-                        <Text style={[s.svcName, active && { color: '#1D4ED8' }]}>{sv.name}</Text>
-                        <Text style={s.svcMeta}>₹{sv.amount || 0} · {sv.pct || 0}% off</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                <Text style={s.label}>Bill Amount (₹)</Text>
-                <TextInput
-                  value={bill}
-                  onChangeText={setBill}
-                  keyboardType="numeric"
-                  placeholder="Enter final bill"
-                  style={s.input}
-                />
-
-                <TouchableOpacity disabled={busy} onPress={handleApply} style={[s.primaryBtn, { backgroundColor: '#16A34A' }]}>
-                  {busy ? <ActivityIndicator color="#FFF" /> : <Text style={s.primaryText}>Complete & Record</Text>}
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View>
-                <Text style={s.sub}>
-                  Ask the {preset.customer.toLowerCase()} to show the 6-digit code from their AnytimeHelp app screen (no SMS needed).
-                </Text>
-                <TextInput
-                  value={code}
-                  onChangeText={setCode}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  placeholder="• • • • • •"
-                  style={[s.input, s.codeInput]}
-                />
-                <TouchableOpacity disabled={busy} onPress={handleVerify} style={s.primaryBtn}>
-                  {busy ? <ActivityIndicator color="#FFF" /> : <Text style={s.primaryText}>Verify Code</Text>}
-                </TouchableOpacity>
-              </View>
-            )}
-          </ScrollView>
+          <Field label="Bill amount (₹)" icon="receipt-outline" value={bill} onChangeText={setBill} keyboardType="numeric" placeholder="Enter final bill" />
         </View>
-      </View>
-    </Modal>
+      ) : (
+        <View>
+          <Text style={s.intro}>Ask the {customer} to open their AnytimeHelp app and show you the 6-digit code. No SMS is needed.</Text>
+          <CodeInput value={code} onChange={setCode} inputRef={codeRef} accessibilityLabel="6-digit check-in code" />
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+function Row({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <View style={s.row}>
+      <Text style={s.rowKey}>{label}</Text>
+      <Text style={[s.rowVal, !!color && { color }]}>{value}</Text>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '88%' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  title: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
-  closeBtn: { padding: 6, borderRadius: 18, backgroundColor: '#F1F5F9' },
-  sub: { fontSize: 13.5, color: '#64748B', lineHeight: 20, marginBottom: 14 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: '#0F172A',
-    backgroundColor: '#F8FAFC',
-  },
-  codeInput: { textAlign: 'center', fontSize: 26, fontWeight: '800', letterSpacing: 10 },
-  primaryBtn: { marginTop: 18, backgroundColor: '#1D4ED8', borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
-  primaryText: { color: '#FFF', fontSize: 15, fontWeight: '800' },
-  custCard: { backgroundColor: '#EFF6FF', padding: 14, borderRadius: 14, marginBottom: 14 },
-  custName: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
-  custMeta: { fontSize: 12.5, color: '#475569', marginTop: 2 },
-  label: { fontSize: 13, fontWeight: '700', color: '#1E293B', marginTop: 12, marginBottom: 8 },
-  svcRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
-  },
-  svcRowOn: { borderColor: '#1D4ED8', backgroundColor: '#EFF6FF' },
-  svcName: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  svcMeta: { fontSize: 12.5, color: '#64748B' },
-  receiptCard: { backgroundColor: '#F8FAFC', padding: 16, borderRadius: 16, gap: 8 },
-  receiptTitle: { textAlign: 'center', fontSize: 15, fontWeight: '800', color: '#475569', marginBottom: 6 },
-  rRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  rKey: { fontSize: 13.5, color: '#64748B' },
-  rVal: { fontSize: 13.5, fontWeight: '700', color: '#0F172A' },
-  divider: { height: 1, backgroundColor: '#CBD5E1', marginVertical: 6 },
+  intro: { fontSize: 14.5, lineHeight: 21, color: P.muted, marginBottom: 18 },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: P.primarySoft, padding: 14, borderRadius: 16 },
+  personName: { fontSize: 16, fontWeight: '700', color: P.ink },
+  personMeta: { fontSize: 12.5, color: P.muted, marginTop: 2 },
+  label: { fontSize: 13, fontWeight: '600', color: P.ink2, marginBottom: 8 },
+  service: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: P.fieldLine, backgroundColor: P.field },
+  serviceOn: { borderColor: P.primary, backgroundColor: P.primarySoft },
+  serviceName: { flex: 1, fontSize: 14.5, fontWeight: '600', color: P.ink },
+  serviceMeta: { fontSize: 12.5, color: P.muted },
+  done: { alignItems: 'center', marginBottom: 18 },
+  doneAmount: { fontSize: 32, fontWeight: '800', color: P.ink, marginTop: 6, fontVariant: ['tabular-nums'] },
+  doneSub: { fontSize: 13.5, color: P.muted, marginTop: 2, textAlign: 'center' },
+  receipt: { backgroundColor: P.field, borderRadius: 16, borderWidth: 1, borderColor: P.line, paddingHorizontal: 16, paddingVertical: 8 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 8 },
+  rowKey: { fontSize: 14, color: P.muted },
+  rowVal: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: P.ink, textAlign: 'right' },
 });

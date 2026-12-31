@@ -1,12 +1,13 @@
 // People this staff member blocked in channels and stories, with Unblock.
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { AppAlert } from '../components/AppAlert';
 import ProfileAvatar from '../components/ProfileAvatar';
+import ScreenHeader from '../components/ScreenHeader';
 import { BlockedUser, fetchBlockedUsers, unblockUser } from '../services/moderation';
 
 export default function StaffBlockedScreen() {
@@ -46,19 +47,11 @@ export default function StaffBlockedScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/staff'))}
-          style={styles.back}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{t('moderation.blockedUsers', { defaultValue: 'Blocked users' })}</Text>
-      </View>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
+      <ScreenHeader
+        title={t('moderation.blockedUsers', { defaultValue: 'Blocked users' })}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/staff'))}
+      />
 
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? (
@@ -98,17 +91,11 @@ export default function StaffBlockedScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F3F4F6' },
-  header: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#1D4ED8', paddingHorizontal: 20, paddingBottom: 14,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 20,
-  },
-  back: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF' },
+  safeArea: { flex: 1, backgroundColor: '#F4F6FA' },
   content: { padding: 16, paddingBottom: 60 },
   empty: { alignItems: 'center', paddingVertical: 48, gap: 10 },
   emptyText: { fontSize: 15, color: '#64748B', textAlign: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, marginBottom: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#E6EAF1', padding: 14, marginBottom: 10 },
   initial: { fontSize: 17, fontWeight: '800', color: '#3730A3' },
   name: { fontSize: 16, fontWeight: '700', color: '#111827' },
   role: { fontSize: 13, color: '#6B7280', marginTop: 2 },

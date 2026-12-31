@@ -1,8 +1,8 @@
 import React, { useCallback } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, StatusBar, BackHandler } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, StyleSheet, ScrollView, BackHandler } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import ScreenHeader from '../components/ScreenHeader';
 import AboutContent from '../components/AboutContent';
 
 export default function StaffAbout() {
@@ -28,19 +28,8 @@ export default function StaffAbout() {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.headerBar}>
-        <TouchableOpacity 
-          onPress={handleBack} 
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>About Us</Text>
-        <View style={{ width: 36 }} />
-      </View>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.container}>
+      <ScreenHeader title="About Us" onBack={handleBack} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <AboutContent />
         <View style={{ height: 40 }} />
@@ -50,18 +39,6 @@ export default function StaffAbout() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  headerBar: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between',
-    paddingHorizontal: 20, 
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 24) : 20, 
-    paddingBottom: 14, 
-    backgroundColor: '#1D4ED8',
-    elevation: 4,
-  },
-  backButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flex: 1 },
+  container: { flex: 1, backgroundColor: '#F4F6FA' },
   content: { padding: 16 },
 });

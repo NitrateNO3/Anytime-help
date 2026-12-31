@@ -8,6 +8,9 @@ import ZoomableImage from '../components/ZoomableImage';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import CommunityScreenContent from '../components/CommunityScreenContent';
 import StoriesBar from '../components/StoriesBar';
+import { FormScroll } from '../components/partner/ui';
+import { useKeyboardOpen } from '../utils/useKeyboardOpen';
+import GlassTabBar, { GlassTab, useTabBarBottom } from '../components/GlassTabBar';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import axios from 'axios';
@@ -20,6 +23,7 @@ import { io } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurTargetView } from 'expo-blur';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const SOCKET_URL = 'https://api.anytimehelp.co.in';
@@ -791,6 +795,10 @@ export default function StaffScreen() {
 
   // ---------- UI-only state (new staff design) ----------
   const insets = useSafeAreaInsets();
+  const tabBarBottom = useTabBarBottom();
+  const keyboardOpen = useKeyboardOpen();
+  // The glass tab bar blurs this content on Android
+  const contentRef = React.useRef<React.ComponentRef<typeof View>>(null);
   const [scrolled, setScrolled] = useState(false);
   const isTasks = activeTab === 'Tasks';
   const isAnnSection = activeTab === 'Announcements' || activeTab === 'Broadcasts';
@@ -1227,20 +1235,17 @@ export default function StaffScreen() {
     </View>
   );
 
-  const tabItems: { key: string; label: string; icon: any; iconOn: any; badge: number; onPress: () => void; on: boolean; step: { order: number; name: string; text: string } }[] = [
+  const tabItems: GlassTab[] = [
     {
-      key: 'Tasks', label: t('staff.tasksTab', { defaultValue: 'Tasks' }), icon: 'construct-outline', iconOn: 'construct', badge: stats.pending,
-      on: isTasks, onPress: () => switchTab('Tasks'),
+      key: 'Tasks', label: t('staff.tasksTab', { defaultValue: 'Tasks' }), inactiveIcon: 'construct-outline', activeIcon: 'construct', badge: stats.pending,
       step: { order: 1, name: 'tasks_tab', text: 'यहाँ आप अपने सभी असाइन किए गए कार्य (tasks) देख और मैनेज कर सकते हैं।' },
     },
     {
-      key: 'Announcements', label: t('resident.announcements', { defaultValue: 'Announcements' }), icon: 'megaphone-outline', iconOn: 'megaphone', badge: 0,
-      on: isAnnSection, onPress: () => switchTab('Announcements'),
+      key: 'Announcements', label: t('resident.announcements', { defaultValue: 'Announcements' }), inactiveIcon: 'megaphone-outline', activeIcon: 'megaphone', badge: 0,
       step: { order: 2, name: 'announcements_tab', text: 'एडमिन या मैनेजमेंट से आई घोषणाएं यहाँ देखें।' },
     },
     {
-      key: 'Community', label: t('staff.communityTab', { defaultValue: 'Community' }), icon: 'people-outline', iconOn: 'people', badge: 0,
-      on: isCommunity, onPress: () => switchTab('Community'),
+      key: 'Community', label: t('staff.communityTab', { defaultValue: 'Community' }), inactiveIcon: 'people-outline', activeIcon: 'people', badge: 0,
       step: { order: 4, name: 'community_tab', text: 'कम्युनिटी चैनल में अपडेट पढ़ें और पोस्ट करें।' },
     },
   ];
@@ -1251,7 +1256,6 @@ export default function StaffScreen() {
     { key: 'DONE', label: t('staff.resolved', { defaultValue: 'Resolved (Done)' }), icon: 'checkmark-circle-outline' as const, color: C.resolved },
   ];
 
-  const tabBarBottom = Math.max(insets.bottom, 8) + 10;
   // The open staff chat has a white header, so the status bar area turns white too
   const staffChatOnTop = isCommunity && staffChatOpen;
   const topIsBlue = barIsBlue && !staffChatOnTop;
@@ -1267,6 +1271,7 @@ export default function StaffScreen() {
         </View>
       )}
 
+      <BlurTargetView ref={contentRef} style={{ flex: 1 }}>
       <ScrollView
         style={{ flex: 1, backgroundColor: C.bg }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 180 }}
@@ -1277,6 +1282,7 @@ export default function StaffScreen() {
         onScrollBeginDrag={() => { userMovedRef.current = true; }}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[C.primary]} tintColor={barIsBlue ? '#FFFFFF' : C.primary} />}
       >
         {/* 0: sticky top bar (language, report, settings) */}
@@ -1476,6 +1482,7 @@ export default function StaffScreen() {
           )}
         </View>
       </ScrollView>
+      </BlurTargetView>
 
       {/* Staff chat, opened over the Community tab */}
       {/* Kept mounted (hidden) once the staff chat exists, so a tap opens it instantly */}
@@ -1494,33 +1501,14 @@ export default function StaffScreen() {
         </View>
       )}
 
-      {/* Floating bottom tab bar (hidden while typing in the chat) */}
-      <View style={[styles.tabBar, { bottom: tabBarBottom }, isCommunity && staffChatOpen && { display: 'none' }]}>
-        {tabItems.map((tb) => (
-          <CopilotStep key={tb.key} text={tb.step.text} order={tb.step.order} name={tb.step.name}>
-            <WalkthroughableView style={{ flex: 1 }}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={tb.onPress}
-                accessibilityState={{ selected: tb.on }}
-                style={styles.tabBtn}
-              >
-                <View style={[styles.tabPill, tb.on && { backgroundColor: '#EEF4FF' }]}>
-                  <Ionicons name={tb.on ? tb.iconOn : tb.icon} size={22} color={tb.on ? C.primary : C.muted} />
-                  {tb.badge > 0 && (
-                    <View style={styles.tabBadge}>
-                      <Text style={styles.tabBadgeText}>{tb.badge > 99 ? '99+' : tb.badge}</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={[styles.tabLabel, { color: tb.on ? C.primary : C.muted, fontWeight: tb.on ? '800' : '600' }]} numberOfLines={1}>
-                  {tb.label}
-                </Text>
-              </TouchableOpacity>
-            </WalkthroughableView>
-          </CopilotStep>
-        ))}
-      </View>
+      {/* Floating glass tab bar (hidden while the staff chat is open or the keyboard is up) */}
+      <GlassTabBar
+        tabs={tabItems}
+        activeKey={isAnnSection ? 'Announcements' : activeTab}
+        onChange={(key) => switchTab(key as 'Tasks' | 'Announcements' | 'Community')}
+        hidden={isCommunity && staffChatOpen}
+        blurTarget={contentRef}
+      />
 
       {/* FAB: raise complaint on Tasks tab, new announcement on others (hidden while the staff chat is open) */}
       {!(isCommunity && staffChatOpen) && (
@@ -1571,12 +1559,12 @@ export default function StaffScreen() {
       </Modal>
 
       {/* New announcement: bottom sheet */}
-      <Modal animationType="slide" transparent visible={broadcastModalVisible} onRequestClose={() => setBroadcastModalVisible(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <Modal animationType="slide" transparent statusBarTranslucent navigationBarTranslucent visible={broadcastModalVisible} onRequestClose={() => setBroadcastModalVisible(false)}>
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1, paddingTop: insets.top }}>
           <View style={styles.sheetWrap}>
             <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => { Keyboard.dismiss(); setBroadcastModalVisible(false); }} />
-            <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
-              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14 }}>
+            <View style={[styles.sheet, { paddingBottom: keyboardOpen ? 14 : Math.max(insets.bottom, 12) + 14 }]}>
+              <FormScroll style={{ flexShrink: 1 }} contentStyle={{ gap: 14 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
                   <View style={{ flex: 1, gap: 4 }}>
                     <Text style={styles.sheetTitle}>{t('staff.newAnnouncement', { defaultValue: 'New Announcement' })}</Text>
@@ -1665,7 +1653,7 @@ export default function StaffScreen() {
                     </>
                   )}
                 </TouchableOpacity>
-              </ScrollView>
+              </FormScroll>
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -1883,13 +1871,6 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 18, fontWeight: '800', color: C.ink3, marginTop: 14, textAlign: 'center' },
   emptySub: { fontSize: 14, color: C.muted, marginTop: 6, textAlign: 'center', lineHeight: 20 },
 
-  // Tab bar + FAB
-  tabBar: { position: 'absolute', left: 16, right: 16, height: 68, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.line, borderRadius: 26, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, shadowColor: C.ink, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.12, shadowRadius: 24, elevation: 10 },
-  tabBtn: { height: 58, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  tabPill: { width: 52, height: 30, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  tabBadge: { position: 'absolute', top: -3, right: 2, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: C.danger, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  tabBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
-  tabLabel: { fontSize: 11 },
   fab: { position: 'absolute', right: 18, width: 58, height: 58, borderRadius: 29, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center', shadowColor: C.primary, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.4, shadowRadius: 18, elevation: 8 },
 
   // Status dialog
