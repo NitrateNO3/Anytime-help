@@ -524,7 +524,7 @@ export default function Areas() {
               {areaModal.mode === 'create' && (
                 <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 20 }}>
                   <label className="form-label">Area admin (can be added later)</label>
-                  <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 10px' }}>The admin signs in with an OTP sent to this mobile number.</p>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 10px' }}>The admin selects Admin on the login page and signs in with an OTP sent to this mobile number.</p>
                   <div className="form-group">
                     <input className="form-input" value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} placeholder="Admin name" />
                   </div>

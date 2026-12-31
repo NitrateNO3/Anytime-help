@@ -843,6 +843,11 @@ router.delete('/:id', auth, async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    // Super Admin accounts are visible in every area; only the Super Admin may delete one
+    if (user.role === 'SuperAdmin' && !req.isSuperAdmin) {
+      return res.status(403).json({ message: 'Unauthorized' });
+    }
+
     if (isSelf && user.role === 'Admin') {
       return res.status(403).json({ message: 'Admin account cannot be self-deleted from the app' });
     }
@@ -1244,6 +1249,11 @@ router.put('/:id', auth, async (req, res) => {
     
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Super Admin accounts are visible in every area; only the Super Admin may edit one
+    if (user.role === 'SuperAdmin' && !req.isSuperAdmin) {
+      return res.status(403).json({ message: 'Unauthorized' });
     }
 
     // Only allow specific fields to be updated based on role to prevent escalation
