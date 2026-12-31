@@ -2,7 +2,7 @@
 // Everything on this page comes from the banner's `offer` fields, set in the admin panel.
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Share, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Share, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,10 @@ import useImageRatio from '../utils/useImageRatio';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 const HERO_H = 236;
+// Home banners (1080 x 1200) keep their top ~40% plain for the logo and search bar, and the
+// bottom 10% free. Neither is needed here, so only the part between these two lines is shown.
+const CROP_TOP = 0.37;
+const CROP_BOTTOM = 0.9;
 
 const openLink = (router: ReturnType<typeof useRouter>, link?: string) => {
   const l = String(link || '').trim();
@@ -37,8 +41,13 @@ export default function OfferDetailsScreen() {
   const [banner, setBanner] = useState<OfferBanner | undefined>(() => cachedOfferBanner(id));
   const [loading, setLoading] = useState(!banner);
   const [codeShown, setCodeShown] = useState(false);
-  // Show the banner photo at its real shape (member banners are 1080 x 1200), never cropped
+  const { width } = useWindowDimensions();
   const imageRatio = useImageRatio(banner?.url, 1080 / 1200, 0.5, 3.5);
+  // Only banners made in the home shape have the empty areas; any other shape is shown whole
+  const isHomeShape = imageRatio >= 0.8 && imageRatio <= 1;
+  const imageH = Math.round(width / imageRatio);
+  const imageTop = isHomeShape ? Math.round(imageH * CROP_TOP) : 0;
+  const imageBoxH = isHomeShape ? Math.round(imageH * (CROP_BOTTOM - CROP_TOP)) : imageH;
 
   useEffect(() => {
     let alive = true;
@@ -135,7 +144,9 @@ export default function OfferDetailsScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: (hasCta ? 96 : 24) + insets.bottom }} showsVerticalScrollIndicator={false}>
         {/* Hero: the banner itself */}
         {isImageBanner ? (
-          <Image source={{ uri: banner!.url }} style={{ width: '100%', aspectRatio: imageRatio, backgroundColor: '#E2E8F0' }} resizeMode="contain" />
+          <View style={{ width, height: imageBoxH, overflow: 'hidden', backgroundColor: '#E2E8F0' }}>
+            <Image source={{ uri: banner!.url }} style={{ width, height: imageH, marginTop: -imageTop }} resizeMode="contain" />
+          </View>
         ) : (
           <LinearGradient colors={t.hero} start={{ x: 0, y: 0 }} end={{ x: 0.5, y: 1 }} style={s.hero}>
             <View style={[s.ring, { width: 240, height: 240, borderRadius: 120, top: -40, right: -70 }]} />
