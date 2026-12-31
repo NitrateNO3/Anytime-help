@@ -1,6 +1,6 @@
 // Shell of the Representative dashboard: sidebar on computers, top bar and
 // bottom menu on phones. Everything under /representative needs a rep login
-// (Login page > Representative); admin logins are separate.
+// (login page, "Login as" Representative); admin logins are separate.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';

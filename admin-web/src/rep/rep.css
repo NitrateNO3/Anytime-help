@@ -331,13 +331,3 @@ textarea.rp-input { display: block; min-height: 84px; }
 @media (prefers-reduced-motion: reduce) {
   .rp-overlay, .rp-viewer { animation: none; }
 }
-
-/* ---------- Login page: Super Admin / Sub-Admin / Representative ---------- */
-.login-portals { display: flex; gap: 6px; margin-bottom: 30px; padding: 6px; border-radius: 12px; background: #F1F5F9; }
-.login-portals button { flex: 1 1 auto; padding: 12px 8px; border: none; border-radius: 8px; background: transparent; color: var(--text-muted); font-family: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: all 0.2s; }
-.login-portals button.on { background: #FFFFFF; color: var(--primary); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); }
-@media (max-width: 480px) {
-  .login-split .login-left { padding: 28px 18px; }
-  .login-portals { gap: 2px; padding: 4px; }
-  .login-portals button { padding: 11px 5px; font-size: 13px; }
-}

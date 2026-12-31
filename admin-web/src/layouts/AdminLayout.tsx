@@ -47,7 +47,8 @@ export default function AdminLayout() {
 
   // Area-specific screens need an area picked first (see the prompt below)
   // (Areas, Officials and Businesses are Super Admin screens and work without an area.)
-  const needsArea = isPlatformAdmin && !selectedArea && !['/areas', ...SUPER_ADMIN_ONLY, '/businesses'].includes(location.pathname);
+  // '/' only redirects to the first page (IndexRedirect in App.tsx), so it must render.
+  const needsArea = isPlatformAdmin && !selectedArea && !['/', '/areas', ...SUPER_ADMIN_ONLY, '/businesses'].includes(location.pathname);
 
   // Platform-wide pages never open inside an area (e.g. via a bookmarked URL)
   const onSuperAdminOnlyPage = SUPER_ADMIN_ONLY.includes(location.pathname);
@@ -77,6 +78,8 @@ export default function AdminLayout() {
   }, [adminUser, navigate]);
 
   if (!adminUser) return null;
+
+  const roleLabel = isPlatformAdmin ? 'Super Admin' : adminUser.role === 'SubAdmin' ? 'Sub-Admin' : 'Admin';
 
   const handleLogout = () => {
     localStorage.removeItem('adminToken');
@@ -147,7 +150,7 @@ export default function AdminLayout() {
           <div className="sb-logo-mark"><img src={logoImg} alt="" /></div>
           <div className="sb-logo-text">
             <div className="sb-logo-name">Anytime Help</div>
-            <div className="sb-logo-sub">Admin Console</div>
+            <div className="sb-logo-sub">{roleLabel} Dashboard</div>
           </div>
           <button
             type="button"
@@ -196,7 +199,7 @@ export default function AdminLayout() {
         <div className="sb-bottom">
           <AdminProfileCard
             name={adminUser.name}
-            roleLabel={isPlatformAdmin ? 'Super Admin' : adminUser.role === 'SubAdmin' ? 'Sub Admin' : 'Admin'}
+            roleLabel={roleLabel}
             initialPhoto={adminUser.profile_pic}
           />
           <button type="button" className="sb-signout" onClick={handleLogout} title={collapsed ? 'Sign Out' : undefined}>

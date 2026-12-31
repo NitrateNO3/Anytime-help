@@ -275,14 +275,22 @@ router.post('/login', async (req, res) => {
 // ---------------------------------------------------------------------------
 // Admin panel login by phone OTP (replaces email + password)
 //
-// portal 'Admin'    -> SuperAdmin or area Admin accounts
-// portal 'SubAdmin' -> SubAdmin accounts
+// portal 'SuperAdmin' -> SuperAdmin accounts
+// portal 'AreaAdmin'  -> area Admin accounts
+// portal 'SubAdmin'   -> SubAdmin accounts
+// portal 'Admin'      -> SuperAdmin or area Admin (older admin panel builds)
 // The OTP goes to the number saved on that account; whoever holds that phone
 // shares the code. One number may be set on both an Admin and a SubAdmin; the
-// portal tab decides which account is signed in. There is no bypass code:
+// portal ("Login as" on the login page) decides which account is signed in. There is no bypass code:
 // every sign-in needs the OTP sent by SMS.
 // ---------------------------------------------------------------------------
-const ADMIN_PORTAL_ROLES = { Admin: ['SuperAdmin', 'Admin'], SubAdmin: ['SubAdmin'] };
+const ADMIN_PORTALS = {
+  SuperAdmin: { roles: ['SuperAdmin'], label: 'Super Admin' },
+  AreaAdmin: { roles: ['Admin'], label: 'Admin' },
+  SubAdmin: { roles: ['SubAdmin'], label: 'Sub-Admin' },
+  Admin: { roles: ['SuperAdmin', 'Admin'], label: 'Admin' },
+};
+const adminPortal = (p) => (typeof p === 'string' && Object.hasOwn(ADMIN_PORTALS, p) ? p : 'Admin');
 const adminOtpFailures = new Map(); // phone -> { count, lockedUntil }
 const ADMIN_MAX_FAILS = 5;
 const ADMIN_LOCK_MS = 15 * 60 * 1000;
@@ -290,13 +298,13 @@ const ADMIN_LOCK_MS = 15 * 60 * 1000;
 const toLocal10 = (p) => String(p || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10);
 
 const findAdminByPhone = async (phone10, portal) => {
-  const roles = ADMIN_PORTAL_ROLES[portal] || ADMIN_PORTAL_ROLES.Admin;
+  const { roles } = ADMIN_PORTALS[portal];
   const forms = [`+91${phone10}`, phone10];
   const users = await User.find({
     role: { $in: roles },
     $or: [{ phone_number: { $in: forms } }, { login_phones: { $in: forms } }],
   });
-  // Admin portal: a SuperAdmin wins over an area Admin with the same number
+  // Older 'Admin' portal: a SuperAdmin wins over an area Admin with the same number
   return users.find((u) => u.role === 'SuperAdmin') || users[0] || null;
 };
 
@@ -306,10 +314,10 @@ const adminLockedFor = (phone10) => {
 };
 
 // @route   POST api/auth/admin/send-otp
-// @body    { phone_number, portal: 'Admin' | 'SubAdmin' }
+// @body    { phone_number, portal: 'SuperAdmin' | 'AreaAdmin' | 'SubAdmin' }
 router.post('/admin/send-otp', async (req, res) => {
   try {
-    const portal = req.body.portal === 'SubAdmin' ? 'SubAdmin' : 'Admin';
+    const portal = adminPortal(req.body.portal);
     const phone10 = toLocal10(req.body.phone_number);
     if (phone10.length !== 10) return res.status(400).json({ msg: 'Please enter a valid 10-digit mobile number' });
 
@@ -318,7 +326,7 @@ router.post('/admin/send-otp', async (req, res) => {
 
     const user = await findAdminByPhone(phone10, portal);
     if (!user) {
-      return res.status(400).json({ msg: `This number is not registered for the ${portal === 'SubAdmin' ? 'Sub-Admin' : 'Super Admin'} portal.` });
+      return res.status(400).json({ msg: `This number is not registered as ${ADMIN_PORTALS[portal].label}. Please check the role you selected.` });
     }
 
     const limitMsg = takeSmsSlot(phone10, req);
@@ -353,10 +361,10 @@ router.post('/admin/send-otp', async (req, res) => {
 });
 
 // @route   POST api/auth/admin/verify-otp
-// @body    { phone_number, otp, portal: 'Admin' | 'SubAdmin' }
+// @body    { phone_number, otp, portal: 'SuperAdmin' | 'AreaAdmin' | 'SubAdmin' }
 router.post('/admin/verify-otp', async (req, res) => {
   try {
-    const portal = req.body.portal === 'SubAdmin' ? 'SubAdmin' : 'Admin';
+    const portal = adminPortal(req.body.portal);
     const phone10 = toLocal10(req.body.phone_number);
     const otp = String(req.body.otp || '').trim();
     if (phone10.length !== 10 || !otp) return res.status(400).json({ msg: 'Phone number and OTP are required' });

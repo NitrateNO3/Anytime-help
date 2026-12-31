@@ -3,19 +3,39 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import logoImg from '../assets/logo.png';
+import { Building2, Landmark, ShieldCheck, UserCog } from 'lucide-react';
+import RoleSelect, { type RoleOption } from '../components/RoleSelect';
+import { API_URL } from '../lib/area';
 import { friendlyError, repApi, saveRepSession } from '../rep/api';
-import '../rep/rep.css';
+import './Login.css';
 
-const API_URL = 'https://api.anytimehelp.co.in/api';
+// SuperAdmin / AreaAdmin / SubAdmin are the `portal` values of /auth/admin/*
+type Portal = 'SuperAdmin' | 'AreaAdmin' | 'SubAdmin' | 'Representative';
 
-type Portal = 'Admin' | 'SubAdmin' | 'Representative';
-
-const PORTALS: { key: Portal; label: string; title: string; text: string }[] = [
-  { key: 'Admin', label: 'Super Admin', title: 'Manage your society efficiently.', text: 'The Anytime Help administrative dashboard gives you full control over complaints, staff management, and analytics.' },
-  { key: 'SubAdmin', label: 'Sub-Admin', title: 'Manage your society efficiently.', text: 'The Anytime Help administrative dashboard gives you full control over complaints, staff management, and analytics.' },
+const PORTALS: (RoleOption<Portal> & { title: string; text: string })[] = [
+  { key: 'SuperAdmin', label: 'Super Admin', hint: 'Manage all areas and the platform', icon: ShieldCheck, title: 'Every area, one place.', text: 'Manage areas and their admins, officials, banners and local businesses across Anytime Help.' },
+  { key: 'AreaAdmin', label: 'Admin', hint: 'Manage your own area', icon: Building2, title: 'Manage your area efficiently.', text: 'Full control over complaints, residents, staff and announcements in your area.' },
+  { key: 'SubAdmin', label: 'Sub-Admin', hint: 'Work on the sections given to you', icon: UserCog, title: 'Your sections, ready to go.', text: 'Open the sections your admin has given you and keep your area running smoothly.' },
   // Public representatives (Officials with app access) and their office team: /representative
-  { key: 'Representative', label: 'Representative', title: 'Stay close to your ward.', text: 'See complaints in your areas, reply to residents, escalate to departments, and share updates, notices and polls.' },
+  { key: 'Representative', label: 'Representative', hint: 'Public representatives and their office', icon: Landmark, title: 'Stay close to your ward.', text: 'See complaints in your areas, reply to residents, escalate to departments, and share updates, notices and polls.' },
 ];
+
+// Account role each admin portal signs in
+const PORTAL_ROLE = { SuperAdmin: 'SuperAdmin', AreaAdmin: 'Admin', SubAdmin: 'SubAdmin' } as const;
+
+// The last role used on this browser is picked again next time
+const LAST_PORTAL_KEY = 'loginPortal';
+const lastPortal = (): Portal | null => {
+  try {
+    const saved = localStorage.getItem(LAST_PORTAL_KEY);
+    return PORTALS.find((p) => p.key === saved)?.key ?? null;
+  } catch {
+    return null;
+  }
+};
+const rememberPortal = (key: Portal) => {
+  try { localStorage.setItem(LAST_PORTAL_KEY, key); } catch { /* ignore */ }
+};
 
 export default function Login() {
   const [phone, setPhone] = useState('');
@@ -24,9 +44,9 @@ export default function Login() {
   const [timer, setTimer] = useState(0);
   const [loading, setLoading] = useState(false);
   const [params] = useSearchParams();
-  const [loginType, setLoginType] = useState<Portal>(params.get('as') === 'representative' ? 'Representative' : 'Admin');
+  const [loginType, setLoginType] = useState<Portal | null>(() => (params.get('as') === 'representative' ? 'Representative' : lastPortal()));
   const navigate = useNavigate();
-  const portal = PORTALS.find((p) => p.key === loginType)!;
+  const portal = PORTALS.find((p) => p.key === loginType);
 
   // Sign in as soon as all 6 OTP digits are filled
   useEffect(() => {
@@ -48,6 +68,10 @@ export default function Login() {
   };
 
   const sendOtp = async () => {
+    if (!loginType) {
+      toast.error('Please select who you are logging in as');
+      return;
+    }
     if (phone.length !== 10) {
       toast.error('Please enter a valid 10-digit mobile number');
       return;
@@ -76,7 +100,7 @@ export default function Login() {
   };
 
   const verifyOtp = async () => {
-    if (loading) return;
+    if (loading || !loginType) return;
     if (!otp.trim()) {
       toast.error('Please enter the OTP');
       return;
@@ -87,6 +111,7 @@ export default function Login() {
       if (loginType === 'Representative') {
         const res = await repApi.post('/auth/verify-otp', { phone_number: phone, otp: otp.trim() });
         saveRepSession(res.data.token, res.data.official);
+        rememberPortal(loginType);
         toast.success('Logged in successfully!');
         navigate('/representative', { replace: true });
         return;
@@ -98,39 +123,23 @@ export default function Login() {
         portal: loginType,
       });
 
-      // A platform Super Admin signs in from the Admin tab and is treated as a
-      // full Admin inside whichever area it selects.
-      if (res.data.user.role === 'SuperAdmin' && loginType === 'Admin') {
-        localStorage.setItem('adminToken', res.data.token);
-        localStorage.setItem('adminUser', JSON.stringify({ ...res.data.user, role: 'Admin', isSuperAdmin: true }));
-        localStorage.removeItem('selectedAreaId');
-        toast.success('Logged in successfully!');
-        navigate('/areas');
+      const { token, user } = res.data;
+      if (user.role !== PORTAL_ROLE[loginType]) {
+        toast.error(`This number is not registered as ${portal?.label}. Please check "Login as".`);
+        setOtpSent(false);
+        setOtp('');
         return;
       }
 
-      if (res.data.user.role !== loginType) {
-        toast.error(`Unauthorized: Please log in using the correct portal.`);
-        setLoading(false);
-        return;
-      }
-
-      localStorage.setItem('adminToken', res.data.token);
-      localStorage.setItem('adminUser', JSON.stringify(res.data.user));
+      // A platform Super Admin is treated as a full Admin inside whichever area it selects
+      const adminUser = user.role === 'SuperAdmin' ? { ...user, role: 'Admin', isSuperAdmin: true } : user;
+      localStorage.setItem('adminToken', token);
+      localStorage.setItem('adminUser', JSON.stringify(adminUser));
       localStorage.removeItem('selectedAreaId');
+      rememberPortal(loginType);
       toast.success('Logged in successfully!');
-      
-      if (loginType === 'SubAdmin') {
-        const perms = res.data.user.permissions || [];
-        if (perms.includes('Residents')) navigate('/residents');
-        else if (perms.includes('Staff Team')) navigate('/staff');
-        else if (perms.includes('Committee Members')) navigate('/members');
-        else if (perms.includes('Announcements')) navigate('/announcements');
-        else if (perms.includes('Directory')) navigate('/directory');
-        else navigate('/residents'); // fallback
-      } else {
-        navigate('/dashboard');
-      }
+      // IndexRedirect (App.tsx) opens the first page this account can use
+      navigate('/', { replace: true });
     } catch (err: any) {
       toast.error(friendlyError(err, 'Login failed'));
     } finally {
@@ -149,16 +158,12 @@ export default function Login() {
 
           <h2 className="login-title" style={{ textAlign: 'left' }}>Welcome Back</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: '30px', fontSize: '15px' }}>
-            Enter your registered mobile number. We will send an OTP to it.
+            Select your role and enter your registered mobile number. We will send an OTP to it.
           </p>
 
-          <div className="login-portals">
-            {PORTALS.map((p) => (
-              <button key={p.key} type="button" className={loginType === p.key ? 'on' : ''} aria-pressed={loginType === p.key} onClick={() => switchPortal(p.key)}>{p.label}</button>
-            ))}
-          </div>
-
           <form onSubmit={handleLogin}>
+            <RoleSelect label="Login as" placeholder="Select your role" options={PORTALS} value={loginType} onChange={switchPortal} disabled={loading} />
+
             <div className="input-group">
               <label>Mobile Number</label>
               <div style={{ position: 'relative' }}>
@@ -171,7 +176,6 @@ export default function Login() {
                   required
                   placeholder="10-digit mobile number"
                   style={{ paddingLeft: 52 }}
-                  autoFocus
                 />
               </div>
             </div>
@@ -201,7 +205,7 @@ export default function Login() {
               </div>
             )}
 
-            <button type="submit" className="btn-primary" disabled={loading || phone.length !== 10 || (otpSent && !otp)}>
+            <button type="submit" className="btn-primary" disabled={loading || !loginType || phone.length !== 10 || (otpSent && !otp)}>
               {loading ? (otpSent ? 'Verifying...' : 'Sending OTP...') : (otpSent ? 'Verify & Sign In' : 'Send OTP')}
             </button>
           </form>
@@ -210,8 +214,8 @@ export default function Login() {
       <div className="login-right">
         <div style={{ height: '100%', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '60px', color: 'white', background: 'linear-gradient(135deg, rgba(29, 78, 216, 0.4) 0%, rgba(15, 23, 42, 0.8) 100%)' }}>
           <div style={{ maxWidth: '480px' }}>
-            <h1 style={{ fontSize: '48px', fontWeight: 800, marginBottom: '24px', lineHeight: 1.1 }}>{portal.title}</h1>
-            <p style={{ fontSize: '18px', opacity: 0.9, lineHeight: 1.6 }}>{portal.text}</p>
+            <h1 style={{ fontSize: '48px', fontWeight: 800, marginBottom: '24px', lineHeight: 1.1 }}>{portal?.title || 'Your community, one login.'}</h1>
+            <p style={{ fontSize: '18px', opacity: 0.9, lineHeight: 1.6 }}>{portal?.text || 'Admins, sub-admins and public representatives all sign in here. Select your role to continue.'}</p>
           </div>
         </div>
       </div>
