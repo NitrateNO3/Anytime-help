@@ -12,6 +12,7 @@ const { setCurrentArea, getDefaultArea, runUnscoped } = require('../utils/areaCo
 const auth = require('../middleware/auth');
 const { workspacesFor } = require('../utils/partner');
 const { DEMO_OTP, isStaffDemoPhone, isStaffDemoOn, getDemoStaff } = require('../utils/staffDemo');
+const { isAdminDemo, isAdminDemoOtp, getDemoAdmin } = require('../utils/adminDemo');
 
 // ---------- staff working in several areas ----------
 // One phone number can hold a Staff account in each area. The app signs in to
@@ -281,8 +282,9 @@ router.post('/login', async (req, res) => {
 // portal 'Admin'      -> SuperAdmin or area Admin (older admin panel builds)
 // The OTP goes to the number saved on that account; whoever holds that phone
 // shares the code. One number may be set on both an Admin and a SubAdmin; the
-// portal ("Login as" on the login page) decides which account is signed in. There is no bypass code:
-// every sign-in needs the OTP sent by SMS.
+// portal ("Login as" on the login page) decides which account is signed in. Every real
+// account needs the OTP sent by SMS. Only the demo area's Admin / Sub-Admin can
+// use a fixed OTP, when ADMIN_DEMO_OTP is set (utils/adminDemo.js).
 // ---------------------------------------------------------------------------
 const ADMIN_PORTALS = {
   SuperAdmin: { roles: ['SuperAdmin'], label: 'Super Admin' },
@@ -323,6 +325,9 @@ router.post('/admin/send-otp', async (req, res) => {
 
     const locked = adminLockedFor(phone10);
     if (locked) return res.status(429).json({ msg: `Too many wrong attempts. Try again in ${locked} min.` });
+
+    // Dummy login: fixed OTP, no SMS
+    if (isAdminDemo(phone10, portal)) return res.json({ cooldown: 0, msg: 'Demo login: enter your fixed OTP' });
 
     const user = await findAdminByPhone(phone10, portal);
     if (!user) {
@@ -374,7 +379,8 @@ router.post('/admin/verify-otp', async (req, res) => {
 
     const key = `admin_${portal}_${phone10}`;
     const stored = otpStore.get(key);
-    const validOtp = stored && Date.now() <= stored.expiresAt && stored.otp === otp;
+    const demo = isAdminDemo(phone10, portal);
+    const validOtp = demo ? isAdminDemoOtp(otp) : stored && Date.now() <= stored.expiresAt && stored.otp === otp;
 
     if (!validOtp) {
       const f = adminOtpFailures.get(phone10) || { count: 0, lockedUntil: 0 };
@@ -392,7 +398,7 @@ router.post('/admin/verify-otp', async (req, res) => {
     otpStore.delete(key);
     adminOtpFailures.delete(phone10);
 
-    const user = await findAdminByPhone(phone10, portal);
+    const user = demo ? await getDemoAdmin(portal) : await findAdminByPhone(phone10, portal);
     if (!user) return res.status(400).json({ msg: 'This number is no longer registered for this portal.' });
 
     user.has_logged_in = true;
