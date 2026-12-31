@@ -634,6 +634,15 @@ router.post('/send-otp', async (req, res) => {
             : 'Number not registered as a business partner or team member.',
         });
       }
+      if (req.body.owner_only === true) {
+        const PartnerMember = require('../models/PartnerMember');
+        const isOwnerAccount = await PartnerMember.exists({ phone: phone_number, isActive: true, isOwner: true });
+        if (!isOwnerAccount) {
+          return res.status(403).json({
+            msg: 'Only the business owner can log in on the web portal. Team members should use the Staff App.',
+          });
+        }
+      }
     } else if (role === 'Staff' && req.body.partner_login !== true && workspaces.length > 0) {
       const isStaff = candidates.some((u) => u.role === 'Staff' && u.phone_number === dbPhoneNumber);
       if (!isStaff) {
@@ -793,6 +802,15 @@ router.post('/verify-otp', async (req, res) => {
     if (role === 'Partner') {
       if (workspaces.length === 0) {
         return res.status(403).json({ msg: 'Number not registered as a business partner or team member.' });
+      }
+      if (req.body.owner_only === true) {
+        const PartnerMember = require('../models/PartnerMember');
+        const isOwnerAccount = await PartnerMember.exists({ phone: phone_number, isActive: true, isOwner: true });
+        if (!isOwnerAccount) {
+          return res.status(403).json({
+            msg: 'Only the business owner can log in on the web portal. Team members should use the Staff App.',
+          });
+        }
       }
       return res.json(partnerSession(phone_number, workspaces));
     }
