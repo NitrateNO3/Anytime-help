@@ -214,6 +214,7 @@ const partnerView = (b) => {
 
 const memberView = (m, { fullPhone = false } = {}) => ({
   id: String(m._id), name: m.name, title: m.title, access: m.access, is_active: m.isActive,
+  is_owner: Boolean(m.isOwner),
   phone: fullPhone ? `+91${m.phone}` : maskPhone(m.phone),
 });
 
@@ -229,17 +230,16 @@ async function workspacesFor(phone) {
 }
 
 async function addMember(businessId, input) {
-  const phone = phone10(input.phone);
   const name = str(input.name, 60);
-  const access = input.access === undefined ? 'verify' : input.access;
-  if (!name) throw fail(400, 'Name is required');
-  if (!/^[6-9]\d{9}$/.test(phone)) throw fail(400, 'Enter a valid 10-digit mobile number');
-  if (TEST_PHONES.includes(phone)) throw fail(400, 'This number is reserved for app review and cannot be a partner');
+  const access = input.access === undefined ? 'bookings' : input.access;
+  if (!name) throw fail(400, 'Team member name is required');
   if (!ACCESS_LEVELS.includes(access)) throw fail(400, 'Choose what this person can do');
+  // Enforce global uniqueness across all businesses, members, and society Staff
+  const phone = await assertUniqueBusinessPhone(input.phone);
   try {
     return await PartnerMember.create({ business: businessId, phone, name, title: str(input.title, 40), access });
   } catch (err) {
-    if (err.code === 11000) throw fail(400, 'This number is already in the team');
+    if (err.code === 11000) throw fail(409, 'This phone number is already registered with another business');
     throw err;
   }
 }
@@ -250,11 +250,21 @@ async function findMember(businessId, memberId) {
   return member;
 }
 
-// The phone is the person's login, so it can't be edited: remove and add again
 async function updateMember(member, input) {
   if (input.name !== undefined) {
     if (!str(input.name, 60)) throw fail(400, 'Name is required');
     member.name = str(input.name, 60);
+  }
+  if (input.phone !== undefined) {
+    const incoming = phone10(input.phone);
+    if (incoming !== member.phone) {
+      const clean = await assertUniqueBusinessPhone(input.phone, { excludeMemberId: member._id });
+      member.phone = clean;
+      member.pendingPhone = '';
+      member.pendingOtp = '';
+      member.pendingOtpExpires = null;
+      member.pendingOtpAttempts = 0;
+    }
   }
   if (input.title !== undefined) member.title = str(input.title, 40);
   if (input.access !== undefined) {

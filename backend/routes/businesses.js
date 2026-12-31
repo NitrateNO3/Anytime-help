@@ -119,6 +119,28 @@ router.post('/', auth, async (req, res) => {
     }
     const cleanPhone = await assertUniqueBusinessPhone(phone);
 
+    // Optional team members added during registration (validated BEFORE creating business)
+    const rawTeam = Array.isArray(req.body.team_members) ? req.body.team_members : [];
+    const seenPhones = new Set([cleanPhone]);
+    const validatedTeam = [];
+    for (let i = 0; i < rawTeam.length; i++) {
+      const entry = rawTeam[i] || {};
+      const memberName = String(entry.name || '').trim().slice(0, 60);
+      const memberPhoneRaw = String(entry.phone || '').trim();
+      if (!memberName) {
+        return res.status(400).json({ message: `Team member #${i + 1}: name is required` });
+      }
+      if (!memberPhoneRaw) {
+        return res.status(400).json({ message: `Team member #${i + 1}: phone number is required` });
+      }
+      const memberPhone = await assertUniqueBusinessPhone(memberPhoneRaw);
+      if (seenPhones.has(memberPhone)) {
+        return res.status(409).json({ message: `Duplicate phone number ${memberPhone} (matches owner or another team member)` });
+      }
+      seenPhones.add(memberPhone);
+      validatedTeam.push({ name: memberName, phone: memberPhone });
+    }
+
     const isValidArea = area && area !== 'undefined' && area !== 'null' && mongoose.Types.ObjectId.isValid(area);
     const universal = isUniversal === true || isUniversal === 'true' || !isValidArea;
     const rawImages = Array.isArray(images) ? images : (image ? [image] : []);
@@ -164,6 +186,20 @@ router.post('/', auth, async (req, res) => {
       isOwner: true,
       isActive: true,
     });
+    // Create any optional team members supplied at registration
+    if (validatedTeam.length > 0) {
+      await PartnerMember.insertMany(
+        validatedTeam.map((m) => ({
+          business: saved._id,
+          phone: m.phone,
+          name: m.name,
+          title: 'Staff',
+          access: 'bookings',
+          isOwner: false,
+          isActive: true,
+        }))
+      );
+    }
     const populated = await Business.findById(saved._id).populate('area', 'name city').lean();
 
     res.status(201).json(populated);
@@ -350,7 +386,11 @@ router.put('/:id/members/:memberId', partnerTeam('Error updating team member', a
 
 // @route   DELETE api/businesses/:id/members/:memberId
 router.delete('/:id/members/:memberId', partnerTeam('Error removing team member', async (req, res) => {
-  await (await findMember(req.params.id, req.params.memberId)).deleteOne();
+  const member = await findMember(req.params.id, req.params.memberId);
+  if (member.isOwner) {
+    return res.status(400).json({ message: 'Cannot remove the business owner. Update the Owner Login Phone Number instead.' });
+  }
+  await member.deleteOne();
   res.json({ message: 'Removed from the team' });
 }));
 

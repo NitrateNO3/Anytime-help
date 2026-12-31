@@ -49,6 +49,14 @@ interface Business {
   createdAt: string;
 }
 
+interface TeamMemberDraft {
+  id?: string;
+  name: string;
+  phone: string;
+  is_owner?: boolean;
+  isDirty?: boolean;
+}
+
 const RESERVED_TEST_PHONES = ['9999999999', '8888888888'];
 const normalizePhone10 = (raw: string) =>
   raw.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
@@ -82,6 +90,9 @@ export default function Businesses() {
   const [images, setImages] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [sortOrder, setSortOrder] = useState('0');
+  const [teamMembers, setTeamMembers] = useState<TeamMemberDraft[]>([]);
+  const [removedMemberIds, setRemovedMemberIds] = useState<string[]>([]);
+  const [loadingTeam, setLoadingTeam] = useState(false);
 
   // Dynamically collect all unique categories from businesses + common defaults
   const allCategories = useMemo(() => {
@@ -133,10 +144,12 @@ export default function Businesses() {
     setImages([]);
     setIsActive(true);
     setSortOrder('0');
+    setTeamMembers([]);
+    setRemovedMemberIds([]);
     setIsModalOpen(true);
   };
 
-  const handleOpenEdit = (biz: Business) => {
+  const handleOpenEdit = async (biz: Business) => {
     setEditingBusiness(biz);
     setName(biz.name || '');
     setCategory(biz.category || 'Grocery');
@@ -151,7 +164,44 @@ export default function Businesses() {
     setImages(biz.images && biz.images.length > 0 ? [...biz.images] : (biz.image ? [biz.image] : []));
     setIsActive(biz.isActive ?? true);
     setSortOrder(String(biz.sortOrder ?? 0));
+    setTeamMembers([]);
+    setRemovedMemberIds([]);
     setIsModalOpen(true);
+    try {
+      setLoadingTeam(true);
+      const res = await axios.get(`${API_URL}/businesses/${biz._id}/members`);
+      const rows = Array.isArray(res.data) ? res.data : [];
+      setTeamMembers(
+        rows.map((m: any) => ({
+          id: m.id,
+          name: m.name || '',
+          phone: normalizePhone10(m.phone || ''),
+          is_owner: Boolean(m.is_owner),
+          isDirty: false,
+        }))
+      );
+    } catch {
+      toast.error('Could not load team members');
+    } finally {
+      setLoadingTeam(false);
+    }
+  };
+
+  const handleAddTeamRow = () => {
+    setTeamMembers((prev) => [...prev, { name: '', phone: '', is_owner: false, isDirty: true }]);
+  };
+
+  const handleUpdateTeamRow = (index: number, field: 'name' | 'phone', value: string) => {
+    setTeamMembers((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, [field]: value, isDirty: true } : row))
+    );
+  };
+
+  const handleRemoveTeamRow = (index: number) => {
+    const target = teamMembers[index];
+    if (target?.is_owner) return;
+    if (target?.id) setRemovedMemberIds((prev) => [...prev, target.id!]);
+    setTeamMembers((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const compressImage = (file: File): Promise<string> => {
@@ -236,6 +286,34 @@ export default function Businesses() {
       return;
     }
 
+    // Validate optional team members (non-owner rows)
+    const editableMembers = teamMembers.filter((m) => !m.is_owner);
+    const seenPhones = new Set<string>([cleanPhone]);
+    const cleanedMembers: TeamMemberDraft[] = [];
+    for (let i = 0; i < editableMembers.length; i++) {
+      const m = editableMembers[i];
+      const mName = m.name.trim();
+      const mPhone = normalizePhone10(m.phone);
+      if (!mName) {
+        toast.error(`Team member #${i + 1}: name is required`);
+        return;
+      }
+      if (!/^[6-9]\d{9}$/.test(mPhone)) {
+        toast.error(`Team member #${i + 1}: enter a valid 10-digit mobile number`);
+        return;
+      }
+      if (RESERVED_TEST_PHONES.includes(mPhone)) {
+        toast.error(`Team member #${i + 1}: reserved test numbers are not allowed`);
+        return;
+      }
+      if (seenPhones.has(mPhone)) {
+        toast.error(`Duplicate phone number ${mPhone} (matches owner or another team member)`);
+        return;
+      }
+      seenPhones.add(mPhone);
+      cleanedMembers.push({ ...m, name: mName, phone: mPhone });
+    }
+
     try {
       setSubmitting(true);
       const payload = {
@@ -253,10 +331,32 @@ export default function Businesses() {
         image: images[0] || '',
         isActive,
         sortOrder: Number(sortOrder) || 0,
+        ...(!editingBusiness && cleanedMembers.length > 0
+          ? { team_members: cleanedMembers.map((m) => ({ name: m.name, phone: m.phone })) }
+          : {}),
       };
 
       if (editingBusiness) {
         await axios.put(`${API_URL}/businesses/${editingBusiness._id}`, payload);
+        for (const removedId of removedMemberIds) {
+          await axios.delete(`${API_URL}/businesses/${editingBusiness._id}/members/${removedId}`);
+        }
+        for (const m of cleanedMembers) {
+          if (m.id) {
+            if (m.isDirty) {
+              await axios.put(`${API_URL}/businesses/${editingBusiness._id}/members/${m.id}`, {
+                name: m.name,
+                phone: m.phone,
+              });
+            }
+          } else {
+            await axios.post(`${API_URL}/businesses/${editingBusiness._id}/members`, {
+              name: m.name,
+              phone: m.phone,
+              title: 'Staff',
+            });
+          }
+        }
         toast.success('Business updated successfully!');
       } else {
         await axios.post(`${API_URL}/businesses`, payload);
@@ -728,6 +828,106 @@ export default function Businesses() {
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
                   Must be unique (10 digits). The business owner logs into the Staff App with this number via OTP to set up their services & bookings.
                 </div>
+              </div>
+
+              {/* Optional Team Members */}
+              <div style={{
+                marginBottom: 16,
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-body, #F8FAFC)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
+                      Team Members (Optional)
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Not compulsory. If you add a member, both name and unique 10-digit phone are required.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddTeamRow}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--primary)',
+                      background: '#EFF6FF',
+                      color: 'var(--primary)',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <Plus size={14} /> Add Member
+                  </button>
+                </div>
+
+                {loadingTeam ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 0' }}>Loading team members…</div>
+                ) : teamMembers.length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '4px 0' }}>
+                    No team members added. Owner can also add staff later from the Staff App.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {teamMembers.map((member, idx) => (
+                      <div key={member.id || `new-${idx}`} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        {member.is_owner ? (
+                          <div style={{
+                            flex: 1,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            border: '1px solid #BFDBFE',
+                            background: '#EFF6FF',
+                            fontSize: 13,
+                          }}>
+                            <span style={{ fontWeight: 600, color: '#1E3A8A' }}>
+                              {member.name} · {member.phone}
+                            </span>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: '#1D4ED8' }}>Owner</span>
+                          </div>
+                        ) : (
+                          <>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Member name *"
+                              value={member.name}
+                              onChange={(e) => handleUpdateTeamRow(idx, 'name', e.target.value)}
+                              style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 13 }}
+                            />
+                            <input
+                              type="tel"
+                              required
+                              placeholder="10-digit phone *"
+                              value={member.phone}
+                              onChange={(e) => handleUpdateTeamRow(idx, 'phone', e.target.value)}
+                              style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 13 }}
+                            />
+                            <button
+                              type="button"
+                              title="Remove member"
+                              onClick={() => handleRemoveTeamRow(idx)}
+                              className="ar-icon-btn danger"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Active Toggle */}
