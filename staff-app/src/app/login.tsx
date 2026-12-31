@@ -30,6 +30,7 @@ export default function StaffLoginScreen() {
     await AsyncStorage.setItem('user-language', newLang);
   };
 
+  const [loginRole, setLoginRole] = useState<'Staff' | 'Partner'>('Staff');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
   const [step, setStep] = useState<'PHONE' | 'OTP'>('PHONE');
@@ -137,8 +138,8 @@ export default function StaffLoginScreen() {
     try {
       const res = await axios.post(`${API_URL}/auth/send-otp`, {
         phone_number: phoneNumber,
-        role: STAFF_ROLE,
-        partner_login: true,
+        role: loginRole,
+        partner_login: loginRole === 'Partner',
       });
 
       setStep('OTP');
@@ -164,8 +165,8 @@ export default function StaffLoginScreen() {
       const res = await axios.post(`${API_URL}/auth/verify-otp`, {
         phone_number: phoneNumber.trim(),
         otp: verificationCode.trim(),
-        role: STAFF_ROLE,
-        partner_login: true,
+        role: loginRole,
+        partner_login: loginRole === 'Partner',
       });
 
       const { token, user, partner_workspaces } = res.data;
@@ -291,9 +292,29 @@ export default function StaffLoginScreen() {
 
                 {/* Form Card */}
                 <View style={styles.formCard}>
-                  <View style={styles.staffPillWrap}>
-                    <Ionicons name="shield-checkmark" size={16} color="#1D4ED8" />
-                    <Text style={styles.staffPillText}>{t('login.staff') || 'Staff'} Login</Text>
+                  {/* Staff vs Partner Radio Selector */}
+                  <View style={styles.radioRow}>
+                    {(['Staff', 'Partner'] as const).map((opt) => {
+                      const active = loginRole === opt;
+                      return (
+                        <TouchableOpacity
+                          key={opt}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: active }}
+                          activeOpacity={0.8}
+                          disabled={step === 'OTP'}
+                          onPress={() => setLoginRole(opt)}
+                          style={[styles.radioOption, active && styles.radioOptionActive, step === 'OTP' && { opacity: 0.7 }]}
+                        >
+                          <View style={[styles.radioOuter, active && styles.radioOuterActive]}>
+                            {active && <View style={styles.radioInner} />}
+                          </View>
+                          <Text style={[styles.radioLabel, active && styles.radioLabelActive]}>
+                            {opt === 'Staff' ? (t('login.staff') || 'Staff') : 'Partner'}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
 
                   {step === 'PHONE' ? (
@@ -478,6 +499,54 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#1D4ED8',
+  },
+  radioRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 18,
+  },
+  radioOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  radioOptionActive: {
+    borderColor: '#1D4ED8',
+    backgroundColor: '#EFF6FF',
+  },
+  radioOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#94A3B8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterActive: {
+    borderColor: '#1D4ED8',
+  },
+  radioInner: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#1D4ED8',
+  },
+  radioLabel: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  radioLabelActive: {
+    color: '#1D4ED8',
+    fontWeight: '800',
   },
   inputContainer: {
     flexDirection: 'row',
