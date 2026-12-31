@@ -435,7 +435,7 @@ export default function SubAdmins() {
                   required
                   placeholder="10-digit mobile number"
                 />
-                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>They sign in to the admin portal (Sub-Admin tab) with an OTP sent to this number.</p>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>They select Sub-Admin on the login page and sign in with an OTP sent to this number.</p>
               </div>
 
               <div className="input-group" style={{ marginBottom: 24 }}>
