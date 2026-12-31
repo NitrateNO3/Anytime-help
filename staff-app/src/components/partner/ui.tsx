@@ -328,6 +328,7 @@ export function Sheet({ visible, title, onClose, onShow, footer, children }: {
         <View style={[s.sheetArea, { paddingTop: insets.top + 12 }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
           <View style={[s.sheet, { paddingBottom: keyboardOpen ? 14 : Math.max(insets.bottom, 12) + 8 }]}>
+            <View pointerEvents="none" style={s.sheetUnder} />
             <View style={s.grabber} />
             <View style={s.sheetHead}>
               <Text style={s.sheetTitle} numberOfLines={1}>{title}</Text>
@@ -423,9 +424,13 @@ const s = StyleSheet.create({
   codeDigit: { fontSize: 24, fontWeight: '800', color: P.ink },
   codeHidden: { ...StyleSheet.absoluteFill, color: 'transparent', backgroundColor: 'transparent', opacity: 0.02 },
   close: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#EEF1F6', alignItems: 'center', justifyContent: 'center' },
-  sheetRoot: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)' },
+  // No dark backdrop: it slid up with the sheet and looked like a black shadow.
+  // A thin border and a soft shadow keep the sheet apart from the page.
+  sheetRoot: { flex: 1 },
   sheetArea: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { flexShrink: 1, backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10 },
+  sheet: { flexShrink: 1, backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, borderWidth: 1, borderBottomWidth: 0, borderColor: P.line, boxShadow: '0px -6px 24px rgba(15,23,42,0.08)' },
+  // White behind the keyboard's rounded corners, so the page does not show through
+  sheetUnder: { position: 'absolute', left: 0, right: 0, top: '100%', height: 500, backgroundColor: '#FFFFFF' },
   grabber: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: '#D5DCE6', marginBottom: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
   sheetTitle: { flex: 1, fontSize: 20, fontWeight: '800', color: P.ink },
