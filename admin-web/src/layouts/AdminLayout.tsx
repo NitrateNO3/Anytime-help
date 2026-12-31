@@ -4,6 +4,7 @@ import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import { LayoutDashboard, Users, LogOut, Megaphone, Image as ImageIcon, Home, BookOpen, ListPlus, MessageSquare, Building2, MapPin, BadgeCheck, Wrench, Pin, Handshake, Heart, Megaphone as AdIcon, Store, UserCog, ChevronDown, Flag, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import './AdminLayout.css';
 import '../styles/theme.css';
+import { getRepToken } from '../rep/api';
 import { API_URL, getSelectedArea, setSelectedArea } from '../lib/area';
 import logoImg from '../assets/logo.png';
 import AdminProfileCard from '../components/AdminProfileCard';
@@ -70,7 +71,8 @@ export default function AdminLayout() {
 
   useEffect(() => {
     if (!adminUser) {
-      navigate('/login');
+      // A signed-in representative goes to their own dashboard
+      navigate(getRepToken() ? '/representative' : '/login');
     }
   }, [adminUser, navigate]);
 

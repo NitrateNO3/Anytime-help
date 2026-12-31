@@ -1,10 +1,21 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import logoImg from '../assets/logo.png';
+import { friendlyError, repApi, saveRepSession } from '../rep/api';
+import '../rep/rep.css';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
+
+type Portal = 'Admin' | 'SubAdmin' | 'Representative';
+
+const PORTALS: { key: Portal; label: string; title: string; text: string }[] = [
+  { key: 'Admin', label: 'Super Admin', title: 'Manage your society efficiently.', text: 'The Anytime Help administrative dashboard gives you full control over complaints, staff management, and analytics.' },
+  { key: 'SubAdmin', label: 'Sub-Admin', title: 'Manage your society efficiently.', text: 'The Anytime Help administrative dashboard gives you full control over complaints, staff management, and analytics.' },
+  // Public representatives (Officials with app access) and their office team: /representative
+  { key: 'Representative', label: 'Representative', title: 'Stay close to your ward.', text: 'See complaints in your areas, reply to residents, escalate to departments, and share updates, notices and polls.' },
+];
 
 export default function Login() {
   const [phone, setPhone] = useState('');
@@ -12,8 +23,10 @@ export default function Login() {
   const [otpSent, setOtpSent] = useState(false);
   const [timer, setTimer] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [loginType, setLoginType] = useState<'Admin' | 'SubAdmin'>('Admin');
+  const [params] = useSearchParams();
+  const [loginType, setLoginType] = useState<Portal>(params.get('as') === 'representative' ? 'Representative' : 'Admin');
   const navigate = useNavigate();
+  const portal = PORTALS.find((p) => p.key === loginType)!;
 
   // Sign in as soon as all 6 OTP digits are filled
   useEffect(() => {
@@ -26,7 +39,8 @@ export default function Login() {
     return () => clearTimeout(id);
   }, [timer]);
 
-  const switchPortal = (type: 'Admin' | 'SubAdmin') => {
+  const switchPortal = (type: Portal) => {
+    if (loading || type === loginType) return;
     setLoginType(type);
     setOtpSent(false);
     setOtp('');
@@ -40,14 +54,16 @@ export default function Login() {
     }
     setLoading(true);
     try {
-      const res = await axios.post(`${API_URL}/auth/admin/send-otp`, { phone_number: phone, portal: loginType });
+      const res = loginType === 'Representative'
+        ? await repApi.post('/auth/send-otp', { phone_number: phone })
+        : await axios.post(`${API_URL}/auth/admin/send-otp`, { phone_number: phone, portal: loginType });
       setOtpSent(true);
       setOtp('');
       setTimer(Number(res.data?.cooldown) || 0);
       toast.success(res.data?.msg || 'OTP sent');
     } catch (err: any) {
       if (err.response?.data?.cooldown) setTimer(Number(err.response.data.cooldown));
-      toast.error(err.response?.data?.msg || 'Could not send OTP');
+      toast.error(friendlyError(err, 'Could not send OTP'));
     } finally {
       setLoading(false);
     }
@@ -68,6 +84,14 @@ export default function Login() {
     setLoading(true);
 
     try {
+      if (loginType === 'Representative') {
+        const res = await repApi.post('/auth/verify-otp', { phone_number: phone, otp: otp.trim() });
+        saveRepSession(res.data.token, res.data.official);
+        toast.success('Logged in successfully!');
+        navigate('/representative', { replace: true });
+        return;
+      }
+
       const res = await axios.post(`${API_URL}/auth/admin/verify-otp`, {
         phone_number: phone,
         otp: otp.trim(),
@@ -108,7 +132,7 @@ export default function Login() {
         navigate('/dashboard');
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.msg || 'Login failed');
+      toast.error(friendlyError(err, 'Login failed'));
     } finally {
       setLoading(false);
     }
@@ -128,21 +152,10 @@ export default function Login() {
             Enter your registered mobile number. We will send an OTP to it.
           </p>
 
-          <div style={{ display: 'flex', gap: 10, marginBottom: 30, background: '#F1F5F9', padding: 6, borderRadius: 12 }}>
-            <button
-              type="button"
-              onClick={() => switchPortal('Admin')}
-              style={{ flex: 1, padding: '12px', borderRadius: 8, border: 'none', background: loginType === 'Admin' ? 'white' : 'transparent', color: loginType === 'Admin' ? 'var(--primary)' : 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', boxShadow: loginType === 'Admin' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none', transition: 'all 0.2s' }}
-            >
-              Super Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => switchPortal('SubAdmin')}
-              style={{ flex: 1, padding: '12px', borderRadius: 8, border: 'none', background: loginType === 'SubAdmin' ? 'white' : 'transparent', color: loginType === 'SubAdmin' ? 'var(--primary)' : 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', boxShadow: loginType === 'SubAdmin' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none', transition: 'all 0.2s' }}
-            >
-              Sub-Admin
-            </button>
+          <div className="login-portals">
+            {PORTALS.map((p) => (
+              <button key={p.key} type="button" className={loginType === p.key ? 'on' : ''} aria-pressed={loginType === p.key} onClick={() => switchPortal(p.key)}>{p.label}</button>
+            ))}
           </div>
 
           <form onSubmit={handleLogin}>
@@ -197,8 +210,8 @@ export default function Login() {
       <div className="login-right">
         <div style={{ height: '100%', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '60px', color: 'white', background: 'linear-gradient(135deg, rgba(29, 78, 216, 0.4) 0%, rgba(15, 23, 42, 0.8) 100%)' }}>
           <div style={{ maxWidth: '480px' }}>
-            <h1 style={{ fontSize: '48px', fontWeight: 800, marginBottom: '24px', lineHeight: 1.1 }}>Manage your society efficiently.</h1>
-            <p style={{ fontSize: '18px', opacity: 0.9, lineHeight: 1.6 }}>The Anytime Help administrative dashboard gives you full control over complaints, staff management, and analytics.</p>
+            <h1 style={{ fontSize: '48px', fontWeight: 800, marginBottom: '24px', lineHeight: 1.1 }}>{portal.title}</h1>
+            <p style={{ fontSize: '18px', opacity: 0.9, lineHeight: 1.6 }}>{portal.text}</p>
           </div>
         </div>
       </div>

@@ -23,6 +23,11 @@ import Communities from './pages/Communities';
 import Areas from './pages/Areas';
 import Businesses from './pages/Businesses';
 import Reports from './pages/Reports';
+import RepLayout from './rep/RepLayout';
+import RepHome from './rep/RepHome';
+import RepComplaints from './rep/RepComplaints';
+import RepChannel from './rep/RepChannel';
+import RepProfile from './rep/RepProfile';
 import { areaHeaders } from './lib/area';
 import { ConfirmHost } from './components/ConfirmDialog';
 
@@ -97,6 +102,15 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           
+          {/* Public representatives: own login and token, never the admin one (src/rep) */}
+          <Route path="/representative" element={<RepLayout />}>
+            <Route index element={<RepHome />} />
+            <Route path="complaints/:id?" element={<RepComplaints />} />
+            <Route path="channel" element={<RepChannel />} />
+            <Route path="profile" element={<RepProfile />} />
+            <Route path="*" element={<Navigate to="/representative" replace />} />
+          </Route>
+
           <Route path="/" element={<AdminLayout />}>
             <Route index element={<IndexRedirect />} />
             <Route path="dashboard" element={<Dashboard />} />
