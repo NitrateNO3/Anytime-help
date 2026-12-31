@@ -8,13 +8,24 @@ module.exports = async function (req, res, next) {
     return res.status(401).json({ msg: 'No token, authorization denied' });
   }
 
+  // The apps sign the person out on USER_GONE and BAD_TOKEN only, so nothing else
+  // may use those codes.
+  let decoded;
   try {
-    const decoded = verifyToken(token);
+    decoded = verifyToken(token);
+  } catch (err) {
+    return res.status(401).json({ msg: 'Token is not valid', code: 'BAD_TOKEN' });
+  }
+  // A partner or representative login: valid, but not for this route
+  if (!decoded.user || !decoded.user.id) {
+    return res.status(401).json({ msg: 'Token is not valid', code: 'WRONG_LOGIN' });
+  }
 
+  try {
     // Validate if the user still exists in the database
     const user = await User.findById(decoded.user.id);
     if (!user) {
-      return res.status(401).json({ msg: 'User no longer exists, authorization denied' });
+      return res.status(401).json({ msg: 'User no longer exists, authorization denied', code: 'USER_GONE' });
     }
 
     // A SuperAdmin acts as a full Admin inside whichever area it selected
@@ -31,6 +42,8 @@ module.exports = async function (req, res, next) {
     req.loginPhone = decoded.phone; // number proven by OTP (missing on older logins)
     next();
   } catch (err) {
-    res.status(401).json({ msg: 'Token is not valid' });
+    // Database trouble is not a bad login: never answer 401 here
+    console.error('auth error:', err);
+    res.status(503).json({ msg: 'Something went wrong. Please try again.' });
   }
 };

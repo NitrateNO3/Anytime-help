@@ -270,3 +270,13 @@ test('deleting an account closes its open bookings', async () => {
 test('no unexpected server errors were logged', () => {
   assert.doesNotMatch(log, /failed:|TypeError|ValidationError|deprecat/i);
 });
+
+test('a partner login on a user route is refused without ending the session', async () => {
+  const partner = jwt.sign({ partner: true, phone: '9800000000' }, SECRET);
+  const wrong = await api('PUT', '/users/clear-badge', { token: partner });
+  assert.deepEqual([wrong.status, wrong.data.code], [401, 'WRONG_LOGIN']);
+  const bad = await api('PUT', '/users/clear-badge', { token: 'not-a-token' });
+  assert.deepEqual([bad.status, bad.data.code], [401, 'BAD_TOKEN']);
+  const gone = await api('PUT', '/users/clear-badge', { token: jwt.sign({ user: { id: String(new mongoose.Types.ObjectId()), role: 'Staff' } }, SECRET) });
+  assert.deepEqual([gone.status, gone.data.code], [401, 'USER_GONE']);
+});

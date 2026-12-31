@@ -53,6 +53,7 @@ export default function PartnerDashboardScreen() {
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [problem, setProblem] = useState(''); // why the dashboard could not open
   const [tab, setTab] = useState<Tab>('home');
   const [segment, setSegment] = useState<Segment>('requested');
 
@@ -83,7 +84,7 @@ export default function PartnerDashboardScreen() {
         const ws = await partnerRequest<{ workspaces: { business: PartnerBusiness }[] }>('get', '/workspaces');
         const first = ws?.workspaces?.[0]?.business;
         if (!first) {
-          Toast.show({ type: 'error', text1: 'No business linked', text2: 'Contact AnytimeHelp admin.' });
+          setProblem('No business is linked to this number. Please contact the AnytimeHelp admin.');
           return;
         }
         id = first.id;
@@ -91,6 +92,7 @@ export default function PartnerDashboardScreen() {
       }
       const data = await partnerRequest<{ business: PartnerBusiness; stats: PartnerStats }>('get', `/${id}`);
       setBusiness(data.business);
+      setProblem('');
       setStats(data.stats);
 
       const reqs = await partnerRequest<{ items: PartnerBooking[] }>('get', `/${id}/bookings?status=requested`).catch(() => ({ items: [] }));
@@ -99,12 +101,9 @@ export default function PartnerDashboardScreen() {
       const recs = await partnerRequest<{ items: PartnerRecord[] }>('get', `/${id}/discounts?q=${encodeURIComponent(searchQ)}`).catch(() => ({ items: [] }));
       setRecords(recs.items || []);
     } catch (err: any) {
-      if (err.response?.status === 403 || err.response?.status === 401) {
-        Toast.show({ type: 'error', text1: 'Session ended', text2: err.response?.data?.msg || 'Please log in again.' });
-        router.replace('/login');
-      } else {
-        Toast.show({ type: 'error', text1: 'Could not load dashboard' });
-      }
+      // Never sends anyone to login: a login that is really over is handled in _layout
+      setProblem((err.response?.status === 403 && err.response?.data?.msg) || 'Could not load your dashboard. Please check your internet and try again.');
+      Toast.show({ type: 'error', text1: 'Could not load dashboard' });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -246,6 +245,19 @@ export default function PartnerDashboardScreen() {
     setTab(next);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
+
+  if (!loading && !business) {
+    return (
+      <View style={s.center}>
+        <StatusBar barStyle="dark-content" />
+        <EmptyState icon="storefront-outline" title="Dashboard not available" sub={problem} />
+        <View style={{ alignSelf: 'stretch', gap: 10, paddingHorizontal: 32 }}>
+          <Button label="Try again" onPress={() => { setLoading(true); loadWorkspace(); }} />
+          <Button label="Log out" kind="soft" onPress={handleLogout} />
+        </View>
+      </View>
+    );
+  }
 
   if (loading || !business) {
     return (

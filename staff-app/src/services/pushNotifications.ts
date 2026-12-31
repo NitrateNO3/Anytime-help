@@ -95,13 +95,22 @@ export async function registerForPushNotificationsAsync(): Promise<string | unde
   return token;
 }
 
+// Business partner logins have no user account, so the /users routes do not accept them.
+async function isPartnerOnly() {
+  try {
+    return JSON.parse((await SecureStore.getItemAsync('userData')) || '{}').role === 'Partner';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Send the token to your backend
  */
 export async function sendPushTokenToBackend(token: string) {
   try {
     const authToken = await SecureStore.getItemAsync('userToken');
-    if (!authToken) return;
+    if (!authToken || await isPartnerOnly()) return;
 
     await axios.put(`${API_URL}/users/push-token`, { expoPushToken: token }, {
       headers: { 'x-auth-token': authToken }
@@ -119,7 +128,7 @@ export async function sendPushTokenToBackend(token: string) {
 export async function clearPushTokenOnBackend() {
   try {
     const authToken = await SecureStore.getItemAsync('userToken');
-    if (!authToken) return;
+    if (!authToken || await isPartnerOnly()) return;
     await axios.delete(`${API_URL}/users/push-token`, {
       headers: { 'x-auth-token': authToken },
       timeout: 5000,
@@ -138,7 +147,7 @@ export async function clearAppBadge() {
       await Notifications.setBadgeCountAsync(0);
     }
     const authToken = await SecureStore.getItemAsync('userToken');
-    if (authToken) {
+    if (authToken && !(await isPartnerOnly())) {
       await axios.put(`${API_URL}/users/clear-badge`, {}, {
         headers: { 'x-auth-token': authToken }
       });

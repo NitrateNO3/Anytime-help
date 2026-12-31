@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import * as SecureStore from 'expo-secure-store';
 import { io } from 'socket.io-client';
 import { socketAuth } from '../utils/socketAuth';
+import { isSessionOver } from '../utils/sessionOver';
 import '../utils/apiAuth';
 import axios from 'axios';
 import Constants from 'expo-constants';
@@ -276,7 +277,7 @@ export default function RootLayout() {
     const interceptor = axios.interceptors.response.use(
       (response) => response,
       async (error) => {
-        if (error.response && error.response.status === 401) {
+        if (await isSessionOver(error)) {
           if (isHandling401) {
             return Promise.reject(error);
           }
