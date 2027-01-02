@@ -42,4 +42,10 @@ const need = (...levels) => (req, res, next) => {
   next();
 };
 
-module.exports = { partnerLogin, partnerWorkspace, canManageBookings: need('bookings', 'admin'), isPartnerAdmin: need('admin') };
+// Business numbers are for the owner alone: a team member with `admin` access is refused too
+function isPartnerOwner(req, res, next) {
+  if (!req.member.isOwner) throw fail(403, 'Only the business owner can see this.', 'OWNER_ONLY');
+  next();
+}
+
+module.exports = { partnerLogin, partnerWorkspace, canManageBookings: need('bookings', 'admin'), isPartnerAdmin: need('admin'), isPartnerOwner };

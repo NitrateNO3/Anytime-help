@@ -8,10 +8,11 @@ const PartnerBooking = require('../models/PartnerBooking');
 const PartnerCode = require('../models/PartnerCode');
 const PartnerRecord = require('../models/PartnerRecord');
 const { runUnscoped } = require('../utils/areaContext');
-const { partnerLogin, partnerWorkspace, canManageBookings, isPartnerAdmin } = require('../middleware/partnerAuth');
+const { partnerLogin, partnerWorkspace, canManageBookings, isPartnerAdmin, isPartnerOwner } = require('../middleware/partnerAuth');
 const { uploadToS3, deleteFromS3 } = require('../utils/s3Uploader');
 const { sendOtpSms } = require('../utils/otpSms');
 const P = require('../utils/partner');
+const { PERIODS, partnerAnalytics } = require('../utils/partnerAnalytics');
 
 const { fail, str, validId } = P;
 const MAX_WRONG_CODES = 5;
@@ -75,6 +76,14 @@ router.get('/:businessId', async (req, res) => {
       today_visits: todayVisits, today: todayTotals, month: monthTotals,
     },
   });
+});
+
+// @route   GET /api/partner/:businessId/analytics?days=7|30|90
+// @desc    Sales, customers, bookings and busy times. Owner only, shown in admin-web.
+router.get('/:businessId/analytics', isPartnerOwner, async (req, res) => {
+  const days = Number(req.query.days || 30);
+  if (!PERIODS.includes(days)) throw fail(400, 'Choose 7, 30 or 90 days');
+  res.json(await partnerAnalytics(req.business._id, days));
 });
 
 /* ------------------------------ Bookings ------------------------------ */
