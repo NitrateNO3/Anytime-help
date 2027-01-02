@@ -416,6 +416,196 @@ router.post('/admin/verify-otp', async (req, res) => {
   }
 });
 
+// ---------- Unified Phone-Only Web Portal Login ----------
+// Auto-detects SuperAdmin, Admin, SubAdmin, Representative, or Partner Owner
+// from just the 10-digit mobile number (no role dropdown needed).
+const findWebRep = async (phone10) => {
+  const Official = require('../models/Official');
+  const own = await Official.findOne({ phone: { $in: [phone10, `+91${phone10}`] }, is_demo: { $ne: true }, is_active: true, app_access: true });
+  if (own) return { official: own, member: null };
+  const viaTeam = await Official.findOne({ 'office_team.phone': phone10, is_active: true, app_access: true, is_demo: { $ne: true } });
+  if (viaTeam) return { official: viaTeam, member: viaTeam.office_team.find((m) => m.phone === phone10) };
+  return null;
+};
+
+const findWebMatches = async (phone10) => {
+  const PartnerMember = require('../models/PartnerMember');
+  const matches = [];
+
+  for (const portal of ['SuperAdmin', 'AreaAdmin', 'SubAdmin']) {
+    const demo = isAdminDemo(phone10, portal);
+    const user = demo ? await getDemoAdmin(portal) : await findAdminByPhone(phone10, portal);
+    if (user) matches.push({ portal, demo, user });
+  }
+
+  const rep = await findWebRep(phone10);
+  if (rep) matches.push({ portal: 'Representative', demo: false, ...rep });
+
+  const workspaces = await workspacesFor(phone10);
+  if (workspaces.length > 0) {
+    const isOwner = await PartnerMember.exists({ phone: phone10, isActive: true, isOwner: true });
+    if (isOwner) matches.push({ portal: 'Partner', demo: false, workspaces });
+  }
+
+  return matches;
+};
+
+// @route   POST api/auth/web/send-otp
+// @body    { phone_number }
+router.post('/web/send-otp', async (req, res) => {
+  try {
+    const phone10 = toLocal10(req.body.phone_number);
+    if (phone10.length !== 10) return res.status(400).json({ msg: 'Please enter a valid 10-digit mobile number' });
+
+    const locked = adminLockedFor(phone10);
+    if (locked) return res.status(429).json({ msg: `Too many wrong attempts. Try again in ${locked} min.` });
+
+    const matches = await findWebMatches(phone10);
+    if (matches.length === 0) {
+      const PartnerMember = require('../models/PartnerMember');
+      const isTeamMember = await PartnerMember.exists({ phone: phone10, isActive: true, isOwner: { $ne: true } });
+      if (isTeamMember) {
+        return res.status(403).json({
+          msg: 'Only the business owner can log in on the web portal. Team members should use the Staff App.',
+        });
+      }
+      return res.status(400).json({ msg: 'This number is not registered for the web portal.' });
+    }
+
+    if (matches.some((m) => m.demo)) return res.json({ cooldown: 0, msg: 'Demo login: enter your fixed OTP' });
+
+    const limitMsg = takeSmsSlot(phone10, req);
+    if (limitMsg) return res.status(429).json({ msg: limitMsg, cooldown: smsCooldown(phone10) });
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    otpStore.set(`web_${phone10}`, { otp, expiresAt: Date.now() + 5 * 60 * 1000 });
+
+    const fast2smsKey = process.env.FAST2SMS_API_KEY;
+    if (!fast2smsKey) {
+      console.warn('[web-otp] FAST2SMS_API_KEY not set; OTP not sent');
+      return res.status(503).json({ msg: 'SMS service is not configured. Please contact support.' });
+    }
+    try {
+      const response = await axios.post(
+        'https://www.fast2sms.com/dev/bulkV2',
+        { route: 'dlt', sender_id: 'ANTHLP', message: '225661', variables_values: otp, flash: 0, numbers: phone10 },
+        { headers: { authorization: fast2smsKey } }
+      );
+      if (response.data && response.data.return === false) throw new Error(JSON.stringify(response.data));
+    } catch (smsErr) {
+      console.error('[web-otp] SMS failed:', smsErr.message);
+      return res.status(502).json({ msg: 'Could not send the OTP right now. Please try again.' });
+    }
+
+    res.json({ cooldown: smsCooldown(phone10), msg: `OTP sent to +91 ${phone10.slice(0, 2)}XXXXX${phone10.slice(-3)}` });
+  } catch (err) {
+    console.error('[web/send-otp]', err.message);
+    res.status(500).json({ msg: 'Server error' });
+  }
+});
+
+// @route   POST api/auth/web/verify-otp
+// @body    { phone_number, otp }
+router.post('/web/verify-otp', async (req, res) => {
+  try {
+    const phone10 = toLocal10(req.body.phone_number);
+    const otp = String(req.body.otp || '').trim();
+    if (phone10.length !== 10 || !otp) return res.status(400).json({ msg: 'Phone number and OTP are required' });
+
+    const locked = adminLockedFor(phone10);
+    if (locked) return res.status(429).json({ msg: `Too many wrong attempts. Try again in ${locked} min.` });
+
+    const matches = await findWebMatches(phone10);
+    if (matches.length === 0) return res.status(400).json({ msg: 'This number is not registered for the web portal.' });
+
+    const key = `web_${phone10}`;
+    const stored = otpStore.get(key);
+    const hasDemo = matches.some((m) => m.demo);
+    const validOtp = (hasDemo && isAdminDemoOtp(otp)) || (stored && Date.now() <= stored.expiresAt && stored.otp === otp);
+
+    if (!validOtp) {
+      const f = adminOtpFailures.get(phone10) || { count: 0, lockedUntil: 0 };
+      f.count += 1;
+      if (f.count >= ADMIN_MAX_FAILS) {
+        f.count = 0;
+        f.lockedUntil = Date.now() + ADMIN_LOCK_MS;
+        otpStore.delete(key);
+      }
+      adminOtpFailures.set(phone10, f);
+      const expired = stored && Date.now() > stored.expiresAt;
+      return res.status(400).json({ msg: expired ? 'OTP expired. Please request a new one.' : 'Invalid OTP' });
+    }
+
+    otpStore.delete(key);
+    adminOtpFailures.delete(phone10);
+
+    const sessions = [];
+    for (const m of matches) {
+      if (m.portal === 'Representative') {
+        const official = m.official;
+        const member = m.member;
+        if (!member) {
+          official.app_last_login_at = new Date();
+          await official.save();
+        }
+        const claims = { official: String(official._id), ...(member ? { staff: String(member._id) } : {}) };
+        const token = jwt.sign({ rep: claims }, process.env.JWT_SECRET, signOptions('Representative'));
+        const Official = require('../models/Official');
+        const full = await Official.findById(official._id).populate('areas', 'name').lean();
+        sessions.push({
+          portal: 'Representative',
+          label: 'Representative',
+          token,
+          official: {
+            ...full,
+            id: String(full._id),
+            repRole: member ? (member.access === 'assistant' ? 'assistant' : 'office') : 'owner',
+          },
+        });
+      } else if (m.portal === 'Partner') {
+        const ps = partnerSession(phone10, m.workspaces);
+        sessions.push({
+          portal: 'Partner',
+          label: 'Partner',
+          businessName: m.workspaces[0]?.business?.name || 'Business Dashboard',
+          token: ps.token,
+          user: ps.user,
+          partner_workspaces: ps.partner_workspaces,
+        });
+      } else {
+        const user = m.user;
+        user.has_logged_in = true;
+        user.last_login_at = new Date();
+        await user.save();
+        const payload = { user: { id: user.id, role: user.role, assigned_category: user.assigned_category, assigned_categories: user.assigned_categories, permissions: user.permissions } };
+        const token = jwt.sign(payload, process.env.JWT_SECRET, signOptions(user.role));
+        sessions.push({
+          portal: m.portal,
+          label: ADMIN_PORTALS[m.portal].label,
+          token,
+          user: {
+            id: user.id,
+            name: user.name,
+            role: user.role,
+            email: user.email,
+            phone_number: user.phone_number,
+            area: user.area || null,
+            assigned_category: user.assigned_category,
+            assigned_categories: user.assigned_categories,
+            assigned_locations: user.assigned_locations || [],
+            permissions: user.permissions,
+          },
+        });
+      }
+    }
+
+    res.json({ sessions });
+  } catch (err) {
+    console.error('[web/verify-otp]', err.message);
+    res.status(500).json({ msg: 'Server error' });
+  }
+});
+
 // @route   POST api/auth/firebase-login
 // @desc    Authenticate or Register user via Firebase Phone Auth
 // @access  Public
