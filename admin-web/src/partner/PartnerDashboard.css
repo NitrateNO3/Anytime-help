@@ -426,9 +426,35 @@
   object-fit: cover;
 }
 
+/* Analytics */
+.pd-an-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pd-an-sub { font-size: 13px; color: #64748B; margin-top: 4px; }
+.pd-an-title { margin: 0; font-size: 17px; font-weight: 800; }
+.pd-an-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pd-an-delta { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #64748B; margin-top: 8px; }
+.pd-an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.pd-an-grid .pd-card { margin-bottom: 0; }
+.pd-an-stack { display: flex; flex-direction: column; gap: 16px; }
+.pd-an-chart { height: 240px; margin-top: 14px; }
+.pd-an-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: 13px; margin-top: 10px; }
+.pd-an-row-val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pd-an-track { height: 14px; }
+.pd-an-bar { height: 100%; background: #1D4ED8; border-radius: 0 4px 4px 0; }
+.pd-an-table-wrap { overflow-x: auto; }
+.pd-an-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 10px; }
+.pd-an-table th, .pd-an-table td { padding: 9px 8px; text-align: right; border-bottom: 1px solid #F1F5F9; font-variant-numeric: tabular-nums; }
+.pd-an-table th { color: #64748B; font-size: 12px; font-weight: 700; }
+.pd-an-table th:first-child, .pd-an-table td:first-child { text-align: left; }
+.pd-an-details summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: #1D4ED8; margin-top: 12px; }
+.pd-an-details .pd-an-table-wrap { max-height: 260px; overflow-y: auto; }
+.pd-an-tip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid #F1F5F9; font-size: 14px; }
+.pd-an-tip .pd-btn { flex-shrink: 0; }
+
 @media (max-width: 860px) {
   .pd-shell { flex-direction: column; }
   .pd-sidebar { width: 100%; height: auto; position: static; }
   .pd-main { padding: 18px; }
   .pd-kpis, .pd-grid-2 { grid-template-columns: 1fr; }
+  .pd-an-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pd-an-grid { grid-template-columns: 1fr; }
 }

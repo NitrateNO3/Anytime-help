@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
+  BarChart3,
   Calendar,
   CheckCircle2,
   ChevronRight,
@@ -37,7 +38,10 @@ import {
 import { BUSINESS_CATEGORIES, DAYS_OF_WEEK, getCategoryPreset, SLOT_DURATIONS } from './presets';
 import './PartnerDashboard.css';
 
-type Tab = 'home' | 'bookings' | 'customers' | 'manage';
+// Loaded only when opened: it brings the chart library with it
+const PartnerAnalytics = lazy(() => import('./PartnerAnalytics'));
+
+type Tab = 'home' | 'bookings' | 'customers' | 'analytics' | 'manage';
 type Segment = 'requested' | 'confirmed' | 'past';
 type ManageSection = 'menu' | 'profile' | 'settings' | 'team';
 
@@ -48,6 +52,7 @@ export default function PartnerDashboard() {
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [business, setBusiness] = useState<PartnerBusiness | null>(null);
   const [stats, setStats] = useState<PartnerStats | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('home');
   const [segment, setSegment] = useState<Segment>('requested');
@@ -155,6 +160,7 @@ export default function PartnerDashboard() {
       const data = await partnerApi.get(`/${id}`);
       setBusiness(data.data.business);
       setStats(data.data.stats);
+      setIsOwner(Boolean(data.data.me?.is_owner));
       syncForms(data.data.business);
 
       const reqs = await partnerApi.get(`/${id}/bookings?status=requested`).catch(() => ({ data: { items: [] } }));
@@ -517,6 +523,11 @@ export default function PartnerDashboard() {
           <button className={`pd-nav-btn ${tab === 'customers' ? 'active' : ''}`} onClick={() => setTab('customers')}>
             <Users size={18} /> {preset.customerPlural}
           </button>
+          {isOwner && (
+            <button className={`pd-nav-btn ${tab === 'analytics' ? 'active' : ''}`} onClick={() => setTab('analytics')}>
+              <BarChart3 size={18} /> Analytics
+            </button>
+          )}
           <button className={`pd-nav-btn ${tab === 'manage' ? 'active' : ''}`} onClick={() => { setTab('manage'); setManageSection('menu'); }}>
             <Settings size={18} /> Manage
           </button>
@@ -675,6 +686,17 @@ export default function PartnerDashboard() {
               )}
             </div>
           </>
+        )}
+
+        {tab === 'analytics' && isOwner && (
+          <Suspense fallback={<div className="pd-card">Loading your numbers…</div>}>
+            <PartnerAnalytics
+              business={business}
+              preset={preset}
+              onOpenBookings={() => { setSegment('requested'); setTab('bookings'); }}
+              onOpenManage={(section) => { setTab('manage'); setManageSection(section); }}
+            />
+          </Suspense>
         )}
 
         {tab === 'manage' && manageSection === 'menu' && (

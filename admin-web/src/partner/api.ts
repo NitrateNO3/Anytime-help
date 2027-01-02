@@ -59,6 +59,44 @@ export type PartnerStats = {
   month: { customers: number; billed: number; saved: number };
 };
 
+export type PartnerTotals = {
+  sales: number;
+  billed: number;
+  saved: number;
+  visits: number;
+  customers: number;
+  avg_bill: number;
+  discount_pct: number;
+  new_customers: number;
+  returning_customers: number;
+  returning_pct: number;
+};
+
+export type PartnerAnalyticsData = {
+  days: number;
+  has_data: boolean;
+  current: PartnerTotals;
+  previous: PartnerTotals;
+  daily: { date: string; sales: number; visits: number }[];
+  bookings: {
+    total: number;
+    accepted: number;
+    declined: number;
+    cancelled: number;
+    missed: number;
+    waiting: number;
+    decline_reasons: { reason: string; count: number }[];
+  };
+  services: { name: string; visits: number; sales: number; avg_bill: number; bookings: number }[];
+  busy: {
+    total: number;
+    needed: number;
+    enough: boolean;
+    weekdays: { day: string; count: number; average: number }[];
+    hours: { hour: number; count: number }[];
+  };
+};
+
 export type PartnerBooking = {
   id: string;
   booking_no: string;
