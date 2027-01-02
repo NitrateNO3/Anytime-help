@@ -18,12 +18,13 @@ interface Ad {
   icon: string;
   theme: string;
   link: string;
+  keywords?: string[];
   url: string;
   order: number;
   isActive: boolean;
 }
 
-type FormState = { title: string; sub: string; icon: string; theme: string; link: string; order: string; isActive: boolean };
+type FormState = { title: string; sub: string; icon: string; theme: string; link: string; keywords: string; order: string; isActive: boolean };
 
 // Same colours as the app (components/home/ResidentHomeExtras.tsx AD_THEMES)
 const THEMES: Record<string, { from: string; to: string; fg: string; label: string }> = {
@@ -56,7 +57,7 @@ const ICON_LABELS: Record<string, string> = {
   'cut-outline': 'Salon',
 };
 
-const EMPTY: FormState = { title: '', sub: '', icon: 'megaphone-outline', theme: 'amber', link: '', order: '0', isActive: true };
+const EMPTY: FormState = { title: '', sub: '', icon: 'megaphone-outline', theme: 'amber', link: '', keywords: '', order: '0', isActive: true };
 const BASE = `${API_URL}/sponsored-ads`;
 
 export default function SponsoredAds() {
@@ -105,7 +106,7 @@ export default function SponsoredAds() {
 
   const openEdit = (a: Ad) => {
     setEditing(a);
-    setForm({ title: a.title || '', sub: a.sub || '', icon: a.icon || icons[0], theme: a.theme || themes[0], link: a.link || '', order: String(a.order ?? 0), isActive: a.isActive });
+    setForm({ title: a.title || '', sub: a.sub || '', icon: a.icon || icons[0], theme: a.theme || themes[0], link: a.link || '', keywords: (a.keywords || []).join(', '), order: String(a.order ?? 0), isActive: a.isActive });
     setFile(null); setPreview(a.url || ''); setRemoveImage(false);
     setOpen(true);
   };
@@ -131,6 +132,7 @@ export default function SponsoredAds() {
     data.append('icon', form.icon);
     data.append('theme', form.theme);
     data.append('link', form.link);
+    data.append('keywords', form.keywords);
     data.append('order', form.order || '0');
     data.append('isActive', String(form.isActive));
     if (file) data.append('image', file);
@@ -221,6 +223,11 @@ export default function SponsoredAds() {
                   <span className={`ar-pill ${a.isActive ? 'live' : 'off'}`}><span className="ar-dot" />{a.isActive ? 'Live' : 'Hidden'}</span>
                   <button className="ar-icon-btn" onClick={() => openEdit(a)} title="Edit"><Edit2 size={15} /></button>
                 </div>
+                {!!a.keywords?.length && (
+                  <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '8px 0 0', overflowWrap: 'anywhere' }}>
+                    Keywords: {a.keywords.join(', ')}
+                  </p>
+                )}
                 <div className="ar-footer">
                   <button className="ar-ghost" style={{ flex: 1 }} onClick={() => toggle(a)}>{a.isActive ? 'Hide from app' : 'Show in app'}</button>
                   <button className="ar-icon-btn danger" onClick={() => remove(a)} title="Delete"><Trash2 size={16} /></button>
@@ -252,6 +259,14 @@ export default function SponsoredAds() {
               <div className="form-group">
                 <label className="form-label">Small text</label>
                 <input className="form-input" maxLength={100} placeholder="e.g. First month at ₹999 for residents" value={form.sub} onChange={e => set('sub', e.target.value)} />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Search keywords (optional)</label>
+                <textarea className="form-input" rows={2} placeholder="e.g. gym, fitness, yoga, workout" value={form.keywords} onChange={e => set('keywords', e.target.value)} />
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '6px 0 0' }}>
+                  Separate with commas, up to 20. Users who search these words in the app will see this ad.
+                </p>
               </div>
 
               <div className="form-group">

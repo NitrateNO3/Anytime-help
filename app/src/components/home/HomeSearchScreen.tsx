@@ -5,6 +5,7 @@
 // - announcements
 // - residents (Member portal only)
 // - local businesses shown on home
+// - sponsored ads (by the keywords the Super Admin gave them)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Linking, useWindowDimensions, BackHandler, Keyboard,
@@ -16,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
-import { CATEGORY_MAP, fetchLocalBusinesses } from './ResidentHomeExtras';
+import { CATEGORY_MAP, fetchLocalBusinesses, openAd, type SponsoredAd } from './ResidentHomeExtras';
 
 const API_URL = 'https://api.anytimehelp.co.in/api';
 
@@ -63,6 +64,16 @@ const matches = (text: string, q: string) => {
   return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w));
 };
 
+// Every typed word must start a word of the ad: "car" finds "car wash", not "skincare"
+const adMatches = (ad: SponsoredAd, q: string) => {
+  const typed = q.split(/[\s,]+/).filter(Boolean);
+  if (q.length < 2 || typed.length === 0) return false;
+  const words = norm([ad.title, ad.sub, ...(ad.keywords || [])].filter(Boolean).join(' '))
+    .split(/[\s,.\-\/&()]+/)
+    .filter(Boolean);
+  return typed.every(t => words.some(w => w.startsWith(t)));
+};
+
 const openWhatsApp = (phone?: string) => {
   let n = String(phone || '').replace(/\D/g, '');
   if (!n) return;
@@ -87,6 +98,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
   const [complaints, setComplaints] = useState<any[]>([]);
   const [residents, setResidents] = useState<any[]>([]);
   const [businesses, setBusinesses] = useState<any[]>([]);
+  const [ads, setAds] = useState<SponsoredAd[]>([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
 
   const shortcuts = useMemo(() => shortcutsFor(portal), [portal]);
@@ -128,7 +140,7 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
     }, [])
   );
 
-  // Directory, announcements and shops are small lists: load once, filter on the phone
+  // Directory, announcements, shops and ads are small lists: load once, filter on the phone
   useEffect(() => {
     (async () => {
       const token = await SecureStore.getItemAsync('userToken');
@@ -138,6 +150,9 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
         .catch(() => {});
       axios.get(`${API_URL}/announcements`, { headers })
         .then(r => setAnnouncements(Array.isArray(r.data) ? r.data : []))
+        .catch(() => {});
+      axios.get(`${API_URL}/sponsored-ads`)
+        .then(r => setAds(Array.isArray(r.data?.ads) ? r.data.ads : []))
         .catch(() => {});
       fetchLocalBusinesses().then(setBusinesses).catch(() => {});
     })();
@@ -183,15 +198,16 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
   const res = useMemo(() => {
     if (!q) return null;
     return {
+      ads: ads.filter(a => adMatches(a, q)).slice(0, 3),
       shortcuts: shortcuts.filter(s => matches(`${s.label} ${s.keys}`, q)),
       contacts: contacts.filter(c => matches(`${c.name} ${c.role || ''} ${c.designation || ''} ${c.phone || ''}`, q)).slice(0, 6),
       announcements: announcements.filter(a => matches(`${a.title} ${a.message}`, q)).slice(0, 5),
       businesses: businesses.filter(b => matches(`${b.name} ${b.category} ${b.meta || ''} ${b.offer || ''} ${BUSINESS_KEYS[b.category] || ''}`, q)).slice(0, 8),
     };
-  }, [q, shortcuts, contacts, announcements, businesses]);
+  }, [q, shortcuts, contacts, announcements, businesses, ads]);
 
   const total = res
-    ? res.shortcuts.length + res.contacts.length + res.announcements.length + res.businesses.length + complaints.length + residents.length
+    ? res.ads.length + res.shortcuts.length + res.contacts.length + res.announcements.length + res.businesses.length + complaints.length + residents.length
     : 0;
 
   const go = (route: string) => {
@@ -249,6 +265,22 @@ export default function HomeSearchScreen({ portal }: { portal: Portal }) {
               <Group title="Go to">
                 {res.shortcuts.map(s => (
                   <Row key={s.route} icon={s.icon} iconColor={s.color} iconBg={s.bg} title={s.label} onPress={() => go(s.route)} chevron />
+                ))}
+              </Group>
+            )}
+
+            {res.ads.length > 0 && (
+              <Group title="Sponsored">
+                {res.ads.map(a => (
+                  <Row
+                    key={a._id || a.title}
+                    icon={a.icon || 'megaphone-outline'} iconColor="#92400E" iconBg="#FEF3C7"
+                    title={a.title}
+                    sub={a.sub}
+                    badge="AD"
+                    onPress={() => { Keyboard.dismiss(); openAd(a); }}
+                    chevron
+                  />
                 ))}
               </Group>
             )}

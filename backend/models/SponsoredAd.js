@@ -9,6 +9,8 @@ const SponsoredAdSchema = new mongoose.Schema({
   icon: { type: String, default: 'megaphone-outline' },
   theme: { type: String, default: 'amber' },
   link: { type: String, default: '', trim: true },
+  // Words people may type in the app's home search to find this ad
+  keywords: { type: [String], default: [] },
   url: { type: String, default: '' },
   public_id: { type: String, default: '' },
   order: { type: Number, default: 0 },
