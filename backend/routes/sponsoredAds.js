@@ -45,6 +45,18 @@ const cleanLink = (raw) => {
   return null;
 };
 
+const MAX_KEYWORDS = 20;
+const MAX_KEYWORD_LENGTH = 40;
+
+// "Gym, Yoga , gym" -> ['gym', 'yoga']
+const cleanKeywords = (raw) => {
+  const parts = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => String(v ?? '').split(/[,\n]/));
+  const words = parts
+    .map((w) => w.trim().replace(/\s+/g, ' ').toLowerCase().slice(0, MAX_KEYWORD_LENGTH).trim())
+    .filter(Boolean);
+  return [...new Set(words)].slice(0, MAX_KEYWORDS);
+};
+
 // Returns an error message, or null when fine
 const applyFields = (doc, body) => {
   if (body.title !== undefined) doc.title = String(body.title).trim().slice(0, 60);
@@ -58,6 +70,7 @@ const applyFields = (doc, body) => {
     if (link === null) return 'Link must be a website (https://...), tel: or mailto: link';
     doc.link = link;
   }
+  if (body.keywords !== undefined) doc.keywords = cleanKeywords(body.keywords);
   if (!doc.title) return 'Title is required';
   return null;
 };

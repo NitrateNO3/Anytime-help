@@ -204,6 +204,7 @@ export type SponsoredAd = {
   icon?: string;
   theme?: string;
   link?: string;
+  keywords?: string[];
   url?: string;
 };
 
@@ -226,7 +227,7 @@ const SAMPLE_ADS: SponsoredAd[] = [
   { title: 'FitZone Gym', sub: 'First month at ₹999 for residents', icon: 'barbell-outline', theme: 'green' },
 ];
 
-const openAd = (ad: SponsoredAd) => {
+export const openAd = (ad: SponsoredAd) => {
   if (!ad.link) return comingSoon();
   Linking.openURL(ad.link).catch(() =>
     Toast.show({ type: 'error', text1: 'Could not open link', position: 'bottom' })
